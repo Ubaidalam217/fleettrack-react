@@ -653,7 +653,8 @@ export function tripFuelText(t) {
   const parts = [`${t.usedL.toFixed(1)} L used`]
   if (t.distanceKm >= 0.05) parts.push(`${t.distanceKm.toFixed(1)} km`)
   if (t.lPer100 != null) parts.push(`${t.lPer100.toFixed(1)} L/100 km`)
-  return `${parts.join(' · ')}${t.faulty ? ' *' : ''}`
+  if (t.faulty) parts.push('sensor faulty during the trip')
+  return parts.join(' · ')
 }
 
 export function TripFuelFields({ fuel }) {
@@ -739,7 +740,6 @@ function Sensors({ v }) {
               {fuel.faultText}. It is not shown as a level and is left out of fills, drains and consumption.
             </div>
           )}
-          {(fuel.currentTrip?.faulty || fuel.lastTrip?.faulty) && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>* The sensor sent faulty readings during this trip, so its figure may be incomplete.</div>}
           {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Fuel is {fuel.note}. Set it up with Calibrate to get the tank level, alerts and the Fuel report.</div>}
           {actions}
         </Section>
