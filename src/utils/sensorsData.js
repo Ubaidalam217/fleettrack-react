@@ -56,20 +56,27 @@ function configuredFuel(messages, info, nowSec) {
   const latest = info.latest ?? null
   const calibrated = !!info.calibration
   const litres = calibrated && latest && latest.litres != null ? latest.litres : null
-  const value = litres ?? (latest ? latest.raw : null)
-  const fresh = latest?.ts ? nowSec - Math.floor(new Date(latest.ts).getTime() / 1000) <= FRESH_LEVEL_SEC : false
+  // A reading outside the calibration is never shown as a level (client, 2026-11-27): the card
+  // says it is faulty and keeps the last GOOD level of the series.
+  const faulty = calibrated && latest && latest.litres == null && latest.flag === 'out_of_range'
+  const fault = (info.faults ?? []).filter(f => f.ongoing).pop() ?? null
+  const lastGood = faulty ? info.series?.[info.series.length - 1] ?? null : null
+  const value = faulty ? (lastGood ? lastGood.v : null) : litres ?? (latest ? latest.raw : null)
+  const valueTs = faulty ? lastGood?.ts ?? null : latest?.ts ?? null
+  const fresh = !faulty && latest?.ts ? nowSec - Math.floor(new Date(latest.ts).getTime() / 1000) <= FRESH_LEVEL_SEC : false
   const fromCounter = counterConsumed(messages)
   const used = info.calibrated && info.summary?.readings >= 2 ? info.summary.used : null
   const events = info.calibrated ? info.events ?? [] : null
   return {
-    levelUnit: litres != null ? 'L' : 'raw',
+    levelUnit: litres != null || faulty ? 'L' : 'raw',
     note: calibrated ? null : 'not calibrated',
     currentLevel: fresh ? value : null,
     lastLevel: !fresh ? value : null,
-    lastLevelAt: !fresh && latest?.ts ? Math.floor(new Date(latest.ts).getTime() / 1000) : null,
+    lastLevelAt: !fresh && valueTs ? Math.floor(new Date(valueTs).getTime() / 1000) : null,
     consumedToday: fromCounter ?? used,
     fillEvents: events ? events.filter(e => e.kind === 'fill').length : null,
     theftEvents: events ? events.filter(e => e.kind === 'drain').length : null,
+    faultText: faulty || fault ? (fault?.text ?? `Faulty reading: ${latest?.raw} (outside the calibration)`) : null,
   }
 }
 

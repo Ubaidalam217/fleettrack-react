@@ -35,6 +35,17 @@ describe('Fuel Monitoring from the fuel pipeline', () => {
     expect(f).toMatchObject({ levelUnit: 'raw', note: 'not calibrated', currentLevel: null, lastLevel: 84, fillEvents: null })
   })
 
+  it('a faulty latest reading is never shown as a level: a warning and the last good level instead', () => {
+    const info = {
+      calibration: { method: 'PORT' }, calibrated: true,
+      latest: { raw: 30135, litres: null, flag: 'out_of_range', ts: new Date((NOW - 60) * 1000).toISOString() },
+      series: [{ ts: (NOW - 3600) * 1000, v: 80 }], summary: { readings: 5, used: 2 }, events: [],
+      faults: [{ ongoing: true, text: 'Faulty reading since 14:20: 30135 (table ends at 3432)' }],
+    }
+    const f = computeSensors([msg(NOW - 60, {})], {}, info, NOW).fuel
+    expect(f).toMatchObject({ levelUnit: 'L', currentLevel: null, lastLevel: 80, faultText: 'Faulty reading since 14:20: 30135 (table ends at 3432)' })
+  })
+
   it('prefers the device’s day counter over the series for consumption', () => {
     const info = { calibration: { method: 'AIN1' }, calibrated: true, latest: { raw: 1, litres: 10, ts: new Date(NOW * 1000).toISOString() }, series: [], summary: { readings: 4, used: 3 }, events: [] }
     expect(computeSensors(messages, {}, info, NOW).fuel.consumedToday).toBeCloseTo(6, 5)

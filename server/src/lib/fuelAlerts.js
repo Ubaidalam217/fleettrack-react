@@ -11,6 +11,9 @@
  *               the engine may use, taken off a fall (default 0).
  *   fuel_fill   a fill: the level rises by at least `litres`
  *   low_fuel    the level is under `litres`, or under `percent` of the tank
+ *   fuel_fault  readings outside the vehicle's calibration (client, 2026-11-27):
+ *               never clamped or hidden; ONE event per run of 2+ such readings
+ *               (src/utils/fuelFaults.js), closed when 2 valid readings follow
  *
  * Like the engine's other episodes (lib/alertEngine.js) each is ONE
  * AlertEvent from start to end: a drain that goes on after it was raised
@@ -32,8 +35,9 @@ import { emailEvents, FUEL_ALERT_TYPES, TYPES } from './alertEngine.js'
 import { bgFleetWhere } from './scope.js'
 import { SHARED_BG_RULES_APPLY } from './sharePolicy.js'
 import { vehicleLabel } from './vehicleLabel.js'
-import { activeCalibrations, readingLitres, calibrationPort, canonicalPort } from './fuel.js'
+import { activeCalibrations, readingLitres, calibrationPort, canonicalPort, faultEpisodesOf } from './fuel.js'
 import { cleanSeries, detectFuelEvents, isSettled, contextText } from '../../../src/utils/fuelEvents.js'
+import { faultMessage } from '../../../src/utils/fuelFaults.js'
 
 /** How far back the first pass of a rule reads, and at most after a pause. */
 const FIRST_LOOKBACK_MS = 2 * 3600_000
@@ -119,6 +123,39 @@ export function evaluateLowFuel(series, state, { limit }) {
 }
 
 /**
+ * One fuel-fault rule against one vehicle's faulty-reading episodes (pure): ONE event per
+ * episode, raised once the episode is an episode (2 faulty readings in a row), and moved on
+ * (end, duration, worst value) as it goes on or comes back to normal.
+ * @param {{startTs, endTs, ongoing}[]} episodes  src/utils/fuelFaults.js detectFaultEpisodes, oldest first
+ * @returns {{ state, create: object[], update: object[] }}
+ */
+export function evaluateFaultRun(episodes, state, { now, lastTs = null }) {
+  const s = { ...(state ?? {}) }
+  const create = []
+  const update = []
+  for (const e of episodes) {
+    const ep = s.ep
+    if (ep && e.startTs <= ep.endTs) {
+      // The episode already raised, seen further: it grew, or it is over now.
+      if (e.endTs > ep.endTs || (!e.ongoing && !ep.closed)) {
+        update.push({ at: ep.at, ...e })
+        s.ep = { ...ep, endTs: Math.max(ep.endTs, e.endTs), closed: !e.ongoing }
+      }
+      continue
+    }
+    if (ep && e.endTs <= ep.endTs) continue
+    create.push(e)
+    s.ep = { at: e.startTs, endTs: e.endTs, closed: !e.ongoing }
+  }
+  if (lastTs !== null) s.lastTs = Math.max(s.lastTs ?? 0, lastTs)
+  s.checkedAt = now
+  return { state: s, create, update }
+}
+
+/** How far back an episode that is still going on is read from. */
+const FAULT_MAX_LOOKBACK_MS = 48 * 3600_000
+
+/**
  * The readings of a vehicle's calibrated port since `fromMs`, converted,
  * cleaned. With a `threshold` (the drain / fill rules) the last few readings
  * before `fromMs` come first; low fuel (no threshold) reads only the window.
@@ -202,6 +239,34 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
           events.push({ ...base, message: `${label}: Low fuel, ${round1(r.fire.level)} L (${why})${driver}`, value: round1(r.fire.level), peakValue: round1(r.fire.level), occurredAt: new Date(r.fire.ts), lat: at.lat ?? null, lng: at.lng ?? null })
         }
         if (r.end) updates.push({ alertId: alert.id, vehicleId: v.id, at: r.end.at, data: { endedAt: new Date(r.end.endTs), durationSec: Math.round((r.end.endTs - r.end.at) / 1000), peakValue: round1(r.end.lowest) } })
+      } else if (alert.type === 'fuel_fault') {
+        // Readings outside the calibration (client, 2026-11-27). Raw values: they have no litres.
+        const open = prev?.ep && !prev.ep.closed ? prev.ep.at - 60_000 : null
+        let from = Math.max(nowMs - MAX_LOOKBACK_MS, prev?.lastTs ? prev.lastTs - OVERLAP_MS : nowMs - FIRST_LOOKBACK_MS)
+        if (open !== null) from = Math.max(nowMs - FAULT_MAX_LOOKBACK_MS, Math.min(from, open))
+        const rows = await prisma.fuelReading.findMany({
+          where: { vehicleId: v.id, port: canonicalPort(calibrationPort(cal)), ts: { gte: new Date(from), lte: new Date(nowMs) } },
+          orderBy: { ts: 'asc' },
+          select: { ts: true, raw: true, lat: true, lng: true },
+        })
+        const r = evaluateFaultRun(faultEpisodesOf(rows, cal), prev, { now: nowMs, lastTs: rows.length ? rows[rows.length - 1].ts.getTime() : null })
+        next = r.state
+        for (const e of r.create) {
+          events.push({
+            ...base, message: faultMessage(label, e, cal, { driver }), value: e.worstRaw, peakValue: e.worstRaw, lat: e.lat, lng: e.lng,
+            occurredAt: new Date(e.startTs),
+            ...(e.ongoing ? {} : { endedAt: new Date(e.endTs), durationSec: Math.round((e.endTs - e.startTs) / 1000) }),
+          })
+        }
+        for (const u of r.update) {
+          updates.push({
+            alertId: alert.id, vehicleId: v.id, at: u.at,
+            data: {
+              message: faultMessage(label, u, cal, { driver }), value: u.worstRaw, peakValue: u.worstRaw,
+              ...(u.ongoing ? {} : { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000) }),
+            },
+          })
+        }
       } else {
         const kind = alert.type === 'fuel_theft' ? 'drain' : 'fill'
         const from = Math.max(nowMs - MAX_LOOKBACK_MS, prev?.lastTs ? prev.lastTs - OVERLAP_MS : nowMs - FIRST_LOOKBACK_MS)

@@ -117,10 +117,13 @@ export const TYPES = Object.freeze({
   fuel_theft:     { label: 'Fuel Drain / Theft', defaults: { litres: 15, allowanceLph: 0 }, severity: 'High' },
   fuel_fill:      { label: 'Fuel Fill',      defaults: { litres: 15 }, severity: 'Low' },
   low_fuel:       { label: 'Low Fuel',       defaults: { litres: null, percent: 15 } },
+  // Client, 2026-11-27: a reading outside the vehicle's calibration is never
+  // clamped or hidden: one event per run of such readings (lib/fuelAlerts.js).
+  fuel_fault:     { label: 'Fuel Sensor Fault', defaults: {}, severity: 'High' },
 })
 
 /** The fuel types: run by lib/fuelAlerts.js over the fuel readings, not by runAlertPass. */
-export const FUEL_ALERT_TYPES = Object.freeze(new Set(['fuel_theft', 'fuel_fill', 'low_fuel']))
+export const FUEL_ALERT_TYPES = Object.freeze(new Set(['fuel_theft', 'fuel_fill', 'low_fuel', 'fuel_fault']))
 
 /** The flag each device event reads, and the value that means "it is happening". */
 const FLAG_EVENTS = Object.freeze({

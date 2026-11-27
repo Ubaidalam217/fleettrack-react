@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { Upload, ChevronDown, ChevronRight, SlidersHorizontal, Search, Ban } from 'lucide-react'
+import { Upload, ChevronDown, ChevronRight, SlidersHorizontal, Search, Ban, AlertTriangle } from 'lucide-react'
 import SettingsLayout from './SettingsLayout'
 import ToastStack from '../../components/tracking/Toasts'
 import ConfirmDialog from '../../components/tracking/ConfirmDialog'
@@ -42,6 +42,8 @@ const CSS = `
 .fu-t td{padding:10px 12px;border-bottom:1px solid var(--c-border);color:var(--c-text1);vertical-align:middle}
 .fu-t tr.fu-row:hover td{background:var(--c-hover)}
 .fu-sub{font-size:11px;color:var(--c-text3);margin-top:2px}
+.fu-fault{display:flex;align-items:flex-start;gap:5px;margin-top:4px;font-size:11.5px;font-weight:700;color:#dc2626;line-height:1.35;max-width:340px}
+.fu-fault svg{flex-shrink:0;margin-top:2px}
 .fu-pill{display:inline-flex;align-items:center;font-size:10.5px;font-weight:750;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .fu-exp{background:none;border:0;color:var(--c-text2);cursor:pointer;display:inline-flex;padding:2px}
 .fu-detail td{background:color-mix(in srgb,var(--ft-accent) 4%,transparent)}
@@ -77,7 +79,7 @@ export default function Fuel(props) {
     return {
       id: v.id, label: vehicleLabel(v) || v.imei || v.id, company: companyName(v.companyId),
       dataSource: v.dataSource, owned: v.owned !== false,
-      calibration: o?.calibration ?? null, ports: o?.ports ?? [], hasFuel: !!o?.ports?.length,
+      calibration: o?.calibration ?? null, ports: o?.ports ?? [], hasFuel: !!o?.ports?.length, fault: o?.fault ?? null,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }).sort((a, b) => (b.hasFuel - a.hasFuel) || a.label.localeCompare(b.label)), [vehicles, byVehicle, companies])
@@ -161,6 +163,7 @@ export default function Fuel(props) {
                                 <>
                                   <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{p.litres !== null ? fmtLitres(p.litres) : `raw ${fmtRaw(p.raw)}`}</div>
                                   <div className="fu-sub">{p.litres !== null ? `raw ${fmtRaw(p.raw)} · ${p.port}` : `${flagText(p.flag)} · ${p.port}`}{v.ports.length > 1 ? ` · +${v.ports.length - 1} port` : ''}</div>
+                                  {v.fault && <div className="fu-fault" role="alert"><AlertTriangle size={12} aria-hidden="true" />{v.fault.text}</div>}
                                 </>
                               ) : <span className="fu-sub">No reading in 7 days</span>}
                             </td>

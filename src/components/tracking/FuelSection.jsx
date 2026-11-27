@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Fuel, History, Upload, SlidersHorizontal } from 'lucide-react'
+import { Fuel, History, Upload, SlidersHorizontal, AlertTriangle } from 'lucide-react'
 import FuelCalibrationDialog from '../../pages/settings/FuelCalibrationDialog'
 import ToastStack from './Toasts'
 import { useToasts } from '../../hooks/useToasts'
@@ -32,6 +32,8 @@ const CSS = `
 .vf-btn{height:30px;padding:0 11px;border-radius:9px;border:1px solid var(--c-border2);background:var(--c-card);color:var(--c-text1);font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
 .vf-btn:hover{background:var(--c-hover)}
 .vf-btn.primary{background:var(--ft-accent);border-color:var(--ft-accent);color:#fff}
+.vf-fault{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.45;color:var(--c-text1);padding:8px 10px;margin:2px 0 10px;border-radius:10px;border:1px solid color-mix(in srgb,#dc2626 40%,transparent);background:color-mix(in srgb,#dc2626 9%,transparent)}
+.vf-fault svg{color:#dc2626;flex-shrink:0;margin-top:2px}
 .vf-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:var(--c-text1);margin:16px 0 8px}
 `
 
@@ -116,6 +118,12 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
               ports={data.ports}
               onApplied={() => { load(); onChanged?.() }}
             />
+          )}
+          {data.fault && (
+            <div className="vf-fault" role="alert">
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span><b>{data.fault.text}</b><br />Not shown as litres and left out of fills, drains and consumption. Check the sensor or its calibration.</span>
+            </div>
           )}
           {data.ports.length === 0 ? (
             <div className="vf-note">No fuel reading in the last 7 days.{data.vehicle.dataSource === 'UFFIZIO' ? ' The Uffizio feed has not sent a fuel value for this vehicle.' : ' A Flespi tracker is read once a fuel input is chosen with Calibrate (Input 1 / 2, CAN litres or CAN percent).'}</div>

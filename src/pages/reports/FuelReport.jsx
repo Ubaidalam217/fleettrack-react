@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileDown, FileSpreadsheet, Printer, Play, Fuel, Info } from 'lucide-react'
+import { FileDown, FileSpreadsheet, Printer, Play, Fuel, Info, AlertTriangle } from 'lucide-react'
 import ReportFrame from '../../components/reports/ReportFrame'
 import PaperTable from '../../components/reports/PaperTable'
 import ColumnPicker from '../../components/reports/ColumnPicker'
@@ -91,13 +91,13 @@ const SUMMARY_COLUMNS = [
 const EVENT_COLUMNS = [
   { key: 'time',     label: 'Time',          width: '13%', pdf: 12 },
   { key: 'vehicle',  label: 'Vehicle',       width: '11%', pdf: 10 },
-  { key: 'kind',     label: 'Event',         width: '6%',  pdf: 6 },
+  { key: 'kind',     label: 'Event',         width: '9%',  pdf: 9 },
   { key: 'litres',   label: 'Litres',        width: '8%',  pdf: 7, align: 'right' },
   { key: 'before',   label: 'Before',        width: '8%',  pdf: 7, align: 'right' },
   { key: 'after',    label: 'After',         width: '8%',  pdf: 7, align: 'right' },
   { key: 'duration', label: 'Time span',     width: '8%',  pdf: 8 },
-  { key: 'context',  label: 'Context',       width: '15%', pdf: 15 },
-  { key: 'location', label: 'Location',      width: '23%', pdf: 21, hrefKey: 'href' },
+  { key: 'context',  label: 'Context',       width: '13%', pdf: 14 },
+  { key: 'location', label: 'Location',      width: '22%', pdf: 19, hrefKey: 'href' },
 ]
 
 const dur = ms => {
@@ -170,7 +170,7 @@ export default function FuelReport(props) {
   // The events' places, as addresses when the geocoder knows them (coordinates until then).
   const [addresses, setAddresses] = useState(() => new Map())
   useEffect(() => {
-    const coords = (report?.vehicles ?? []).flatMap(v => v.events).filter(e => e.lat != null && e.lng != null).map(e => ({ lat: e.lat, lng: e.lng }))
+    const coords = (report?.vehicles ?? []).flatMap(v => [...v.events, ...(v.faults ?? [])]).filter(e => e.lat != null && e.lng != null).map(e => ({ lat: e.lat, lng: e.lng }))
     if (!coords.length) return
     const ctrl = new AbortController()
     reverseGeocodeMany(coords, { limit: 60, signal: ctrl.signal })
@@ -187,21 +187,37 @@ export default function FuelReport(props) {
     used: v.calibrated ? val(v.summary.used, 'L') : '—',
     fills: v.calibrated ? `${v.summary.fills}${v.summary.fills ? ` (${fmtLitres(v.summary.filled)})` : ''}` : '—',
     drains: v.calibrated ? `${v.summary.drains}${v.summary.drains ? ` (${fmtLitres(v.summary.drained)})` : ''}` : '—',
-    note: !v.summary.readings ? 'No readings' : !v.calibrated ? 'Not calibrated: raw values' : v.outOfRange ? `${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} outside the calibration left out` : '',
+    note: !v.summary.readings && !v.faults?.length ? 'No readings' : !v.calibrated ? 'Not calibrated: raw values' : v.faults?.length ? `${v.faults.length} faulty reading event${v.faults.length === 1 ? '' : 's'}: ${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} left out` : v.outOfRange ? `${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} outside the calibration left out` : '',
   }))
-  const eventRows = list.flatMap(v => v.events.map((e, i) => ({
-    key: `${v.vehicleId}-${i}`,
-    time: fmtTime(e.startTs),
-    vehicle: v.label,
-    kind: e.kind === 'fill' ? 'Fill' : 'Drain',
-    litres: `${e.kind === 'fill' ? '+' : '−'}${fmtLitres(e.litres)}`,
-    before: fmtLitres(e.before), after: fmtLitres(e.after),
-    duration: dur(e.endTs - e.startTs),
-    context: contextText(e),
-    location: placeOf(e),
-    href: e.lat != null && e.lng != null ? locationUrl({ lat: e.lat, lng: e.lng, vehicle: v.label, time: Math.floor(e.startTs / 1000) }) : null,
-    ts: e.startTs,
-  }))).sort((a, b) => a.ts - b.ts)
+  const eventRows = list.flatMap(v => [
+    ...v.events.map((e, i) => ({
+      key: `${v.vehicleId}-${i}`,
+      time: fmtTime(e.startTs),
+      vehicle: v.label,
+      kind: e.kind === 'fill' ? 'Fill' : 'Drain',
+      litres: `${e.kind === 'fill' ? '+' : '−'}${fmtLitres(e.litres)}`,
+      before: fmtLitres(e.before), after: fmtLitres(e.after),
+      duration: dur(e.endTs - e.startTs),
+      context: contextText(e),
+      location: placeOf(e),
+      href: e.lat != null && e.lng != null ? locationUrl({ lat: e.lat, lng: e.lng, vehicle: v.label, time: Math.floor(e.startTs / 1000) }) : null,
+      ts: e.startTs,
+    })),
+    // Faulty readings (client, 2026-11-27): shown, never turned into litres.
+    ...(v.faults ?? []).map((f, i) => ({
+      key: `${v.vehicleId}-f${i}`,
+      time: fmtTime(f.startTs),
+      vehicle: v.label,
+      kind: 'Faulty reading',
+      litres: '—', before: '—', after: '—',
+      duration: f.ongoing ? `${dur(f.endTs - f.startTs)} (going on)` : dur(f.endTs - f.startTs),
+      context: `Raw ${f.value}, ${f.readings} readings`,
+      location: placeOf(f),
+      href: f.lat != null && f.lng != null ? locationUrl({ lat: f.lat, lng: f.lng, vehicle: v.label, time: Math.floor(f.startTs / 1000) }) : null,
+      ts: f.startTs,
+    })),
+  ]).sort((a, b) => a.ts - b.ts)
+  const faultCount = list.reduce((n, v) => n + (v.faults?.length ?? 0), 0)
 
   // On screen the place links to our map page, as in the PDF.
   const screenEventRows = eventRows.map(r => (r.href ? { ...r, location: <a href={r.href} target="_blank" rel="noreferrer" style={{ color: '#0a7e9c' }}>{r.location}</a> } : r))
@@ -223,6 +239,7 @@ export default function FuelReport(props) {
     { label: 'Vehicles', value: String(list.length) },
     { label: 'Fills', value: `${totals.fills} (${fmtLitres(totals.filled)})` },
     { label: 'Drains', value: `${totals.drains} (${fmtLitres(totals.drained)})` },
+    ...(faultCount ? [{ label: 'Faulty readings', value: `${faultCount} event${faultCount === 1 ? '' : 's'} (never shown as litres)` }] : []),
     ...(drainContexts.length ? [{ label: 'Drains by context', value: drainContexts.map(([l, n]) => `${l} ${n}`).join(', ') }] : []),
   ]
 
@@ -242,7 +259,7 @@ export default function FuelReport(props) {
     })).filter(f => f.image),
     tables: [
       { heading: 'Summary', columns: SUMMARY_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: summaryRows.map(plainRow) },
-      ...(eventRows.length ? [{ heading: 'Fills and drains', columns: EVENT_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align, hrefKey: c.hrefKey })), rows: eventRows.map(r => plainRow({ ...r, litres: r.litres.replace('−', '-') })) }] : []),
+      ...(eventRows.length ? [{ heading: 'Fills, drains and faulty readings', columns: EVENT_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align, hrefKey: c.hrefKey })), rows: eventRows.map(r => plainRow({ ...r, litres: r.litres.replace('−', '-') })) }] : []),
     ],
   })
   const fail = err => push(err.message || String(err), { tone: 'error' })
@@ -326,6 +343,15 @@ export default function FuelReport(props) {
                             {!v.summary.readings ? 'No fuel readings in this period' : v.calibrated ? `${fmtLitres(v.summary.start)} → ${fmtLitres(v.summary.end)} · used ${fmtLitres(v.summary.used)}` : `${fmtRaw(v.summary.start)} → ${fmtRaw(v.summary.end)}`}
                           </span>
                         </div>
+                        {(v.faults ?? []).length > 0 && (
+                          <div role="alert" style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12, color: 'var(--c-text1)', padding: '7px 10px', borderRadius: 9, border: '1px solid color-mix(in srgb, #dc2626 40%, transparent)', background: 'color-mix(in srgb, #dc2626 9%, transparent)', marginBottom: 8 }}>
+                            <AlertTriangle size={14} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />
+                            <span>
+                              {v.faults.map(f => <span key={f.startTs} style={{ display: 'block' }}><b>{f.text}</b> · {fmtTime(f.startTs)} to {f.ongoing ? 'now (going on)' : fmtTime(f.endTs)}</span>)}
+                              These readings are not shown as litres and are left out of the graph, fills, drains and consumption.
+                            </span>
+                          </div>
+                        )}
                         {!v.calibrated && v.summary.readings > 0 && (
                           <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12, color: 'var(--c-text2)', padding: '7px 10px', borderRadius: 9, background: 'color-mix(in srgb, #d97706 10%, transparent)', marginBottom: 8 }}>
                             <Info size={14} aria-hidden="true" style={{ color: '#d97706', flexShrink: 0, marginTop: 1 }} />
@@ -358,13 +384,13 @@ export default function FuelReport(props) {
                   />
                   <div style={{ marginTop: 18 }}>
                     <PaperTable
-                      title="Fills and drains"
+                      title="Fills, drains and faulty readings"
                       company="FleetmaxX"
                       filters={paperFilters}
                       columns={evCols}
-                      groups={eventRows.length ? [{ key: 'events', label: 'Fills and drains', rows: screenEventRows, total: false }] : []}
+                      groups={eventRows.length ? [{ key: 'events', label: 'Fills, drains and faulty readings', rows: screenEventRows, total: false }] : []}
                       printDate={report.printDate}
-                      emptyText={`No fill or drain of ${report.thresholdL} L or more in this period.`}
+                      emptyText={`No fill or drain of ${report.thresholdL} L or more, and no faulty reading, in this period.`}
                     />
                   </div>
                 </>

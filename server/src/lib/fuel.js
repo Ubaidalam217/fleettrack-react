@@ -17,6 +17,7 @@ import {
   validateCalibration, readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort, METHOD_PORT,
 } from '../../../src/utils/fuelCalibration.js'
 import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample } from '../../../src/utils/fuelEvents.js'
+import { detectFaultEpisodes, faultRange, faultValueText, faultSinceText } from '../../../src/utils/fuelFaults.js'
 import { vehicleLabel as vehicleLabelOf } from './vehicleLabel.js'
 
 export { readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort }
@@ -146,7 +147,7 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
         ...base, calibrated: false, unit: 'raw',
         series: downsample(mine.map(r => ({ ts: r.ts.getTime(), v: r.raw }))),
         summary: rawSummary(mine.map(r => ({ ts: r.ts.getTime(), raw: r.raw }))),
-        events: [], outOfRange: 0,
+        events: [], outOfRange: 0, faults: [],
       }
     }
     let outOfRange = 0
@@ -163,6 +164,51 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
       series: downsample(series.map(p => ({ ts: p.ts, v: p.litres }))),
       summary: fuelSummary(series, events),
       events, outOfRange,
+      // Readings outside the calibration are never litres (they are not in the series above):
+      // each run of them is a faulty-reading event of its own (client, 2026-11-27).
+      faults: faultEpisodesOf(mine, cal),
     }
   })
+}
+
+/**
+ * The faulty-reading episodes of one vehicle's stored readings (of one port), each with the
+ * place of its first reading and the texts the screens show (src/utils/fuelFaults.js).
+ */
+export function faultEpisodesOf(rows, cal) {
+  const eps = detectFaultEpisodes(rows.map(r => ({ ts: r.ts instanceof Date ? r.ts.getTime() : r.ts, raw: r.raw })), cal)
+  const range = faultRange(cal)
+  return eps.map(e => {
+    const first = rows.find(r => (r.ts instanceof Date ? r.ts.getTime() : r.ts) === e.startTs)
+    return {
+      ...e,
+      lat: first?.lat ?? null, lng: first?.lng ?? null,
+      unit: range?.unit ?? null, rangeLo: range?.lo ?? null, rangeHi: range?.hi ?? null,
+      value: faultValueText(e, cal),
+      text: faultSinceText(e, cal),
+    }
+  })
+}
+
+/**
+ * Faulty-reading episodes of the last `days` days for vehicles whose newest reading is outside
+ * the calibration (the Settings > Fuel list and the vehicle's Fuel section show "Faulty reading
+ * since 14:20..."). Only the episode still going on is returned, per vehicle.
+ * @param {{ vehicleId: string, cal: object|null, latest: object|null }[]} items
+ * @returns {Promise<Map<string, object>>}
+ */
+export async function currentFaults(items, days = 3) {
+  const out = new Map()
+  const since = new Date(Date.now() - days * 86400_000)
+  for (const it of items) {
+    if (!it.cal || it.latest?.flag !== 'out_of_range') continue
+    const rows = await prisma.fuelReading.findMany({
+      where: { vehicleId: it.vehicleId, port: it.latest.port, ts: { gte: since } },
+      orderBy: { ts: 'asc' },
+      select: { ts: true, raw: true, lat: true, lng: true },
+    })
+    const ongoing = faultEpisodesOf(rows, it.cal).filter(e => e.ongoing).pop()
+    if (ongoing) out.set(it.vehicleId, ongoing)
+  }
+  return out
 }

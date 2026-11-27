@@ -20,7 +20,7 @@ import { validate } from '../middleware/validate.js'
 import { actorOf } from '../lib/vehicleMoves.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import {
-  activeCalibrations, applyCalibration, buildFuelReport, calibrationView, checkCalibrationInput, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
+  activeCalibrations, applyCalibration, buildFuelReport, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
 import { DEFAULT_THRESHOLD_L } from '../../../src/utils/fuelEvents.js'
@@ -75,6 +75,12 @@ router.get('/overview', asyncHandler(async (req, res) => {
     if (!cal && !ports.length) continue
     out.push({ vehicleId: id, calibration: calibrationView(cal), ports })
   }
+  // A vehicle whose newest reading is outside its calibration: the faulty episode still going on.
+  const faults = await currentFaults(out.map(o => ({
+    vehicleId: o.vehicleId, cal: cals.get(o.vehicleId) ?? null,
+    latest: o.ports.find(p => cals.get(o.vehicleId) && samePort(p.port, calibrationPort(cals.get(o.vehicleId)))) ?? o.ports[0] ?? null,
+  })))
+  for (const o of out) o.fault = faults.get(o.vehicleId) ?? null
   res.json({ data: out })
 }))
 
@@ -152,12 +158,16 @@ router.get('/vehicles/:id', asyncHandler(async (req, res) => {
   })
   const history = await prisma.fuelCalibration.findMany({ where: { vehicleId: v.id }, orderBy: { createdAt: 'desc' }, take: 50 })
   const cal = history.find(c => c.active) ?? null
+  const ports = await latestPorts(v.id, cal)
+  const latest = ports.find(p => cal && samePort(p.port, calibrationPort(cal))) ?? ports[0] ?? null
+  const faults = await currentFaults([{ vehicleId: v.id, cal, latest }])
   res.json({
     data: {
       vehicle: { id: v.id, label: vehicleLabel(v), dataSource: v.dataSource },
       calibration: calibrationView(cal),
       history: history.filter(c => !c.active).map(calibrationView),
-      ports: await latestPorts(v.id, cal),
+      ports,
+      fault: faults.get(v.id) ?? null,
     },
   })
 }))

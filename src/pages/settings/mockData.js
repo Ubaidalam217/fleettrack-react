@@ -218,6 +218,14 @@ export const ALERT_TYPES = [
     hint: 'Raised once when the level falls below the litres (or % of the tank) you set, and closed when it is filled again.',
     defaults: () => ({ litres: '', percent: '15' }),
   },
+  // Client, 2026-11-27: a reading outside the calibration is never clamped to full or hidden.
+  {
+    value: 'fuel_fault',
+    label: 'Fuel Sensor Fault',
+    hint: 'Raised when the fuel sensor sends readings outside the vehicle’s calibration (for example a value far above the end of its table) for two readings in a row. One event per faulty stretch, with its start, end, the worst raw value and the calibration range. Such readings are never turned into litres.',
+    defaults: () => ({}),
+    severity: 'High',
+  },
 ]
 
 /**

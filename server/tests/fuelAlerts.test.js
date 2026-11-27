@@ -143,6 +143,74 @@ describe('low fuel', () => {
   })
 })
 
+/** Raw readings (not litres) every 2 min ending `endMinAgo` before NOW. */
+async function rawReadings(vehicleId, raws, { endMinAgo = 0 } = {}) {
+  const n = raws.length
+  await prisma.fuelReading.createMany({
+    data: raws.map((raw, i) => ({ vehicleId, port: PORT, raw, ts: new Date(NOW - (endMinAgo + (n - 1 - i) * 2) * MIN), ign: true, speed: 30, lat: 24.3, lng: 54.4 })),
+  })
+}
+
+describe('fuel sensor fault (client, 2026-11-27)', () => {
+  // The table of calibrate() ends at 2500 mV; 30135 is far outside it.
+  it('ONE event per faulty stretch, moved on and closed when the readings are valid again, never twice', async () => {
+    const v = fx.vehicles.v1
+    await calibrate(v.id)
+    await rule('fuel_fault', {})
+    await rawReadings(v.id, [mvOf(50), mvOf(50), 30135, 30140], { endMinAgo: 2 })
+    const first = await runFuelAlertPass(NOW)
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ type: 'fuel_fault', vehicleId: v.id, bgId: fx.bgA1a.id, value: 30140, severity: 'High', endedAt: null })
+    expect(first[0].message).toMatch(/Fuel sensor reading outside the calibration, 30140 \(table ends at 2500\), since \d\d:\d\d, still going on/)
+    // Still faulty: the same event, nothing new.
+    await rawReadings(v.id, [30022], { endMinAgo: 0 })
+    expect(await runFuelAlertPass(NOW + MIN)).toHaveLength(0)
+    expect(await fuelEvents('fuel_fault')).toHaveLength(1)
+    // Back to normal for two readings: the event is closed.
+    await rawReadings(v.id, [mvOf(50), mvOf(50)], { endMinAgo: -4 })
+    expect(await runFuelAlertPass(NOW + 5 * MIN)).toHaveLength(0)
+    const [e] = await fuelEvents('fuel_fault')
+    expect(e.endedAt).not.toBeNull()
+    expect(e.durationSec).toBe(4 * 60)
+    expect(e.value).toBe(30140)
+    expect(e.message).toMatch(/\d\d:\d\d - \d\d:\d\d \(3 readings\)/)
+    expect(await runFuelAlertPass(NOW + 6 * MIN)).toHaveLength(0)
+    expect(await fuelEvents('fuel_fault')).toHaveLength(1)
+  })
+
+  it('a single glitch raises nothing; a vehicle without a table raises nothing; a muted vehicle is skipped', async () => {
+    const [v1, v2, v3] = [fx.vehicles.v1, fx.vehicles.v2, fx.vehicles.v3 ?? fx.vehicles.v2]
+    await calibrate(v1.id)
+    await calibrate(v2.id)
+    await prisma.vehicle.update({ where: { id: v2.id }, data: { mutedAlerts: ['fuel_fault'] } })
+    await rule('fuel_fault', {})
+    await rawReadings(v1.id, [mvOf(50), 30135, mvOf(50), mvOf(50)], { endMinAgo: 0 })
+    await rawReadings(v2.id, [30135, 30135, 30135, 30135], { endMinAgo: 0 })
+    if (v3.id !== v2.id) await rawReadings(v3.id, [30135, 30135, 30135, 30135], { endMinAgo: 0 })
+    expect(await runFuelAlertPass(NOW)).toHaveLength(0)
+  })
+
+  it('a faulty stretch is in the Fuel report as an episode, without litres, and creates no drain or fill', async () => {
+    const v = fx.vehicles.v1
+    await calibrate(v.id)
+    await rawReadings(v.id, [mvOf(80), mvOf(80), 30135, 30135, 30135, mvOf(80), mvOf(80), mvOf(80)], { endMinAgo: 0 })
+    const { buildFuelReport } = await import('../src/lib/fuel.js')
+    const [r] = await buildFuelReport([{ ...v, bg: null }], { from: new Date(NOW - 3600_000), to: new Date(NOW) })
+    expect(r.outOfRange).toBe(3)
+    expect(r.events).toEqual([])
+    expect(r.series.every(p => p.v === 80)).toBe(true)
+    expect(r.faults).toHaveLength(1)
+    expect(r.faults[0]).toMatchObject({ readings: 3, worstRaw: 30135, ongoing: false, unit: 'mV', rangeHi: 2500 })
+    expect(r.faults[0].text).toMatch(/^Faulty reading since \d\d:\d\d: 30135 \(table ends at 2500\)$/)
+  })
+
+  it('the rule form takes the type without settings', async () => {
+    const ok = await request(app).post('/api/alerts').set(auth(fx.tokens.bgUserA1a)).send({ bgId: fx.bgA1a.id, name: 'Fault', type: 'fuel_fault', params: {}, allVehicles: true })
+    expect(ok.status).toBe(201)
+    expect(ok.body.data.type).toBe('fuel_fault')
+  })
+})
+
 describe('the rules', () => {
   it('the form saves the fuel types with their settings', async () => {
     const ok = await request(app).post('/api/alerts').set(auth(fx.tokens.bgUserA1a)).send({ bgId: fx.bgA1a.id, name: 'Theft', type: 'fuel_theft', params: { litres: 25 }, allVehicles: true })

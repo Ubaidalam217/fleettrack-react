@@ -686,6 +686,11 @@ function Sensors({ v }) {
             <Field label="Fuel Filling Events" value={fuel.fillEvents} />
             <Field label="Fuel Theft Events" value={fuel.theftEvents} color={fuel.theftEvents ? '#ef4444' : undefined} />
           </Grid>
+          {fuel.faultText && (
+            <div role="alert" style={{ fontSize: 12, fontWeight: 600, color: '#dc2626', background: 'color-mix(in srgb, #dc2626 10%, transparent)', borderRadius: 8, padding: '6px 9px', margin: '6px 0 2px' }}>
+              {fuel.faultText}. It is not shown as a level and is left out of fills, drains and consumption.
+            </div>
+          )}
           {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Fuel is {fuel.note}.</div>}
           {actions}
         </Section>
