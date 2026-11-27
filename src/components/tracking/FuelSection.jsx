@@ -7,7 +7,7 @@ import { usePageAccess } from '../../pages/settings/pageChrome'
 import { fetchVehicleFuel } from '../../data/fuel'
 import { IS_REAL } from '../../data/mode'
 import { methodLabel } from '../../utils/fuelCalibration'
-import { fmtLitres, fmtRaw, flagText } from '../../utils/fuelFormat'
+import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
 
 /**
  * "Fuel" in Vehicle information (client, 2026-11-24): the vehicle's fuel
@@ -134,7 +134,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
                   <div className="vf-k" title={p.port}>{p.port}</div>
                   <div className="vf-v">{p.litres !== null ? fmtLitres(p.litres) : fmtRaw(p.raw)}</div>
                   <div className={`vf-s${p.flag && p.flag !== 'clamped' ? ' vf-warn' : ''}`}>
-                    {p.litres !== null ? `raw ${fmtRaw(p.raw)}` : flagText(p.flag)}
+                    {p.litres !== null ? `raw ${fmtRaw(p.raw)}${cal?.tankCapacityL ? ` · ${tankShareText(p.litres, cal.tankCapacityL)}` : ''}` : flagText(p.flag)}
                     {p.flag === 'clamped' ? ' · at the end of the table' : ''}
                   </div>
                   <div className="vf-s">{when(p.ts)}{p.ign === true ? ' · ignition on' : p.ign === false ? ' · ignition off' : ''}</div>

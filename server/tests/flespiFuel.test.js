@@ -40,6 +40,9 @@ describe('readingOf', () => {
     expect(readingOf('CAN', { 'can.fuel.level': input(0, 5) })).toBeNull()
     expect(readingOf('CAN', { 'can.fuel.level': input(0, 5), 'can.fuel.volume': input(22, 5) })).toEqual({ port: 'can.fuel.level', raw: 0, ts: 5 })
   })
+  it('counts a CAN litres figure of 0 as no reading', () => {
+    expect(readingOf('CAN_VOLUME', { 'can.fuel.volume': input(0, 5) })).toBeNull()
+  })
   it('keeps only numeric inputs with a time', () => {
     expect(fuelInputsOf({ 'ain.1': { value: 1.2, ts: 9 }, 'ain.2': { value: 'x', ts: 9 }, 'can.fuel.volume': { value: 3 } })).toEqual({ 'ain.1': { value: 1.2, ts: 9 } })
   })
@@ -114,5 +117,50 @@ describe('GET /api/fuel/series', () => {
     expect(empty.body.data).toMatchObject({ calibrated: false, series: [], latest: null })
     expect((await request(app).get('/api/fuel/series').query(q).set(auth(fx.tokens.bgUserB1a))).status).toBe(404)
     expect((await request(app).get('/api/fuel/series').query({ ...q, from: new Date(Date.now() - 40 * 86400_000).toISOString() }).set(auth(fx.tokens.bgUserA1a))).status).toBe(400)
+  })
+})
+
+describe('CAN litres with a 45 L tank, end to end (SMART5-like, invented)', () => {
+  it('25 L is 25 L (56 % of the tank); a reading above 49.5 L is a faulty reading, not litres; trips get their consumption', async () => {
+    const v = fx.vehicles.v1
+    await prisma.fuelCalibration.create({ data: { vehicleId: v.id, method: 'CAN_VOLUME', port: 'can.fuel.volume', tankCapacityL: 45, points: [] } })
+    const map = device(v, 501)
+    const t0 = sec(NOW) - 3600
+    for (let i = 0; i < 8; i += 1) await runFlespiFuelPass(tele(501, { 'can.fuel.volume': input(26 - i * 0.5, t0 + i * 120) }), map, NOW)
+    expect((await prisma.fuelReading.findFirst({ where: { vehicleId: v.id }, orderBy: { ts: 'asc' } }))).toMatchObject({ raw: 26, litres: 26 })
+    const ok = await request(app).get(`/api/fuel/vehicles/${v.id}`).set(auth(fx.tokens.bgUserA1a))
+    expect(ok.body.data.ports[0]).toMatchObject({ port: 'can.fuel.volume', raw: 22.5, litres: 22.5, flag: null })
+    expect(ok.body.data.fault).toBeNull()
+    expect(ok.body.data.calibration.tankCapacityL).toBe(45)
+
+    // Two readings above 110 % of the tank (49.5 L): faulty, never litres.
+    await runFlespiFuelPass(tele(501, { 'can.fuel.volume': input(52, t0 + 8 * 120) }), map, NOW)
+    await runFlespiFuelPass(tele(501, { 'can.fuel.volume': input(80, t0 + 9 * 120) }), map, NOW)
+    const bad = await request(app).get(`/api/fuel/vehicles/${v.id}`).set(auth(fx.tokens.bgUserA1a))
+    expect(bad.body.data.ports[0]).toMatchObject({ raw: 80, litres: null, flag: 'out_of_range' })
+    expect(bad.body.data.fault).toMatchObject({ readings: 2, worstRaw: 80, ongoing: true })
+    expect(bad.body.data.fault.text).toMatch(/^Faulty reading since \d\d:\d\d: 80 L \(tank 45 L\)$/)
+    const overview = await request(app).get('/api/fuel/overview').set(auth(fx.tokens.bgUserA1a))
+    expect(overview.body.data.find(o => o.vehicleId === v.id).fault.text).toMatch(/80 L/)
+
+    // The trip window t0 .. t0+6*120: 26 -> 23 = 3 L used, no fills or drains; a window with no readings is null.
+    const trips = await request(app).get('/api/fuel/trips').query({ vehicleId: v.id, windows: `${t0}-${t0 + 6 * 120},${t0 + 86_400}-${t0 + 86_500}` }).set(auth(fx.tokens.bgUserA1a))
+    expect(trips.status).toBe(200)
+    expect(trips.body.data.calibrated).toBe(true)
+    expect(trips.body.data.windows[0]).toMatchObject({ startL: 26, endL: 23, fills: 0, drains: 0, consumedL: 3, faulty: false })
+    expect(trips.body.data.windows[1]).toBeNull()
+    const series = await request(app).get('/api/fuel/series').query({ vehicleId: v.id, from: new Date((t0 - 60) * 1000).toISOString(), to: new Date(NOW).toISOString() }).set(auth(fx.tokens.bgUserA1a))
+    expect(series.body.data.faults).toHaveLength(1)
+    expect(series.body.data.series.every(p => p.v <= 26)).toBe(true)
+    expect(series.body.data.events).toEqual([])
+
+    const badWin = await request(app).get('/api/fuel/trips').query({ vehicleId: v.id, windows: '10-5' }).set(auth(fx.tokens.bgUserA1a))
+    expect(badWin.status).toBe(400)
+  })
+
+  it('a vehicle without a calibration gets null windows', async () => {
+    const v = fx.vehicles.v1
+    const r = await request(app).get('/api/fuel/trips').query({ vehicleId: v.id, windows: `${sec(NOW) - 600}-${sec(NOW)}` }).set(auth(fx.tokens.bgUserA1a))
+    expect(r.body.data).toEqual({ vehicleId: v.id, calibrated: false, windows: [null] })
   })
 })

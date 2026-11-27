@@ -57,6 +57,9 @@ export function readingOf(method, inputs) {
   // can.fuel.level of exactly 0 with no can.fuel.volume next to it is how some
   // trackers say "not provided", not an empty tank: no reading (a false drain).
   if (method === 'CAN' && e.value === 0 && !inputs['can.fuel.volume']) return null
+  // can.fuel.volume of exactly 0 is "not provided" the same way (a 25 L tank does not fall to 0 L
+  // between two readings): no reading, so no false drain and no 0 L level (client, 2026-11-27).
+  if (method === 'CAN_VOLUME' && e.value === 0) return null
   const raw = src.unit === 'V' ? Math.round(e.value * 1000) : e.value
   return { port: src.port, raw, ts: e.ts }
 }
