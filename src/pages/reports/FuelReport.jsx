@@ -23,6 +23,7 @@ import { renderFuelChartPng } from '../../utils/fuelChartImage'
 import { fmtLitres, fmtRaw } from '../../utils/fuelFormat'
 import { DEFAULT_THRESHOLD_L, contextText } from '../../utils/fuelEvents'
 import { ReportSkeleton } from '../../components/Skeleton'
+import { useTripFuel } from '../../hooks/useTripFuel'
 
 /**
  * Reports › Fuel › Fuel Report (client, 2026-11-24: "We need a fuel graph
@@ -100,6 +101,24 @@ const EVENT_COLUMNS = [
   { key: 'location', label: 'Location',      width: '22%', pdf: 19, hrefKey: 'href' },
 ]
 
+// Trips with their fuel (client, 2026-11-27): the Trip reports' own trips, the litres used in each.
+const TRIP_COLUMNS = [
+  { key: 'vehicle',   label: 'Vehicle',       width: '9%',  pdf: 9 },
+  { key: 'tStart',    label: 'Trip start',    width: '9%',  pdf: 9 },
+  { key: 'tEnd',      label: 'Trip end',      width: '9%',  pdf: 9 },
+  { key: 'from',      label: 'From',          width: '11%', pdf: 11 },
+  { key: 'to',        label: 'To',            width: '11%', pdf: 11 },
+  { key: 'distance',  label: 'Distance',      width: '6%',  pdf: 6, align: 'right' },
+  { key: 'fuelStart', label: 'Fuel start',    width: '6%',  pdf: 6, align: 'right' },
+  { key: 'fuelEnd',   label: 'Fuel end',      width: '6%',  pdf: 6, align: 'right' },
+  { key: 'consumed',  label: 'Consumed',      width: '7%',  pdf: 7, align: 'right' },
+  { key: 'per100',    label: 'L/100 km',      width: '6%',  pdf: 6, align: 'right' },
+  { key: 'fills',     label: 'Fills',         width: '6%',  pdf: 6, align: 'right' },
+  { key: 'drains',    label: 'Drains',        width: '6%',  pdf: 6, align: 'right' },
+  { key: 'basis',     label: 'Basis',         width: '8%',  pdf: 8 },
+]
+const BASIS_TEXT = { counter: 'Fuel counter', level: 'Level' }
+
 const dur = ms => {
   const m = Math.round(ms / 60_000)
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`
@@ -122,6 +141,13 @@ export default function FuelReport(props) {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
   const [hiddenCols, setHiddenCols] = useHiddenColumns('fuel')
+  // The live device of each vehicle, for its trips: a Flespi device id, or "uffizio:<id>".
+  const deviceOf = id => {
+    const v = (settingsVehicles ?? []).find(x => String(x.id) === String(id))
+    if (!v) return null
+    if (v.dataSource === 'UFFIZIO') return `uffizio:${v.id}`
+    return v.flespiDeviceId != null && v.flespiDeviceId !== '' ? Number(v.flespiDeviceId) : null
+  }
 
   const vehicles = useMemo(() => (settingsVehicles ?? [])
     .map(v => ({ id: String(v.id), label: vehicleLabel(v) || String(v.id), company: companies.find(c => String(c.id) === String(v.companyId))?.name ?? '', fuel: v.dataSource === 'UFFIZIO' }))
@@ -166,18 +192,21 @@ export default function FuelReport(props) {
   }
 
   const list = report?.vehicles ?? []
+  const tripFuel = useTripFuel(report, deviceOf)
 
   // The events' places, as addresses when the geocoder knows them (coordinates until then).
   const [addresses, setAddresses] = useState(() => new Map())
   useEffect(() => {
     const coords = (report?.vehicles ?? []).flatMap(v => [...v.events, ...(v.faults ?? [])]).filter(e => e.lat != null && e.lng != null).map(e => ({ lat: e.lat, lng: e.lng }))
-    if (!coords.length) return
+    const tripCoords = [...tripFuel.byVehicle.values()].flatMap(t => t.trips).flatMap(t => [{ lat: t.startLat, lng: t.startLng }, { lat: t.endLat, lng: t.endLng }]).filter(c => c.lat != null && c.lng != null)
+    if (!coords.length && !tripCoords.length) return
     const ctrl = new AbortController()
-    reverseGeocodeMany(coords, { limit: 60, signal: ctrl.signal })
+    reverseGeocodeMany([...coords, ...tripCoords], { limit: 120, signal: ctrl.signal })
       .then(r => setAddresses(r.addresses))
       .catch(() => {})
     return () => ctrl.abort()
-  }, [report])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report, tripFuel.loading])
   const placeOf = e => (e.lat != null && e.lng != null ? shortenAddress(addresses.get(geocodeKey(e.lat, e.lng)), 4) || `${e.lat.toFixed(5)}, ${e.lng.toFixed(5)}` : '—')
   const val = (v, unit) => (v === null || v === undefined ? '—' : unit === 'L' ? fmtLitres(v) : fmtRaw(v))
   const summaryRows = list.map(v => ({
@@ -217,12 +246,34 @@ export default function FuelReport(props) {
       ts: f.startTs,
     })),
   ]).sort((a, b) => a.ts - b.ts)
+  const tripPlace = (lat, lng) => (lat != null && lng != null ? shortenAddress(addresses.get(geocodeKey(lat, lng)), 4) || `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '—')
+  const tripRows = list.flatMap(v => (tripFuel.byVehicle.get(v.vehicleId)?.trips ?? []).filter(t => t.fuel).map(t => {
+    const f = t.fuel
+    const L = x => (x == null ? '—' : fmtLitres(x))
+    return {
+      key: `${v.vehicleId}-t${t.startTs}`,
+      vehicle: v.label,
+      tStart: fmtTime(t.startTs * 1000), tEnd: fmtTime(t.endTs * 1000),
+      from: tripPlace(t.startLat, t.startLng), to: tripPlace(t.endLat, t.endLng),
+      distance: `${t.distanceKm.toFixed(1)} km`,
+      fuelStart: L(f.startL), fuelEnd: L(f.endL),
+      consumed: `${fmtLitres(f.consumedL)}${f.faulty ? ' *' : ''}`,
+      per100: f.lPer100 == null ? '—' : f.lPer100.toFixed(1),
+      fills: f.fills ? `${f.fills} (${fmtLitres(f.refillL)})` : '0',
+      drains: f.drains ? `${f.drains} (${fmtLitres(f.drainL)})` : '0',
+      basis: `${BASIS_TEXT[f.source]}${f.faulty ? ', faulty reading' : ''}`,
+      ts: t.startTs,
+    }
+  })).sort((a, b) => a.ts - b.ts)
+  const tripsLoading = tripFuel.loading
+  const tripErrors = [...tripFuel.byVehicle.values()].filter(t => t.error).length
   const faultCount = list.reduce((n, v) => n + (v.faults?.length ?? 0), 0)
 
   // On screen the place links to our map page, as in the PDF.
   const screenEventRows = eventRows.map(r => (r.href ? { ...r, location: <a href={r.href} target="_blank" rel="noreferrer" style={{ color: '#0a7e9c' }}>{r.location}</a> } : r))
   const sumCols = visibleColumns(SUMMARY_COLUMNS, hiddenCols)
   const evCols = visibleColumns(EVENT_COLUMNS, hiddenCols)
+  const tripCols = visibleColumns(TRIP_COLUMNS, hiddenCols)
   const totals = list.reduce((s, v) => ({ fills: s.fills + (v.summary.fills ?? 0), drains: s.drains + (v.summary.drains ?? 0), filled: s.filled + (v.summary.filled ?? 0), drained: s.drained + (v.summary.drained ?? 0) }), { fills: 0, drains: 0, filled: 0, drained: 0 })
   // Drains by where they happened (moving, idle, stopped, between trips, after a gap).
   const drainContexts = DRAIN_CONTEXTS
@@ -259,6 +310,7 @@ export default function FuelReport(props) {
     })).filter(f => f.image),
     tables: [
       { heading: 'Summary', columns: SUMMARY_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: summaryRows.map(plainRow) },
+      ...(tripRows.length ? [{ heading: 'Trips: fuel used in each trip', columns: TRIP_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: tripRows.map(plainRow) }] : []),
       ...(eventRows.length ? [{ heading: 'Fills, drains and faulty readings', columns: EVENT_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align, hrefKey: c.hrefKey })), rows: eventRows.map(r => plainRow({ ...r, litres: r.litres.replace('−', '-') })) }] : []),
     ],
   })
@@ -318,7 +370,7 @@ export default function FuelReport(props) {
                   {drainContexts.length > 0 && ` (${drainContexts.map(([l, n]) => `${l.toLowerCase()} ${n}`).join(', ')})`}
                 </span>
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <ColumnPicker columns={columnChoices(SUMMARY_COLUMNS, EVENT_COLUMNS)} hidden={hiddenCols} onChange={setHiddenCols} />
+                  <ColumnPicker columns={columnChoices(SUMMARY_COLUMNS, EVENT_COLUMNS, TRIP_COLUMNS)} hidden={hiddenCols} onChange={setHiddenCols} />
                   <ToolbarButton onClick={() => exportGeoZonePdf(exportOpts(), file).catch(fail)} icon={FileDown} primary disabled={!list.length}>Download PDF</ToolbarButton>
                   <ToolbarButton onClick={() => exportGeoZoneExcel(exportOpts(), file).catch(fail)} icon={FileSpreadsheet} disabled={!list.length}>Download Excel</ToolbarButton>
                   <ToolbarButton onClick={() => window.print()} icon={Printer} disabled={!list.length}>Print</ToolbarButton>
@@ -392,6 +444,22 @@ export default function FuelReport(props) {
                       printDate={report.printDate}
                       emptyText={`No fill or drain of ${report.thresholdL} L or more, and no faulty reading, in this period.`}
                     />
+                  </div>
+                  <div style={{ marginTop: 18 }}>
+                    <PaperTable
+                      title="Trips: fuel used in each trip"
+                      company="FleetmaxX"
+                      filters={paperFilters}
+                      columns={tripCols}
+                      groups={tripRows.length ? [{ key: 'trips', label: 'Trips', rows: tripRows, total: false }] : []}
+                      printDate={report.printDate}
+                      emptyText={tripsLoading ? 'Loading the trips…' : 'No trip with fuel data in this period.'}
+                    />
+                    <p className="report-screen-only" style={{ margin: '8px 2px 0', fontSize: 11.5, color: 'var(--c-text3)', lineHeight: 1.5 }}>
+                      Trips are the Trip report’s own (ignition on to off). Consumed = fuel at start + fills − drains − fuel at end, or the vehicle’s own fuel counter where it has one (Basis).
+                      * The sensor sent faulty readings during the trip, so the figure may be incomplete. L/100 km needs a trip of at least 1 km.
+                      {tripErrors > 0 && ` The trips of ${tripErrors} vehicle${tripErrors === 1 ? '' : 's'} could not be loaded.`}
+                    </p>
                   </div>
                 </>
               )}

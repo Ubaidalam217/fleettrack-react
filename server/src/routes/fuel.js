@@ -20,7 +20,7 @@ import { validate } from '../middleware/validate.js'
 import { actorOf } from '../lib/vehicleMoves.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import {
-  activeCalibrations, applyCalibration, buildFuelReport, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
+  activeCalibrations, applyCalibration, buildFuelReport, buildTripFuel, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
 import { DEFAULT_THRESHOLD_L } from '../../../src/utils/fuelEvents.js'
@@ -150,6 +150,37 @@ router.get('/series', validate(seriesQuery, 'query'), asyncHandler(async (req, r
   const latest = ports.find(p => entry.port && samePort(p.port, entry.port)) ?? ports[0] ?? null
   res.set('Cache-Control', 'no-store')
   res.json({ data: { ...entry, latest } })
+}))
+
+/**
+ * GET /api/fuel/trips?vehicleId&windows=from-to,from-to — the fuel of trips (client, 2026-11-27):
+ * for each window (unix seconds; the trips come from the Trip reports' own engine, run by the
+ * page) the level at its start and end, the fills and drains inside it and the litres used
+ * (lib/fuel.js buildTripFuel). A GET like the other reads, so a view-only user may use it.
+ * `windows[i]` is null when the vehicle has no calibration or no reading reaches the window.
+ */
+const tripsQuery = z.object({
+  vehicleId: z.string().trim().min(1, 'Choose the vehicle'),
+  windows: z.string().trim().min(1).max(10_000),
+  threshold: z.union([z.null(), z.coerce.number().min(1).max(1000)]).optional(),
+})
+const MAX_TRIP_WINDOWS = 300
+
+router.get('/trips', validate(tripsQuery, 'query'), asyncHandler(async (req, res) => {
+  const { vehicleId, windows: raw, threshold } = req.validatedQuery
+  const windows = raw.split(',').map(w => {
+    const [a, b] = w.split('-').map(Number)
+    return { from: a, to: b }
+  })
+  if (windows.length > MAX_TRIP_WINDOWS) throw badRequest(`Up to ${MAX_TRIP_WINDOWS} trips at a time`, { windows: `Up to ${MAX_TRIP_WINDOWS}` })
+  if (windows.some(w => !Number.isFinite(w.from) || !Number.isFinite(w.to) || w.to < w.from)) throw badRequest('Each trip window is "from-to" in unix seconds', { windows: 'from-to' })
+  const spanMs = (Math.max(...windows.map(w => w.to)) - Math.min(...windows.map(w => w.from))) * 1000
+  if (spanMs > REPORT_MAX_DAYS * 86400_000 + 3600_000) throw badRequest(`Up to ${REPORT_MAX_DAYS} days at a time`, { windows: `Up to ${REPORT_MAX_DAYS} days` })
+  const v = await findScopedOrThrow('vehicle', vehicleId, req.scope, {
+    select: { id: true, plateNo: true, fleetNo: true, imei: true, bg: { select: { name: true } } },
+  })
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await buildTripFuel(v, windows, { threshold: threshold ?? undefined }) })
 }))
 
 router.get('/vehicles/:id', asyncHandler(async (req, res) => {

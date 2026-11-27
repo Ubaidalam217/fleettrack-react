@@ -51,3 +51,53 @@ describe('Fuel Monitoring from the fuel pipeline', () => {
     expect(computeSensors(messages, {}, info, NOW).fuel.consumedToday).toBeCloseTo(6, 5)
   })
 })
+
+// An invented device shaped like the 'SMART5 Fuel' one (client, 2026-11-27): 270 messages in a day with
+// can.fuel.volume 15..26 L, can.fuel.level always 0, a consumption counter 5672..5681, and a tracker
+// that also reports a fuel.sensor.value of 0. It is not registered, so there is no calibration.
+describe('an unregistered Flespi device with CAN litres (regression)', () => {
+  const N = 270
+  const messages = Array.from({ length: N }, (_, i) => ({
+    timestamp: NOW - (N - i) * 60,
+    'engine.ignition.status': true,
+    'position.speed': i % 9 === 0 ? 0 : 35,
+    'position.latitude': 25.1 + i * 0.0002, 'position.longitude': 55.2, 'vehicle.mileage': 1000 + i * 0.4, 'position.valid': true,
+    'can.fuel.volume': 15 + Math.floor((i / (N - 1)) * 11),
+    'fuel.sensor.value': 0,
+    'can.fuel.consumed.high.resolution': 5672 + (i / (N - 1)) * 9,
+  }))
+
+  it('shows the litres read-only, with the time of the value, the counter consumption and a not-set-up hint', () => {
+    const f = computeSensors(messages, { fuelLevel: 0 }, null, NOW).fuel
+    expect(f).toMatchObject({ levelUnit: 'L', currentLevel: 26, fillEvents: null, theftEvents: null, levelAt: NOW - 60 })
+    expect(f.note).toMatch(/not set up/)
+    expect(f.consumedToday).toBeCloseTo(9, 3)
+  })
+
+  it('also with no live snapshot and no fuel.sensor.value at all, and with an old last value', () => {
+    expect(computeSensors(messages.map(({ 'fuel.sensor.value': _, ...m }) => m), {}, null, NOW).fuel.currentLevel).toBe(26)
+    const old = computeSensors(messages, { fuelLevel: 0 }, null, NOW + 7200).fuel
+    expect(old).toMatchObject({ currentLevel: null, lastLevel: 26, lastLevelAt: NOW - 60 })
+  })
+
+  it('a real percent sensor (not 0) keeps the percent card', () => {
+    const f = computeSensors(messages.map((m, i) => ({ ...m, 'fuel.sensor.value': 40 + (i % 3) })), { fuelLevel: 41 }, null, NOW).fuel
+    expect(f.levelUnit).toBe('%')
+  })
+
+  it('has the consumption of the trip under way and of the last one, from the counter', () => {
+    const gap = [...messages.slice(0, 100), ...messages.slice(100).map(m => ({ ...m, timestamp: m.timestamp + 3600 }))]
+    const f = computeSensors(gap, {}, null, NOW + 3600).fuel
+    expect(f.lastTrip).toMatchObject({ source: 'counter' })
+    expect(f.lastTrip.usedL).toBeGreaterThan(2)
+    expect(f.currentTrip).toMatchObject({ source: 'counter' })
+    expect(f.currentTrip.usedL).toBeGreaterThan(4)
+  })
+
+  it('a registered vehicle with CAN litres and a 45 L tank: 25 L is 25 L and 56 %; above 49.5 L is faulty', () => {
+    const info = { calibration: { method: 'CAN_VOLUME', tankCapacityL: 45 }, calibrated: true, latest: { raw: 25, litres: 25, ts: new Date((NOW - 30) * 1000).toISOString() }, series: [{ ts: (NOW - 30) * 1000, v: 25 }], summary: { readings: 5, used: 1 }, events: [], faults: [] }
+    expect(computeSensors([], {}, info, NOW).fuel).toMatchObject({ levelUnit: 'L', currentLevel: 25, tankL: 45 })
+    const bad = { ...info, latest: { raw: 52, litres: null, flag: 'out_of_range', ts: new Date((NOW - 30) * 1000).toISOString() }, faults: [{ ongoing: true, text: 'Faulty reading since 10:00: 52 L (tank 45 L)' }] }
+    expect(computeSensors([], {}, bad, NOW).fuel).toMatchObject({ currentLevel: null, lastLevel: 25, faultText: 'Faulty reading since 10:00: 52 L (tank 45 L)' })
+  })
+})

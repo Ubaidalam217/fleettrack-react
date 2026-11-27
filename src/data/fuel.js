@@ -30,3 +30,11 @@ export const fetchFuelSeries = ({ vehicleId, from, to }) => request('/api/fuel/s
 /** The Fuel report: { from, to, threshold, vehicles: [...] } (server/src/lib/fuel.js buildFuelReport). */
 export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance }) =>
   request('/api/fuel/report', { query: { from, to, vehicleIds: vehicleIds?.length ? vehicleIds.join(',') : undefined, threshold, allowance: allowance || undefined } })
+
+/**
+ * The fuel of trips of one vehicle: `windows` [{ from, to }] in unix seconds (the Trip reports'
+ * trips). Resolves { vehicleId, calibrated, windows: [{ startL, endL, fills, drains, refillL, drainL,
+ * consumedL, faulty } | null] } in the same order.
+ */
+export const fetchTripFuel = ({ vehicleId, windows, threshold }) =>
+  request('/api/fuel/trips', { query: { vehicleId, windows: windows.map(w => `${Math.floor(w.from)}-${Math.ceil(w.to)}`).join(','), threshold: threshold || undefined } })

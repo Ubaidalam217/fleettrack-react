@@ -17,6 +17,7 @@ import {
   validateCalibration, readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort, METHOD_PORT,
 } from '../../../src/utils/fuelCalibration.js'
 import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample } from '../../../src/utils/fuelEvents.js'
+import { fuelOverTrip } from '../../../src/utils/tripFuel.js'
 import { detectFaultEpisodes, faultRange, faultValueText, faultSinceText } from '../../../src/utils/fuelFaults.js'
 import { vehicleLabel as vehicleLabelOf } from './vehicleLabel.js'
 
@@ -150,25 +151,65 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
         events: [], outOfRange: 0, faults: [],
       }
     }
-    let outOfRange = 0
-    const converted = mine.map(r => {
-      const { litres, flag } = readingLitres(r, cal)
-      if (flag === 'out_of_range') outOfRange++
-      return { ts: r.ts.getTime(), litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng }
-    })
-    const series = cleanSeries(converted, { threshold })
-    // Any fall / rise of the threshold, moving or not (client, 2026-11-25).
-    const events = detectFuelEvents(series, { threshold, allowanceLph })
+    const { series, events, outOfRange, faults } = calibratedFigures(mine, cal, { threshold, allowanceLph })
     return {
       ...base, calibrated: true, unit: 'L',
       series: downsample(series.map(p => ({ ts: p.ts, v: p.litres }))),
       summary: fuelSummary(series, events),
-      events, outOfRange,
-      // Readings outside the calibration are never litres (they are not in the series above):
-      // each run of them is a faulty-reading event of its own (client, 2026-11-27).
-      faults: faultEpisodesOf(mine, cal),
+      events, outOfRange, faults,
     }
   })
+}
+
+/**
+ * One vehicle's calibrated readings of its port as the report and the trip figures use them:
+ * the cleaned litres series (full, not downsampled), the fills and drains, how many readings
+ * were outside the calibration, and the faulty-reading episodes. Readings outside the
+ * calibration are never litres (they are not in the series): each run of them is a
+ * faulty-reading event of its own (client, 2026-11-27).
+ */
+export function calibratedFigures(mine, cal, { threshold, allowanceLph = 0 } = {}) {
+  let outOfRange = 0
+  const converted = mine.map(r => {
+    const { litres, flag } = readingLitres(r, cal)
+    if (flag === 'out_of_range') outOfRange++
+    return { ts: r.ts.getTime(), litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng }
+  })
+  const series = cleanSeries(converted, { threshold })
+  // Any fall / rise of the threshold, moving or not (client, 2026-11-25).
+  const events = detectFuelEvents(series, { threshold, allowanceLph })
+  return { series, events, outOfRange, faults: faultEpisodesOf(mine, cal) }
+}
+
+/** How far before a trip's first window a level is looked for (the "start" of a trip is the last reading before it). */
+const TRIP_LOOKBACK_MS = 12 * 3600_000
+
+/**
+ * Fuel over trip windows (client, 2026-11-27: "fuel consumption during a trip"): for each
+ * window the level at its start and end, the fills and drains inside it and the litres used
+ * (src/utils/tripFuel.js), from the vehicle's full cleaned series. The trips themselves come
+ * from the same trip engine as the Trip reports (utils/usageReports.js deriveTrips), run by
+ * the page on the vehicle's messages; only their windows come here.
+ *
+ * @param {{ id: string, plateNo?, fleetNo?, imei?, bg?: object }} vehicle  already scope-checked
+ * @param {{ from: number, to: number }[]} windows  unix seconds
+ * @returns {Promise<{ vehicleId, calibrated: boolean, windows: (object|null)[] }>}
+ */
+export async function buildTripFuel(vehicle, windows, { threshold } = {}) {
+  const cal = (await activeCalibrations([vehicle.id])).get(vehicle.id) ?? null
+  if (!cal || !windows.length) return { vehicleId: vehicle.id, calibrated: !!cal, windows: windows.map(() => null) }
+  const from = Math.min(...windows.map(w => w.from)) * 1000 - TRIP_LOOKBACK_MS
+  const to = Math.max(...windows.map(w => w.to)) * 1000
+  const port = calibrationPort(cal)
+  const rows = await prisma.fuelReading.findMany({
+    where: { vehicleId: vehicle.id, ts: { gte: new Date(from), lte: new Date(to) } },
+    orderBy: { ts: 'asc' },
+    select: { ts: true, port: true, raw: true, ign: true, speed: true, lat: true, lng: true },
+  })
+  const mine = rows.filter(r => samePort(r.port, port))
+  const entry = { calibrated: true, ...calibratedFigures(mine, cal, { threshold }) }
+  entry.series = entry.series.map(p => ({ ts: p.ts, v: p.litres }))
+  return { vehicleId: vehicle.id, calibrated: true, windows: windows.map(w => fuelOverTrip(entry, w.from * 1000, w.to * 1000)) }
 }
 
 /**

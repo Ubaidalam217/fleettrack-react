@@ -19,6 +19,9 @@
 // sensor at all. See utils/sensorReadings.js.
 
 import { messageTemperature } from './sensorReadings'
+import { deriveTrips } from './usageReports'
+import { currentAndLastTrip, SOURCE_TEXT } from './tripFuel'
+import { cleanSeries, detectFuelEvents } from './fuelEvents'
 
 const FUEL_LEVEL_FIELD = 'fuel.sensor.value'
 const FUEL_CONSUMED_FIELD = 'can.fuel.consumed.high.resolution'
@@ -77,6 +80,7 @@ function configuredFuel(messages, info, nowSec) {
     fillEvents: events ? events.filter(e => e.kind === 'fill').length : null,
     theftEvents: events ? events.filter(e => e.kind === 'drain').length : null,
     faultText: faulty || fault ? (fault?.text ?? `Faulty reading: ${latest?.raw} (outside the calibration)`) : null,
+    tankL: calibrated && info.calibration.tankCapacityL > 0 ? info.calibration.tankCapacityL : null,
   }
 }
 
@@ -105,7 +109,10 @@ function canVolumeFuel(messages, nowSec) {
       return {
         levelUnit: 'L', note: 'from the vehicle’s CAN, not set up in Fuel',
         currentLevel: fresh ? v : null, lastLevel: fresh ? null : v, lastLevelAt: fresh ? null : ts,
+        // When the value was read: the card says so next to a level nobody configured.
+        levelAt: ts,
         consumedToday: counterConsumed(messages), fillEvents: null, theftEvents: null,
+        tankL: null,
       }
     }
   }
@@ -115,11 +122,14 @@ function canVolumeFuel(messages, nowSec) {
 function computeFuel(messages, liveSnapshot, fuelInfo, nowSec = Math.floor(Date.now() / 1000)) {
   const configured = configuredFuel(messages, fuelInfo, nowSec)
   if (configured) return configured
-  const hasPercent = messages.some(m => num(m[FUEL_LEVEL_FIELD]) != null) || num(liveSnapshot?.fuelLevel) != null
-  if (!hasPercent) {
-    const can = canVolumeFuel(messages, nowSec)
-    if (can) return can
-  }
+  // A tracker that sends fuel.sensor.value of 0 all day has no percent sensor (SMART5 does: its tank
+  // is on the CAN, client 2026-11-27); that 0 used to count as "a percent sensor" and hid the CAN litres.
+  const pct = computePercentFuel(messages, liveSnapshot)
+  if (pct && (pct.currentLevel != null || pct.lastLevel != null)) return pct
+  return canVolumeFuel(messages, nowSec) ?? pct
+}
+
+function computePercentFuel(messages, liveSnapshot) {
   let levels = [] // { level, ignition, ts } per message that reported one, in order
   let consumedFirst = null
   let consumedLast = null
@@ -169,6 +179,40 @@ function computeFuel(messages, liveSnapshot, fuelInfo, nowSec = Math.floor(Date.
   }
 }
 
+/** A trip's line for the card: { usedL, source, faulty, distanceKm, lPer100, startTs }, or null. */
+function tripLine({ trip, fuel }) {
+  if (!fuel) return null
+  return { usedL: fuel.consumedL, source: fuel.source, sourceText: SOURCE_TEXT[fuel.source], faulty: fuel.faulty, distanceKm: trip.distanceKm, lPer100: fuel.lPer100, startTs: trip.startTs, endTs: trip.endTs }
+}
+
+/**
+ * The fuel entry the trip figures read: the fuel report's own series when the vehicle has a
+ * calibration; else, for a tracker that only reports CAN litres, today's can.fuel.volume as
+ * a series (fills and drains found with the report's rules).
+ */
+function tripEntry(messages, fuel, fuelInfo) {
+  if (fuelInfo?.calibrated) return fuelInfo
+  if (fuel.levelUnit !== 'L' || fuelInfo?.calibration) return null
+  const readings = messages
+    .map(m => ({ ts: (m.timestamp ?? 0) * 1000, litres: num(m[CAN_VOLUME_FIELD]), ign: m['engine.ignition.status'] ?? null, speed: num(m['position.speed']) }))
+    .filter(r => r.litres != null && r.litres > 0)
+  const series = cleanSeries(readings)
+  if (!series.length) return null
+  return { calibrated: true, series: series.map(p => ({ ts: p.ts, v: p.litres })), events: detectFuelEvents(series), faults: [] }
+}
+
+/**
+ * Fuel consumption during a trip (client, 2026-11-27): the trip under way and the last finished
+ * one of today, from the Trip reports' own trips (usageReports.js deriveTrips), with the litres
+ * used in them (utils/tripFuel.js). Both null when the vehicle has no fuel figure for them.
+ */
+function withTripFuel(fuel, messages, fuelInfo, nowSec) {
+  let trips = []
+  try { trips = deriveTrips(messages) } catch { trips = [] }
+  const { current, last } = currentAndLastTrip(trips, tripEntry(messages, fuel, fuelInfo), messages, nowSec)
+  return { ...fuel, currentTrip: current ? tripLine(current) : null, lastTrip: last ? tripLine(last) : null }
+}
+
 function computeTemperature(messages, liveSnapshot) {
   const temps = []
   let lastAt = null
@@ -203,8 +247,9 @@ function computeTemperature(messages, liveSnapshot) {
  * @param {object} [fuelInfo]     today's GET /api/fuel/series of the vehicle (null: none / not loaded)
  */
 export function computeSensors(messages, liveSnapshot, fuelInfo = null, nowSec) {
+  const fuel = computeFuel(messages || [], liveSnapshot, fuelInfo, nowSec)
   return {
-    fuel: computeFuel(messages || [], liveSnapshot, fuelInfo, nowSec),
+    fuel: fuel ? withTripFuel(fuel, messages || [], fuelInfo, nowSec ?? Math.floor(Date.now() / 1000)) : null,
     temperature: computeTemperature(messages || [], liveSnapshot),
     sensors: null,
   }

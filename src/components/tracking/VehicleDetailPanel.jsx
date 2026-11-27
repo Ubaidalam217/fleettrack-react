@@ -29,7 +29,7 @@ import { licenceExpiryState, formatExpiryDate } from '../../utils/licenceExpiry'
 import { BASE_URL, HEADERS } from '../../hooks/flespiConfig'
 import SharedChip from '../SharedChip'
 import { sharedFromText } from '../../utils/vehiclePlacement'
-import { isUffizioVehicle, fuelText, UFFIZIO_NOTE } from '../../utils/uffizioLive'
+import { isUffizioVehicle, uffizioVehicleId, fuelText, UFFIZIO_NOTE } from '../../utils/uffizioLive'
 import { CloudDownload } from 'lucide-react'
 import { IS_REAL } from '../../data/mode'
 import { fetchFuelSeries } from '../../data/fuel'
@@ -366,6 +366,33 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
 const yesNo = (b, yes = 'On', no = 'Off') => (b === true ? yes : b === false ? no : null)
 const num = (n, unit, digits = 1) => (typeof n === 'number' && Number.isFinite(n) ? `${Number(n.toFixed(digits))}${unit}` : null)
 
+/**
+ * The Uffizio vehicle's fuel use in its trips (client, 2026-11-27): "Current trip: X L used" and
+ * "Last trip: Y L", from today's samples and the vehicle's fuel series, and the faulty-reading
+ * warning when its sensor sends values outside the calibration. Nothing when it has no fuel figure.
+ */
+function UffizioTripFuel({ v }) {
+  const { messages } = useVehicleUsage(v.id)
+  const registerId = uffizioVehicleId(v.id)
+  const [info, setInfo] = useState(null)
+  useEffect(() => {
+    if (!IS_REAL || !registerId) return undefined
+    let alive = true
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+    fetchFuelSeries({ vehicleId: registerId, from: midnight.toISOString(), to: new Date().toISOString() })
+      .then(d => { if (alive) setInfo(d) }).catch(() => { if (alive) setInfo(null) })
+    return () => { alive = false }
+  }, [registerId])
+  const fuel = useMemo(() => (info ? computeSensors(messages, v, info).fuel : null), [messages, v, info])
+  if (!fuel) return null
+  return (
+    <>
+      <TripFuelFields fuel={fuel} />
+      {fuel.faultText && <InfoField label="Faulty reading" value={fuel.faultText} color="#ef4444" span wrap />}
+    </>
+  )
+}
+
 function UffizioCard({ v }) {
   const u = v.uffizio ?? {}
   const updated = u.updatedAt ? new Date(u.updatedAt).toLocaleString() : null
@@ -383,6 +410,7 @@ function UffizioCard({ v }) {
         <InfoField label="Heading" value={num(v.heading, '°', 0)} />
         <InfoField label="Odometer" value={num(u.odometerKm, ' km', 1)} />
         <InfoField label="Fuel" value={fuelText(u.fuel)} />
+        {u.fuel && <UffizioTripFuel v={v} />}
         <InfoField label="Driver" value={u.driverName} />
         <InfoField label="Driver tag (iButton / RFID)" value={u.driverTag} mono />
         <InfoField label="External Volt" value={num(u.externalVolt, ' V', 2)} />
@@ -614,9 +642,28 @@ function sinceLabel(ts) {
 
 /** "22 L", "22.0 L (not calibrated)" for a raw value, "40%" for the percent sensors. */
 function fuelLevelText(fuel, value) {
-  if (fuel.levelUnit === 'L') return `${Number(value).toFixed(1)} L`
+  if (fuel.levelUnit === 'L') return `${Number(value).toFixed(1)} L${fuel.tankL > 0 ? ` (${Math.round((Number(value) / fuel.tankL) * 100)}% of ${Number(fuel.tankL)} L)` : ''}`
   if (fuel.levelUnit === 'raw') return `${Number(value)} raw (${fuel.note})`
   return `${value.toFixed(0)}%`
+}
+
+/** "Current trip: 3.2 L used" / "Last trip: 8.1 L · 52.3 km · 15.5 L/100 km" (client, 2026-11-27). */
+export function tripFuelText(t) {
+  if (!t) return null
+  const parts = [`${t.usedL.toFixed(1)} L used`]
+  if (t.distanceKm >= 0.05) parts.push(`${t.distanceKm.toFixed(1)} km`)
+  if (t.lPer100 != null) parts.push(`${t.lPer100.toFixed(1)} L/100 km`)
+  return `${parts.join(' · ')}${t.faulty ? ' *' : ''}`
+}
+
+export function TripFuelFields({ fuel }) {
+  if (!fuel?.currentTrip && !fuel?.lastTrip) return null
+  return (
+    <>
+      {fuel.currentTrip && <Field label="Current Trip" value={tripFuelText(fuel.currentTrip)} />}
+      {fuel.lastTrip && <Field label="Last Trip" value={tripFuelText(fuel.lastTrip)} />}
+    </>
+  )
 }
 
 function Sensors({ v }) {
@@ -681,8 +728,9 @@ function Sensors({ v }) {
           <Grid>
             {fuel.currentLevel == null && fuel.lastLevel != null
               ? <Field label="Last Fuel Level" value={`${fuelLevelText(fuel, fuel.lastLevel)} · ${sinceLabel(fuel.lastLevelAt)}`} />
-              : <Field label="Current Fuel Level" value={fuel.currentLevel != null ? fuelLevelText(fuel, fuel.currentLevel) : null} />}
+              : <Field label="Current Fuel Level" value={fuel.currentLevel != null ? `${fuelLevelText(fuel, fuel.currentLevel)}${fuel.levelAt ? ` · ${sinceLabel(fuel.levelAt)}` : ''}` : null} />}
             <Field label="Fuel Consumed Today" value={fuel.consumedToday != null ? `${fuel.consumedToday.toFixed(1)} L` : null} />
+            <TripFuelFields fuel={fuel} />
             <Field label="Fuel Filling Events" value={fuel.fillEvents} />
             <Field label="Fuel Theft Events" value={fuel.theftEvents} color={fuel.theftEvents ? '#ef4444' : undefined} />
           </Grid>
@@ -691,7 +739,8 @@ function Sensors({ v }) {
               {fuel.faultText}. It is not shown as a level and is left out of fills, drains and consumption.
             </div>
           )}
-          {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Fuel is {fuel.note}.</div>}
+          {(fuel.currentTrip?.faulty || fuel.lastTrip?.faulty) && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>* The sensor sent faulty readings during this trip, so its figure may be incomplete.</div>}
+          {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Fuel is {fuel.note}. Set it up with Calibrate to get the tank level, alerts and the Fuel report.</div>}
           {actions}
         </Section>
       )}
