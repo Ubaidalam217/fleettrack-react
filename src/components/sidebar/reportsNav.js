@@ -126,6 +126,9 @@ export const REPORT_CATEGORIES = [
     reports: [
       { id: 'fuel-report', label: 'Fuel Report', icon: Fuel, path: '/reports/fuel', ready: true,
         desc: 'Each vehicle’s fuel level as a graph, with every fill and drain, and the litres used.' },
+      // Lead / client, 2026-11-30, after Ai Revofleet's reports of the same names.
+      { id: 'fuel-economy', label: 'Fuel Economy', icon: Gauge, path: '/reports/fuel-economy', ready: true,
+        desc: 'Distance, litres, L/100 km and km/L per vehicle per day, against its expected consumption.' },
     ],
   },
   {
