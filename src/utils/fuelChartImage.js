@@ -45,7 +45,7 @@ function timeLabel(ms, spanMs) {
  * @param {{ series: {ts:number, v:number}[], events?: object[], unit: 'L'|'raw', from: number, to: number }} p
  * @returns {string|null} a JPEG data URL, or null with nothing to draw
  */
-export function renderFuelChartPng({ series, events = [], unit, from, to, width = 1600, height = 420 }) {
+export function renderFuelChartPng({ series, events = [], bands = [], unit, from, to, width = 1600, height = 420 }) {
   if (typeof document === 'undefined' || !series?.length) return null
   const c = document.createElement('canvas')
   c.width = width
@@ -82,6 +82,19 @@ export function renderFuelChartPng({ series, events = [], unit, from, to, width 
   for (const t of timeTicks(x0, x1)) {
     if (t < x0 || t > x1) continue
     g.fillText(timeLabel(t, x1 - x0), sx(t), height - P.b + 12)
+  }
+
+  // Stretches with no usable reading (a faulty sensor): a red band behind the line.
+  for (const b of bands) {
+    const a = Math.max(x0, b.x0), z = Math.min(x1, b.x1)
+    if (!(z >= a)) continue
+    const w = Math.max(6, sx(z) - sx(a))
+    g.fillStyle = 'rgba(220,38,38,0.14)'
+    g.fillRect(sx(a), P.t, w, height - P.t - P.b)
+    g.strokeStyle = 'rgba(220,38,38,0.6)'; g.lineWidth = 2
+    g.strokeRect(sx(a), P.t, w, height - P.t - P.b)
+    g.fillStyle = '#b91c1c'; g.font = 'bold 20px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'
+    g.fillText('Faulty', sx(a) + w / 2, P.t + 4)
   }
 
   g.strokeStyle = LINE

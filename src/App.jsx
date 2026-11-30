@@ -24,7 +24,9 @@ import SettingsReminderRule   from './pages/settings/ReminderRule'
 import ReminderStatusReport   from './pages/reports/ReminderStatusReport'
 import ReminderHistoryReport  from './pages/reports/ReminderHistoryReport'
 import ExpenseReport          from './pages/reports/ExpenseReport'
-import FuelReport             from './pages/reports/FuelReport'
+import FuelLevelReport        from './pages/reports/FuelLevelReport'
+import FuelFillDrainReport    from './pages/reports/FuelFillDrainReport'
+import FuelConsumptionReport  from './pages/reports/FuelConsumptionReport'
 import FuelEconomyReport      from './pages/reports/FuelEconomyReport'
 import UtilizationReport      from './pages/reports/UtilizationReport'
 import ViolationOverviewReport from './pages/reports/ViolationOverviewReport'
@@ -252,7 +254,10 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/reports/reminder-status"  element={guard(<ReminderStatusReport  {...themeProps} />)} />
         <Route path="/reports/reminder-history" element={guard(<ReminderHistoryReport {...themeProps} />)} />
         <Route path="/reports/expense"          element={guard(<ExpenseReport {...themeProps} />)} />
-        <Route path="/reports/fuel"             element={guard(<FuelReport {...themeProps} />)} />
+        <Route path="/reports/fuel"             element={<Navigate to="/reports/fuel/level" replace />} />
+        <Route path="/reports/fuel/level"       element={guard(<FuelLevelReport {...themeProps} />)} />
+        <Route path="/reports/fuel/fill-drain"  element={guard(<FuelFillDrainReport {...themeProps} />)} />
+        <Route path="/reports/fuel/consumption" element={guard(<FuelConsumptionReport {...themeProps} />)} />
         <Route path="/reports/fuel-economy"     element={guard(<FuelEconomyReport {...themeProps} />)} />
         <Route path="/reports/fuel-abnormal"    element={guard(<FuelEconomyReport variant="abnormal" {...themeProps} />)} />
         <Route path="/reports/asset-utilization" element={guard(<UtilizationReport variant="asset" {...themeProps} />)} />

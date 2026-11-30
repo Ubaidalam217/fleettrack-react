@@ -3,7 +3,7 @@ import {
   Clock, UserRound, MapPinned, CalendarClock, IdCard, Gauge, Sigma, ShieldCheck, Wrench, History,
   Activity, TrendingUp, TrendingDown, CircleParking, ListOrdered, PlugZap, ChartLine, Table2, Shuffle,
   MapPin, Trophy, Flame, ListChecks, Timer, BarChart3, Award, Moon, LayoutDashboard,
-  BadgeCheck, Hourglass, UserRoundX, Users, GanttChartSquare, LineChart, ScrollText, HardDrive, Receipt, Fuel,
+  BadgeCheck, Hourglass, UserRoundX, Users, GanttChartSquare, LineChart, ScrollText, HardDrive, Receipt, Fuel, ArrowDownUp, Droplets,
 } from 'lucide-react'
 import { labelForPathIn } from './navTree'
 
@@ -124,8 +124,13 @@ export const REPORT_CATEGORIES = [
     title: 'Fuel',
     desc: 'Fuel level over time, fills and drains, and the litres used.',
     reports: [
-      { id: 'fuel-report', label: 'Fuel Report', icon: Fuel, path: '/reports/fuel', ready: true,
-        desc: 'Each vehicle’s fuel level as a graph, with every fill and drain, and the litres used.' },
+      // Client, 2026-11-30: the one Fuel Report is three reports, each with its own options.
+      { id: 'fuel-level', label: 'Fuel Level', icon: Fuel, path: '/reports/fuel/level', ready: true,
+        desc: 'Fuel level over time.' },
+      { id: 'fuel-fill-drain', label: 'Fill & Drain', icon: ArrowDownUp, path: '/reports/fuel/fill-drain', ready: true,
+        desc: 'Fills and drains of fuel.' },
+      { id: 'fuel-consumption', label: 'Fuel Consumption', icon: Droplets, path: '/reports/fuel/consumption', ready: true,
+        desc: 'Litres used in each trip.' },
       // Lead / client, 2026-11-30, after Ai Revofleet's reports of the same names.
       { id: 'fuel-economy', label: 'Fuel Economy', icon: Gauge, path: '/reports/fuel-economy', ready: true,
         desc: 'Distance, litres, L/100 km and km/L per vehicle per day, against its expected consumption.' },

@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
  *
  * points   [{ x:number, y:number|null }]  (null y = a gap, the line breaks)
  * markers  [{ x, y, kind:'fill'|'drain', label }]
+ * bands    [{ x0, x1, label }]  a stretch of time with no usable reading (a faulty sensor): a red band behind the line
  */
 
 const PAD = { l: 52, r: 14, t: 12, b: 30 }
@@ -33,7 +34,7 @@ const MARK = {
 
 export default function FuelLineChart({
   points, markers = [], height = 220, xFormat = v => String(v), yFormat = v => String(v), tipX = xFormat, tipY = yFormat,
-  xTicks: xTicksIn, yMin: yMinIn, ariaLabel, showDots = false,
+  xTicks: xTicksIn, yMin: yMinIn, ariaLabel, showDots = false, bands = [],
 }) {
   const svgRef = useRef(null)
   const boxRef = useRef(null)
@@ -108,6 +109,17 @@ export default function FuelLineChart({
         {geo.xt.map(v => (
           <text key={`x${v}`} x={geo.sx(v)} y={H - 10} textAnchor="middle" fontSize="10.5" fill="var(--c-text3)">{xFormat(v)}</text>
         ))}
+        {bands.map((b, i) => {
+          const a = Math.max(geo.x0, b.x0), z = Math.min(geo.x1, b.x1)
+          if (!(z >= a)) return null
+          const x = geo.sx(a), w = Math.max(3, geo.sx(z) - geo.sx(a))
+          return (
+            <g key={`b${i}`}>
+              <rect x={x} y={PAD.t} width={w} height={H - PAD.t - PAD.b} fill="#dc2626" fillOpacity="0.14" stroke="#dc2626" strokeOpacity="0.5" strokeDasharray="3 3"><title>{b.label}</title></rect>
+              <text x={x + w / 2} y={PAD.t + 11} textAnchor="middle" fontSize="10" fontWeight="700" fill="#dc2626">Faulty</text>
+            </g>
+          )
+        })}
         <path d={geo.d} fill="none" stroke="var(--ft-accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         {showDots && geo.valid.map((p, i) => (
           <circle key={i} cx={geo.sx(p.x)} cy={geo.sy(p.y)} r="4" fill="var(--ft-accent)" stroke="var(--c-card)" strokeWidth="2" />

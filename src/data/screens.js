@@ -109,6 +109,7 @@ const SUPER_ADMIN_IDS = new Set(SUPER_ADMIN_SCREENS.map(s => s.id))
 export function screenForPath(pathname) {
   if (SCREEN_IDS.has(pathname) || SUPER_ADMIN_IDS.has(pathname)) return pathname
   if (pathname === '/settings/user' || pathname === '/settings/company-subuser') return 'users'
+  if (pathname === '/reports/fuel') return '/reports/fuel/level'
   if (pathname === '/reports/usage-summary') return '/reports/daywise-distance'
   if (pathname === '/journeys/settings') return '/settings/journey'
   if (pathname === '/journeys/checkpoints' || pathname === '/journeys/alerts') return pathname
@@ -116,9 +117,18 @@ export function screenForPath(pathname) {
   return null
 }
 
+/** Screens that took over another one's permission: whoever could open the old Fuel Report opens all three. */
+const LEGACY_SCREEN = Object.freeze({
+  '/reports/fuel/level': '/reports/fuel',
+  '/reports/fuel/fill-drain': '/reports/fuel',
+  '/reports/fuel/consumption': '/reports/fuel',
+})
+
 /** One account's level on one screen. */
 export function levelIn(access, screenId) {
-  const v = access && typeof access === 'object' ? access[screenId] : undefined
+  let v = access && typeof access === 'object' ? access[screenId] : undefined
+  // The old Fuel Report's permission carries over to the three reports it became (2026-11-30).
+  if (!(v in RANK) && screenId in LEGACY_SCREEN && access && typeof access === 'object') v = access[LEGACY_SCREEN[screenId]]
   if (v in RANK) return v === 'customize' ? FULL : v
   return DENY_BY_DEFAULT.has(screenId) ? 'none' : FULL
 }
