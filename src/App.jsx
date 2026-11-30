@@ -42,6 +42,7 @@ import WorkingHourReport       from './pages/reports/WorkingHourReport'
 import SummaryUsageReport      from './pages/reports/SummaryUsageReport'
 import GeoZoneReport           from './pages/reports/GeoZoneReport'
 import ReportsHub              from './pages/reports/ReportsHub'
+import { useRecordRecentReport } from './components/reports/useRecordRecentReport'
 import LocationPage            from './pages/LocationPage'
 import SharedReplay            from './pages/SharedReplay'
 import SharedLocation          from './pages/SharedLocation'
@@ -123,6 +124,8 @@ function seedAnnouncements() {
 function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
   useNotificationEngine()
   useReportWarmup()
+  // The hub's "Recently opened" strip: every report page opened, however it was reached.
+  useRecordRecentReport()
 
   const location = useLocation()
   const session  = useSession()
@@ -196,8 +199,8 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/tracking"       element={guard(<Tracking       {...themeProps} />)} />
         <Route path="/charts"         element={guard(<Charts         {...themeProps} />)} />
         {/* "Run a Report": the category cards every report is opened from. */}
-        <Route path="/reports"        element={guard(<ReportsHub {...themeProps} />)} />
-        <Route path="/reports/oil-gas" element={guard(<ReportsHub catalog="oilGas" {...themeProps} />)} />
+        <Route path="/reports"        element={guard(<ReportsHub key="reports" {...themeProps} />)} />
+        <Route path="/reports/oil-gas" element={guard(<ReportsHub key="oil-gas" catalog="oilGas" {...themeProps} />)} />
         <Route path="/settings"       element={guard(<SettingsPage   {...themeProps} />)} />
         <Route path="/settings/profile" element={guard(<SettingsPage {...themeProps} />)} />
         <Route path="/notifications"  element={guard(<Notifications  {...themeProps} />)} />

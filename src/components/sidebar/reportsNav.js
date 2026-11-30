@@ -40,6 +40,9 @@ import { labelForPathIn } from './navTree'
  * Management and Lists" group. The order inside each card keeps the client's
  * original order.
  *
+ * `since: 'YYYY-MM-DD'` (optional) shows a "New" tag for 30 days from that date
+ * (utils/reportsHub.js isNewReport).
+ *
  * `ready` marks a report that has a real page. The rest open the shared
  * placeholder and show "Soon" on the hub.
  */
@@ -125,16 +128,16 @@ export const REPORT_CATEGORIES = [
     desc: 'Fuel level over time, fills and drains, and the litres used.',
     reports: [
       // Client, 2026-11-30: the one Fuel Report is three reports, each with its own options.
-      { id: 'fuel-level', label: 'Fuel Level', icon: Fuel, path: '/reports/fuel/level', ready: true,
+      { id: 'fuel-level', label: 'Fuel Level', icon: Fuel, since: '2026-11-30', path: '/reports/fuel/level', ready: true,
         desc: 'Fuel level over time.' },
-      { id: 'fuel-fill-drain', label: 'Fill & Drain', icon: ArrowDownUp, path: '/reports/fuel/fill-drain', ready: true,
+      { id: 'fuel-fill-drain', label: 'Fill & Drain', icon: ArrowDownUp, since: '2026-11-30', path: '/reports/fuel/fill-drain', ready: true,
         desc: 'Fills and drains of fuel.' },
-      { id: 'fuel-consumption', label: 'Fuel Consumption', icon: Droplets, path: '/reports/fuel/consumption', ready: true,
+      { id: 'fuel-consumption', label: 'Fuel Consumption', icon: Droplets, since: '2026-11-30', path: '/reports/fuel/consumption', ready: true,
         desc: 'Litres used in each trip.' },
       // Lead / client, 2026-11-30, after Ai Revofleet's reports of the same names.
-      { id: 'fuel-economy', label: 'Fuel Economy', icon: Gauge, path: '/reports/fuel-economy', ready: true,
+      { id: 'fuel-economy', label: 'Fuel Economy', icon: Gauge, since: '2026-11-30', path: '/reports/fuel-economy', ready: true,
         desc: 'Distance, litres, L/100 km and km/L per vehicle per day, against its expected consumption.' },
-      { id: 'fuel-abnormal', label: 'Fuel Abnormal Consumption', icon: TrendingUp, path: '/reports/fuel-abnormal', ready: true,
+      { id: 'fuel-abnormal', label: 'Fuel Abnormal Consumption', icon: TrendingUp, since: '2026-11-30', path: '/reports/fuel-abnormal', ready: true,
         desc: 'The days and trips that used more fuel per 100 km than the vehicle’s expected value plus its tolerance.' },
     ],
   },
@@ -166,7 +169,7 @@ export const REPORT_CATEGORIES = [
         desc: 'Every vehicle with its group, device and last report.' },
       { id: 'driver-list',      label: 'List of Drivers',         icon: IdCard,        path: '/reports/drivers',         ready: true,
         desc: 'Every driver with licence details and assigned vehicle.' },
-      { id: 'expiry-gate-pass', label: 'Expiry Gate Pass',        icon: BadgeCheck,    path: '/reports/expiry-gate-pass', ready: true,
+      { id: 'expiry-gate-pass', label: 'Expiry Gate Pass',        icon: BadgeCheck,    since: '2026-11-27', path: '/reports/expiry-gate-pass', ready: true,
         desc: 'Drivers whose gate pass has expired or is about to, per Business Group and contractor.' },
       { id: 'reallocation-history', label: 'Reallocation History Report', icon: Shuffle, path: '/reports/reallocation-history', ready: true,
         desc: 'Each time a vehicle moved to another Business Group or branch, or a tracker to another vehicle.' },
