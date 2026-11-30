@@ -226,6 +226,14 @@ export const ALERT_TYPES = [
     defaults: () => ({}),
     severity: 'High',
   },
+  // 2026-11-30, after Ai Revofleet's "Fuel Abnormal Consumption" (server lib/fuelAbnormal.js).
+  {
+    value: 'fuel_abnormal',
+    label: 'Abnormal Fuel Consumption',
+    hint: 'Raised once per finished trip of 5 km or more whose L/100 km is above the vehicle’s expected consumption plus its tolerance (Settings › Master › Fuel › Limits). A vehicle without an expected value is not checked; a trip with a faulty fuel reading or no fuel data is skipped.',
+    defaults: () => ({}),
+    severity: 'Medium',
+  },
 ]
 
 /**

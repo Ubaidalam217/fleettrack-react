@@ -47,6 +47,7 @@ import { vehicleLabel } from './vehicleLabel.js'
 import { activeCalibrations, fuelSettings, readingLitres, calibrationPort, canonicalPort, faultEpisodesOf } from './fuel.js'
 import { resolveThresholds } from '../../../src/utils/fuelLimits.js'
 import { backfillFloors } from './fuelBackfill.js'
+import { maybeRunAbnormalPass } from './fuelAbnormal.js'
 import { cleanSeries, detectFuelEvents, isSettled, contextText } from '../../../src/utils/fuelEvents.js'
 import { faultMessage } from '../../../src/utils/fuelFaults.js'
 
@@ -207,6 +208,9 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
     include: { vehicles: { select: { vehicleId: true } } },
   })
   if (!alerts.length) return []
+  // Abnormal consumption (lib/fuelAbnormal.js) judges finished trips, not readings: run on its own.
+  const abnormalRules = alerts.some(a => a.type === 'fuel_abnormal')
+  const readingAlerts = alerts.filter(a => a.type !== 'fuel_abnormal')
 
   const fleets = new Map()
   for (const bgId of new Set(alerts.map(a => a.bgId))) {
@@ -229,7 +233,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
   const changed = []
   const events = []
   const updates = []
-  for (const alert of alerts) {
+  for (const alert of readingAlerts) {
     const listed = new Set(alert.vehicles.map(x => x.vehicleId))
     const p = paramsOf(alert)
     for (const v of fleets.get(alert.bgId) ?? []) {
@@ -329,6 +333,9 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
   if (created.length) {
     emailEvents(created, alerts).catch(err => console.error(`[fleetmax] fuel alert email failed: ${err.message}`))
     pushEvents(created)
+  }
+  if (abnormalRules) {
+    try { created.push(...await maybeRunAbnormalPass(nowMs)) } catch (err) { console.error(`[fleetmax] abnormal fuel pass failed: ${err.message}`) }
   }
   return created
 }

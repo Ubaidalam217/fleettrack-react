@@ -25,7 +25,7 @@ export const NOT_OIL_GAS_TYPES = Object.freeze([
   'temperature', 'license_expiry', 'ignition_on', 'ignition_off', 'geofence', 'geofence_enter', 'geofence_exit',
   'offline', 'suspended_driver', 'custom',
   // Fuel (client, 2026-11-24): the vehicle's fuel, not its driving — to confirm with the client.
-  'fuel_theft', 'fuel_fill', 'low_fuel', 'fuel_fault',
+  'fuel_theft', 'fuel_fill', 'low_fuel', 'fuel_fault', 'fuel_abnormal',
 ])
 
 /**

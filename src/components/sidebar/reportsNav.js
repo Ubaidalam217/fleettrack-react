@@ -129,6 +129,8 @@ export const REPORT_CATEGORIES = [
       // Lead / client, 2026-11-30, after Ai Revofleet's reports of the same names.
       { id: 'fuel-economy', label: 'Fuel Economy', icon: Gauge, path: '/reports/fuel-economy', ready: true,
         desc: 'Distance, litres, L/100 km and km/L per vehicle per day, against its expected consumption.' },
+      { id: 'fuel-abnormal', label: 'Fuel Abnormal Consumption', icon: TrendingUp, path: '/reports/fuel-abnormal', ready: true,
+        desc: 'The days and trips that used more fuel per 100 km than the vehicle’s expected value plus its tolerance.' },
     ],
   },
   {

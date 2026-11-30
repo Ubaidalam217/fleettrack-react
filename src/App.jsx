@@ -254,6 +254,7 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/reports/expense"          element={guard(<ExpenseReport {...themeProps} />)} />
         <Route path="/reports/fuel"             element={guard(<FuelReport {...themeProps} />)} />
         <Route path="/reports/fuel-economy"     element={guard(<FuelEconomyReport {...themeProps} />)} />
+        <Route path="/reports/fuel-abnormal"    element={guard(<FuelEconomyReport variant="abnormal" {...themeProps} />)} />
         <Route path="/reports/asset-utilization" element={guard(<UtilizationReport variant="asset" {...themeProps} />)} />
         <Route path="/reports/over-utilization"  element={guard(<UtilizationReport variant="over"  {...themeProps} />)} />
         <Route path="/reports/under-utilization" element={guard(<UtilizationReport variant="under" {...themeProps} />)} />

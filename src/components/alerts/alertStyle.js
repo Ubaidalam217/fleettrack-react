@@ -15,7 +15,7 @@ import {
   Gauge, Hourglass, LogIn, LogOut, MapPin, Power, PowerOff, WifiOff,
   Thermometer, Moon, IdCard, Bell, SlidersHorizontal, UserX, CircleGauge, Wrench, ChevronsDown, ChevronsUp,
   ShieldAlert, BatteryWarning, Siren, Activity, ServerCrash,
-  Route, Clock, Signal, Coffee, Truck, CircleStop, ShieldCheck, Ban,
+  Route, Clock, Signal, Coffee, Truck, CircleStop, ShieldCheck, Ban, Fuel, TrendingUp, TriangleAlert,
 } from 'lucide-react'
 import { journeyAlertKind } from '../../utils/journeyAlertTypes'
 
@@ -50,6 +50,12 @@ export const ALERT_TYPE_ICON = {
   tamper:         ShieldAlert,
   battery_tamper: BatteryWarning,
   panic:          Siren,
+  // Fuel (2026-11-24 … 11-30, server lib/fuelAlerts.js, lib/fuelAbnormal.js).
+  fuel_theft:     Fuel,
+  fuel_fill:      Fuel,
+  low_fuel:       Fuel,
+  fuel_fault:     TriangleAlert,
+  fuel_abnormal:  TrendingUp,
   // Not rules: raised by the Device Data Monitor (server lib/dataMonitor.js), Super Admin only.
   data_overload:    Activity,
   request_overload: ServerCrash,
