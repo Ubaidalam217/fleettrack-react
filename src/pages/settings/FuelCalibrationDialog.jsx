@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Fuel, X, Upload, Download, Plus, Trash2, AlertTriangle, Search } from 'lucide-react'
 import FuelLineChart from '../../components/fuel/FuelLineChart'
-import { applyFuelCalibration } from '../../data/fuel'
+import { applyFuelCalibration, saveFuelLimits } from '../../data/fuel'
+import { FuelLimitsFields, limitsForm } from '../../components/fuel/FuelLimits'
+import { checkLimits } from '../../utils/fuelLimits'
 import { handleApiError } from './pageChrome'
 import {
   METHODS, validateCalibration, parseCalibrationRows, toNumber,
@@ -58,7 +60,7 @@ const CSS = `
 
 const blankRows = () => [{ litres: '', mv: '' }, { litres: '', mv: '' }]
 
-export default function FuelCalibrationDialog({ vehicles, initialIds = [], current = null, knownPorts = [], initialMode = 'file', onClose, onApplied, push }) {
+export default function FuelCalibrationDialog({ vehicles, initialIds = [], current = null, currentLimits = null, knownPorts = [], initialMode = 'file', onClose, onApplied, push }) {
   const [ids, setIds] = useState(() => new Set(initialIds))
   const [q, setQ] = useState('')
   const [mode, setMode] = useState(initialMode)
@@ -71,6 +73,12 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState({})
   const fileRef = useRef(null)
+  // Limits (2026-11-30): only the fields typed here are saved, on every chosen vehicle, so
+  // applying one table to many vehicles never clears their own values.
+  const [limits, setLimits] = useState(() => limitsForm(currentLimits))
+  const [touched, setTouched] = useState(() => new Set())
+  const limitCheck = checkLimits(Object.fromEntries([...touched].map(k => [k, limits[k]])))
+  const limitErrors = { ...limitCheck.errors, ...Object.fromEntries(Object.entries(errors).filter(([k]) => k in limits)) }
 
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape' && !saving) onClose() }
@@ -98,7 +106,7 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
   const shown = vehicles.filter(v => !q.trim() || `${v.label} ${v.company}`.toLowerCase().includes(q.trim().toLowerCase()))
   const toggle = id => setIds(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
-  const canApply = ids.size > 0 && !saving && !tankBad
+  const canApply = ids.size > 0 && !saving && !tankBad && !Object.keys(limitCheck.errors).length
     && (method !== 'CAN' || tankNum > 0)
     && (method !== 'PORT' || port.trim())
     && (!needsTable || (check && !allErrors.length && check.points.length >= 2))
@@ -119,12 +127,14 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
     setSaving(true)
     setErrors({})
     try {
+      // The limits first: a refused value then stops before a new calibration version is made.
+      if (touched.size) await saveFuelLimits({ vehicleIds: [...ids], ...limitCheck.values })
       const d = await applyFuelCalibration({
         vehicleIds: [...ids], method, port: method === 'PORT' ? port.trim() : null,
         tankCapacityL: tankNum, points: needsTable ? check.points : [],
         fileName: needsTable && mode === 'file' ? file?.name ?? null : null,
       })
-      push?.(`Calibration applied to ${d.applied.length} vehicle${d.applied.length === 1 ? '' : 's'}`, { tone: 'success' })
+      push?.(`Calibration applied to ${d.applied.length} vehicle${d.applied.length === 1 ? '' : 's'}${touched.size ? ', limits saved' : ''}`, { tone: 'success' })
       onApplied?.(d)
       onClose()
     } catch (err) {
@@ -188,7 +198,15 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
               <label className="fc-lbl" htmlFor="fc-tank">Tank capacity (litres){method === 'CAN' ? ' *' : ''}</label>
               <input id="fc-tank" className="fc-in" inputMode="decimal" value={tank} aria-invalid={tankBad || !!errors.tankCapacityL} onChange={e => setTank(e.target.value)} placeholder="e.g. 200" />
               {(tankBad || errors.tankCapacityL) && <div className="fc-err">{errors.tankCapacityL || 'Enter a number above 0'}</div>}
-              <div className="fc-hint">Used for “% of tank” alerts and to check the table.</div>
+              <div className="fc-hint">Used for “% of tank” alerts, the Auto fill / drain threshold and to check the table.</div>
+            </div>
+            <div className="fc-field">
+              <div className="fc-lbl">Limits{ids.size > 1 ? ` (saved on all ${ids.size})` : ''}</div>
+              <FuelLimitsFields
+                values={limits} errors={limitErrors} idPrefix="fc-lim" tankCapacityL={tankNum}
+                onChange={(k, v) => { setLimits(p => ({ ...p, [k]: v })); setTouched(t => new Set(t).add(k)) }}
+              />
+              {ids.size > 1 && <div className="fc-hint">Only the fields you change here are saved; each vehicle keeps its own other values.</div>}
             </div>
           </div>
 

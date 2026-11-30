@@ -82,10 +82,10 @@ function FuelRunSettings({ settings, errors, onChange, type }) {
   return (
     <>
       <NumberField
-        label={fill ? 'Fill Of At Least (litres)' : 'Drop Of At Least (litres)'} name="litres" placeholder="15"
+        label={fill ? 'Fill Of At Least (litres)' : 'Drop Of At Least (litres)'} name="litres" placeholder="Each vehicle’s own" required={false}
         hint={fill
-          ? '1 – 1000 L between two readings, at any time.'
-          : '1 – 1000 L between two readings, at any time: while moving, at idle, stopped, between trips or after a gap in the data.'}
+          ? 'Optional, 1 – 1000 L between two readings, at any time. A vehicle’s own threshold (Settings › Master › Fuel › Limits) always wins; empty = Auto: 5 L or 2 % of the tank.'
+          : 'Optional, 1 – 1000 L between two readings, at any time: while moving, at idle, stopped, between trips or after a gap in the data. A vehicle’s own threshold (Settings › Master › Fuel › Limits) always wins; empty = Auto: 5 L or 2 % of the tank.'}
         value={settings.litres} error={errors.litres} onChange={onChange}
       />
       {!fill && (

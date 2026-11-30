@@ -19,6 +19,11 @@ export const fetchVehicleFuel = vehicleId => request(`/api/fuel/vehicles/${encod
 /** body: { vehicleIds, method, port, tankCapacityL, points, fileName, note } */
 export const applyFuelCalibration = body => request('/api/fuel/calibrations', { method: 'POST', body })
 export const removeFuelCalibration = id => request(`/api/fuel/calibrations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+/**
+ * Each vehicle's own fuel limits (2026-11-30): body { vehicleIds, fillThresholdL?, drainThresholdL?,
+ * expectedLPer100Km?, tolerancePct? }; a field left out is not changed, null clears it.
+ */
+export const saveFuelLimits = body => request('/api/fuel/limits', { method: 'PUT', body })
 
 /**
  * One vehicle's fuel over a period (<= 31 days): { vehicleId, label, calibrated, unit, port, calibration,
@@ -27,7 +32,10 @@ export const removeFuelCalibration = id => request(`/api/fuel/calibrations/${enc
  */
 export const fetchFuelSeries = ({ vehicleId, from, to }) => request('/api/fuel/series', { query: { vehicleId, from, to } })
 
-/** The Fuel report: { from, to, threshold, vehicles: [...] } (server/src/lib/fuel.js buildFuelReport). */
+/**
+ * The Fuel report: { from, to, threshold, vehicles: [...] } (server/src/lib/fuel.js buildFuelReport).
+ * `threshold` empty = each vehicle's own (else Auto); typed = for all vehicles.
+ */
 export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance }) =>
   request('/api/fuel/report', { query: { from, to, vehicleIds: vehicleIds?.length ? vehicleIds.join(',') : undefined, threshold, allowance: allowance || undefined } })
 

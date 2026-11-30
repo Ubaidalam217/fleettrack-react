@@ -98,12 +98,14 @@ const VALIDATORS = {
   harsh_acceleration: s => only('thresholdMs2', rangeError(s.thresholdMs2, 1.5, 9, 'm/s²')),
   custom:         validateCustom,
   fuel_theft:     validateFuelDrain,
-  fuel_fill:      s => only('litres', rangeError(s.litres, 1, 1000, 'L')),
+  // Empty = each vehicle's own threshold (Settings › Fuel › Limits), else Auto.
+  fuel_fill:      s => (toNum(s.litres) === null ? {} : only('litres', rangeError(s.litres, 1, 1000, 'L'))),
   low_fuel:       validateLowFuel,
 }
 
 function validateFuelDrain(s) {
-  const out = only('litres', rangeError(s.litres, 1, 1000, 'L'))
+  // Empty = each vehicle's own threshold (Settings › Fuel › Limits), else Auto.
+  const out = toNum(s.litres) === null ? {} : only('litres', rangeError(s.litres, 1, 1000, 'L'))
   // Optional allowance: empty = 0.
   if (toNum(s.allowanceLph) !== null) Object.assign(out, only('allowanceLph', rangeError(s.allowanceLph, 0, 200, 'L/h')))
   return out

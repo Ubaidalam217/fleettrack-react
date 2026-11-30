@@ -129,15 +129,19 @@ function cleanParams(body) {
       if (!positive(num('thresholdMs2'), 1.5, 9)) throw badRequest('Set the threshold between 1.5 and 9 m/s²', { thresholdMs2: '1.5–9 m/s²' })
       return { thresholdMs2: num('thresholdMs2') }
     case 'fuel_theft': {
-      if (!positive(num('litres'), 1, 1000)) throw badRequest('Set the litres between 1 and 1000', { litres: '1–1000 L' })
+      // Optional since 2026-11-30: empty = each vehicle's own threshold, else AUTO (src/utils/fuelLimits.js).
+      const litres = Number.isNaN(num('litres')) ? null : num('litres')
+      if (litres !== null && !positive(litres, 1, 1000)) throw badRequest('Set the litres between 1 and 1000, or leave it empty', { litres: '1–1000 L' })
       // Optional: litres per hour the engine may use, taken off a fall (0 = none).
       const allow = Number.isNaN(num('allowanceLph')) ? 0 : num('allowanceLph')
       if (!positive(allow, 0, 200)) throw badRequest('Set the allowance between 0 and 200 L/h', { allowanceLph: '0–200 L/h' })
-      return { litres: num('litres'), allowanceLph: allow }
+      return { litres, allowanceLph: allow }
     }
-    case 'fuel_fill':
-      if (!positive(num('litres'), 1, 1000)) throw badRequest('Set the litres between 1 and 1000', { litres: '1–1000 L' })
-      return { litres: num('litres') }
+    case 'fuel_fill': {
+      const litres = Number.isNaN(num('litres')) ? null : num('litres')
+      if (litres !== null && !positive(litres, 1, 1000)) throw badRequest('Set the litres between 1 and 1000, or leave it empty', { litres: '1–1000 L' })
+      return { litres }
+    }
     case 'low_fuel': {
       // Litres when given, else a share of the vehicle's tank (its calibration).
       const hasLitres = !Number.isNaN(num('litres'))

@@ -20,6 +20,7 @@ import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample } fr
 import { fuelOverTrip } from '../../../src/utils/tripFuel.js'
 import { detectFaultEpisodes, faultRange, faultValueText, faultSinceText } from '../../../src/utils/fuelFaults.js'
 import { vehicleLabel as vehicleLabelOf } from './vehicleLabel.js'
+import { resolveThresholds, expectedOf, autoThresholdL, LIMIT_FIELDS } from '../../../src/utils/fuelLimits.js'
 
 export { readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort }
 
@@ -28,6 +29,61 @@ export async function activeCalibrations(vehicleIds) {
   if (!vehicleIds?.length) return new Map()
   const rows = await prisma.fuelCalibration.findMany({ where: { vehicleId: { in: vehicleIds }, active: true } })
   return new Map(rows.map(r => [r.vehicleId, r]))
+}
+
+// ── per-vehicle limits (2026-11-30) ─────────────────────────────────────────
+
+/** The own fuel limits per vehicle (VehicleFuelSetting); a vehicle without a row is not in the map. */
+export async function fuelSettings(vehicleIds) {
+  if (!vehicleIds?.length) return new Map()
+  const rows = await prisma.vehicleFuelSetting.findMany({ where: { vehicleId: { in: vehicleIds } } })
+  return new Map(rows.map(r => [r.vehicleId, r]))
+}
+
+/**
+ * What the API sends for a vehicle's limits: the values as set (null = empty), what applies
+ * now (AUTO etc., src/utils/fuelLimits.js) and who changed them last.
+ */
+export function limitsView(s, cal) {
+  return {
+    fillThresholdL: s?.fillThresholdL ?? null,
+    drainThresholdL: s?.drainThresholdL ?? null,
+    expectedLPer100Km: s?.expectedLPer100Km ?? null,
+    tolerancePct: s?.tolerancePct ?? null,
+    updatedAt: s?.updatedAt ?? null,
+    updatedByName: s?.updatedByName ?? null,
+    autoL: autoThresholdL(cal?.tankCapacityL),
+    thresholds: resolveThresholds(s, cal),
+    expected: expectedOf(s),
+  }
+}
+
+const pickLimits = s => Object.fromEntries(LIMIT_FIELDS.map(f => [f, s?.[f] ?? null]))
+
+/**
+ * Save some limits on some vehicles (already scope-checked). `values` holds only the fields to
+ * change (null = clear). Each vehicle whose values really change gets one history row with the
+ * values before and after. Returns the saved rows.
+ */
+export async function saveFuelLimits(vehicleIds, values, by) {
+  return prisma.$transaction(async tx => {
+    const out = []
+    for (const vehicleId of vehicleIds) {
+      const prev = await tx.vehicleFuelSetting.findUnique({ where: { vehicleId } })
+      const before = pickLimits(prev)
+      const after = { ...before, ...values }
+      if (prev && JSON.stringify(before) === JSON.stringify(after)) { out.push(prev); continue }
+      const meta = { updatedById: by?.id ?? null, updatedByName: by?.name ?? null }
+      const row = await tx.vehicleFuelSetting.upsert({
+        where: { vehicleId },
+        create: { vehicleId, ...after, ...meta },
+        update: { ...after, ...meta },
+      })
+      await tx.vehicleFuelSettingChange.create({ data: { vehicleId, before, after, byId: by?.id ?? null, byName: by?.name ?? null } })
+      out.push(row)
+    }
+    return out
+  })
 }
 
 /** What the API sends for one calibration. */
@@ -121,8 +177,9 @@ export const REPORT_MAX_DAYS = 31
  */
 export async function buildFuelReport(vehicles, { from, to, threshold, allowanceLph = 0 }) {
   const ids = vehicles.map(v => v.id)
-  const [cals, rows] = await Promise.all([
+  const [cals, settings, rows] = await Promise.all([
     activeCalibrations(ids),
+    fuelSettings(ids),
     prisma.fuelReading.findMany({
       where: { vehicleId: { in: ids }, ts: { gte: from, lte: to } },
       orderBy: { ts: 'asc' },
@@ -134,6 +191,7 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
 
   return vehicles.map(v => {
     const cal = cals.get(v.id) ?? null
+    const setting = settings.get(v.id) ?? null
     const all = byVehicle.get(v.id) ?? []
     const counts = new Map()
     for (const r of all) counts.set(r.port, (counts.get(r.port) ?? 0) + 1)
@@ -142,6 +200,9 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
     const base = {
       vehicleId: v.id, label: vehicleLabelOf(v), company: v.bg?.name ?? null, port,
       ports: [...counts.keys()], calibration: calibrationView(cal),
+      // `threshold` given = "Threshold for all vehicles"; else each vehicle's own, else AUTO.
+      thresholds: resolveThresholds(setting, cal, { override: threshold }),
+      limits: limitsView(setting, cal),
     }
     if (!cal) {
       return {
@@ -151,7 +212,7 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
         events: [], outOfRange: 0, faults: [],
       }
     }
-    const { series, events, outOfRange, faults } = calibratedFigures(mine, cal, { threshold, allowanceLph })
+    const { series, events, outOfRange, faults } = calibratedFigures(mine, cal, { ...figureThresholds(base.thresholds), allowanceLph })
     return {
       ...base, calibrated: true, unit: 'L',
       series: downsample(series.map(p => ({ ts: p.ts, v: p.litres }))),
@@ -168,7 +229,7 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
  * calibration are never litres (they are not in the series): each run of them is a
  * faulty-reading event of its own (client, 2026-11-27).
  */
-export function calibratedFigures(mine, cal, { threshold, allowanceLph = 0 } = {}) {
+export function calibratedFigures(mine, cal, { threshold, fillThreshold, drainThreshold, allowanceLph = 0 } = {}) {
   let outOfRange = 0
   const converted = mine.map(r => {
     const { litres, flag } = readingLitres(r, cal)
@@ -177,9 +238,12 @@ export function calibratedFigures(mine, cal, { threshold, allowanceLph = 0 } = {
   })
   const series = cleanSeries(converted, { threshold })
   // Any fall / rise of the threshold, moving or not (client, 2026-11-25).
-  const events = detectFuelEvents(series, { threshold, allowanceLph })
+  const events = detectFuelEvents(series, { threshold, fillThreshold, drainThreshold, allowanceLph })
   return { series, events, outOfRange, faults: faultEpisodesOf(mine, cal) }
 }
+
+/** resolveThresholds' answer as calibratedFigures' options. */
+export const figureThresholds = t => ({ threshold: t.cleanL, fillThreshold: t.fillL, drainThreshold: t.drainL })
 
 /** How far before a trip's first window a level is looked for (the "start" of a trip is the last reading before it). */
 const TRIP_LOOKBACK_MS = 12 * 3600_000
@@ -197,6 +261,7 @@ const TRIP_LOOKBACK_MS = 12 * 3600_000
  */
 export async function buildTripFuel(vehicle, windows, { threshold } = {}) {
   const cal = (await activeCalibrations([vehicle.id])).get(vehicle.id) ?? null
+  const setting = cal ? (await fuelSettings([vehicle.id])).get(vehicle.id) ?? null : null
   if (!cal || !windows.length) return { vehicleId: vehicle.id, calibrated: !!cal, windows: windows.map(() => null) }
   const from = Math.min(...windows.map(w => w.from)) * 1000 - TRIP_LOOKBACK_MS
   const to = Math.max(...windows.map(w => w.to)) * 1000
@@ -207,7 +272,7 @@ export async function buildTripFuel(vehicle, windows, { threshold } = {}) {
     select: { ts: true, port: true, raw: true, ign: true, speed: true, lat: true, lng: true },
   })
   const mine = rows.filter(r => samePort(r.port, port))
-  const entry = { calibrated: true, ...calibratedFigures(mine, cal, { threshold }) }
+  const entry = { calibrated: true, ...calibratedFigures(mine, cal, figureThresholds(resolveThresholds(setting, cal, { override: threshold }))) }
   entry.series = entry.series.map(p => ({ ts: p.ts, v: p.litres }))
   return { vehicleId: vehicle.id, calibrated: true, windows: windows.map(w => fuelOverTrip(entry, w.from * 1000, w.to * 1000)) }
 }

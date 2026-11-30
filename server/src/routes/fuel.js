@@ -6,6 +6,8 @@
  *   GET    /api/fuel/vehicles/:id            one vehicle: its calibration, history, ports as last seen
  *   POST   /api/fuel/calibrations            apply one table to one or many vehicles
  *   DELETE /api/fuel/calibrations/:id        stop using a calibration (it stays in the history)
+ *   PUT    /api/fuel/limits                  each vehicle's own fill / drain threshold and
+ *                                            expected consumption (2026-11-30), history kept
  *
  * Reads follow the vehicle scope; writes need the vehicle as the caller's own
  * (not shared in) and the Fuel calibration screen at Edit (app.js).
@@ -21,9 +23,10 @@ import { actorOf } from '../lib/vehicleMoves.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import {
   activeCalibrations, applyCalibration, buildFuelReport, buildTripFuel, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
+  fuelSettings, limitsView, saveFuelLimits,
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
-import { DEFAULT_THRESHOLD_L } from '../../../src/utils/fuelEvents.js'
+import { LIMIT_RANGES } from '../../../src/utils/fuelLimits.js'
 
 const router = Router()
 
@@ -54,8 +57,9 @@ router.get('/overview', asyncHandler(async (req, res) => {
   const vehicles = await prisma.vehicle.findMany({ where: scopedWhere('vehicle', req.scope), select: { id: true } })
   const ids = vehicles.map(v => v.id)
   if (!ids.length) return res.json({ data: [] })
-  const [cals, latest] = await Promise.all([
+  const [cals, settings, latest] = await Promise.all([
     activeCalibrations(ids),
+    fuelSettings(ids),
     prisma.$queryRaw`
       SELECT DISTINCT ON ("vehicleId", port) "vehicleId", port, raw, ts, ign, speed
       FROM "FuelReading"
@@ -73,7 +77,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
     const cal = cals.get(id) ?? null
     const ports = (byVehicle.get(id) ?? []).map(r => ({ port: r.port, raw: r.raw, ts: r.ts, ign: r.ign, speed: r.speed, ...readingLitres(r, cal) }))
     if (!cal && !ports.length) continue
-    out.push({ vehicleId: id, calibration: calibrationView(cal), ports })
+    out.push({ vehicleId: id, calibration: calibrationView(cal), ports, limits: limitsView(settings.get(id) ?? null, cal) })
   }
   // A vehicle whose newest reading is outside its calibration: the faulty episode still going on.
   const faults = await currentFaults(out.map(o => ({
@@ -87,7 +91,8 @@ router.get('/overview', asyncHandler(async (req, res) => {
 /**
  * GET /api/fuel/report?from&to&vehicleIds=a,b&threshold=15&allowance=0 — the Fuel report
  * (lib/fuel.js buildFuelReport). No vehicleIds: every visible vehicle with a
- * calibration or a reading in the period.
+ * calibration or a reading in the period. `threshold` is "for all vehicles"; without it each
+ * vehicle uses its own (else AUTO = max(5 L, 2 % of the tank), src/utils/fuelLimits.js).
  */
 const reportQuery = z.object({
   from: z.coerce.date({ message: 'Choose the From date' }),
@@ -120,7 +125,7 @@ router.get('/report', validate(reportQuery, 'query'), asyncHandler(async (req, r
   const report = await buildFuelReport(vehicles, { from, to, threshold: threshold ?? undefined, allowanceLph: allowance ?? 0 })
   report.sort((a, b) => a.label.localeCompare(b.label))
   res.set('Cache-Control', 'no-store')
-  res.json({ data: { from, to, threshold: threshold ?? DEFAULT_THRESHOLD_L, allowanceLph: allowance ?? 0, vehicles: report } })
+  res.json({ data: { from, to, threshold: threshold ?? null, allowanceLph: allowance ?? 0, vehicles: report } })
 }))
 
 /**
@@ -187,7 +192,11 @@ router.get('/vehicles/:id', asyncHandler(async (req, res) => {
   const v = await findScopedOrThrow('vehicle', req.params.id, req.scope, {
     select: { id: true, plateNo: true, fleetNo: true, imei: true, dataSource: true, bgId: true },
   })
-  const history = await prisma.fuelCalibration.findMany({ where: { vehicleId: v.id }, orderBy: { createdAt: 'desc' }, take: 50 })
+  const [history, setting, changes] = await Promise.all([
+    prisma.fuelCalibration.findMany({ where: { vehicleId: v.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
+    prisma.vehicleFuelSetting.findUnique({ where: { vehicleId: v.id } }),
+    prisma.vehicleFuelSettingChange.findMany({ where: { vehicleId: v.id }, orderBy: { at: 'desc' }, take: 20 }),
+  ])
   const cal = history.find(c => c.active) ?? null
   const ports = await latestPorts(v.id, cal)
   const latest = ports.find(p => cal && samePort(p.port, calibrationPort(cal))) ?? ports[0] ?? null
@@ -199,8 +208,37 @@ router.get('/vehicles/:id', asyncHandler(async (req, res) => {
       history: history.filter(c => !c.active).map(calibrationView),
       ports,
       fault: faults.get(v.id) ?? null,
+      limits: limitsView(setting, cal),
+      limitsHistory: changes.map(c => ({ at: c.at, byName: c.byName, before: c.before, after: c.after })),
     },
   })
+}))
+
+/**
+ * PUT /api/fuel/limits — some vehicles' own fuel limits (2026-11-30). A field left out is not
+ * changed; null clears it (fill / drain empty = AUTO, expected empty = no check, tolerance
+ * empty = 20 %). The same rights as a calibration: the Fuel screen at Edit (app.js) and the
+ * vehicle as the caller's own. Each real change is kept with who and when.
+ */
+// z.null() first: a blank must stay null, not be coerced to 0.
+const limit = ([lo, hi], unit) => z.union([z.null(), z.coerce.number().min(lo, `${lo} – ${hi} ${unit}`).max(hi, `${lo} – ${hi} ${unit}`)]).optional()
+const limitsSchema = z.object({
+  vehicleIds: z.array(z.string().trim().min(1)).min(1, 'Choose at least one vehicle').max(200),
+  fillThresholdL: limit(LIMIT_RANGES.fillThresholdL, 'L'),
+  drainThresholdL: limit(LIMIT_RANGES.drainThresholdL, 'L'),
+  expectedLPer100Km: limit(LIMIT_RANGES.expectedLPer100Km, 'L/100 km'),
+  tolerancePct: limit(LIMIT_RANGES.tolerancePct, '%'),
+})
+
+router.put('/limits', validate(limitsSchema), asyncHandler(async (req, res) => {
+  assertCanWrite(req.scope, 'vehicle')
+  const ids = [...new Set(req.body.vehicleIds)]
+  for (const id of ids) await findScopedOrThrow('ownedVehicle', id, req.scope, { select: { id: true } })
+  const values = {}
+  for (const f of Object.keys(LIMIT_RANGES)) if (req.body[f] !== undefined) values[f] = req.body[f]
+  const rows = await saveFuelLimits(ids, values, actorOf(req))
+  const cals = await activeCalibrations(ids)
+  res.json({ data: rows.map(r => ({ vehicleId: r.vehicleId, limits: limitsView(r, cals.get(r.vehicleId) ?? null) })) })
 }))
 
 router.post('/calibrations', validate(applySchema), asyncHandler(async (req, res) => {

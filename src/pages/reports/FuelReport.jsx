@@ -21,7 +21,8 @@ import { reverseGeocodeMany, geocodeKey, shortenAddress } from '../../utils/geoc
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import { renderFuelChartPng } from '../../utils/fuelChartImage'
 import { fmtLitres, fmtRaw } from '../../utils/fuelFormat'
-import { DEFAULT_THRESHOLD_L, contextText } from '../../utils/fuelEvents'
+import { contextText } from '../../utils/fuelEvents'
+import { thresholdText, AUTO_MIN_L, AUTO_TANK_PCT } from '../../utils/fuelLimits'
 import { ReportSkeleton } from '../../components/Skeleton'
 import { useTripFuel } from '../../hooks/useTripFuel'
 
@@ -35,6 +36,9 @@ import { useTripFuel } from '../../hooks/useTripFuel'
  * the shared rules of utils/fuelEvents.js: readings outside the calibration
  * and short dropouts left out, noise filtered with a median of 3, then any
  * fall of at least the threshold is a drain and any rise a fill - moving, at
+ * (the threshold: each vehicle's own, else Auto = 5 L or 2 % of the tank; the
+ * "Threshold for all vehicles" field overrides them for one run, 2026-11-30)
+ * -
  * idle, stopped, between trips or after a gap in the data (client,
  * 2026-11-25) - each with that context. "Used" is the consumption without
  * the drains and fills. An optional allowance (L/h) takes what the engine may
@@ -79,15 +83,16 @@ function presetDays(key, now = new Date()) {
 }
 
 const SUMMARY_COLUMNS = [
-  { key: 'vehicle', label: 'Vehicle',          width: '16%', pdf: 15 },
-  { key: 'start',   label: 'Start',            width: '9%',  pdf: 9, align: 'right' },
-  { key: 'end',     label: 'End',              width: '9%',  pdf: 9, align: 'right' },
-  { key: 'min',     label: 'Lowest',           width: '9%',  pdf: 9, align: 'right' },
-  { key: 'max',     label: 'Highest',          width: '9%',  pdf: 9, align: 'right' },
-  { key: 'used',    label: 'Used',             width: '11%', pdf: 11, align: 'right' },
-  { key: 'fills',   label: 'Fills',            width: '12%', pdf: 12, align: 'right' },
-  { key: 'drains',  label: 'Drains',           width: '12%', pdf: 12, align: 'right' },
+  { key: 'vehicle', label: 'Vehicle',          width: '14%', pdf: 13 },
+  { key: 'start',   label: 'Start',            width: '8%',  pdf: 8, align: 'right' },
+  { key: 'end',     label: 'End',              width: '8%',  pdf: 8, align: 'right' },
+  { key: 'min',     label: 'Lowest',           width: '8%',  pdf: 8, align: 'right' },
+  { key: 'max',     label: 'Highest',          width: '8%',  pdf: 8, align: 'right' },
+  { key: 'used',    label: 'Used',             width: '9%',  pdf: 9, align: 'right' },
+  { key: 'fills',   label: 'Fills',            width: '10%', pdf: 10, align: 'right' },
+  { key: 'drains',  label: 'Drains',           width: '10%', pdf: 10, align: 'right' },
   { key: 'note',    label: 'Note',             width: '13%', pdf: 14 },
+  { key: 'threshold', label: 'Fill / drain at', width: '12%', pdf: 12 },
 ]
 const EVENT_COLUMNS = [
   { key: 'time',     label: 'Time',          width: '13%', pdf: 12 },
@@ -135,7 +140,8 @@ export default function FuelReport(props) {
   const [preset, setPreset] = useState('today')
   const [from, setFrom] = useState(() => presetDays('today', now).from)
   const [to, setTo] = useState(() => presetDays('today', now).to)
-  const [threshold, setThreshold] = useState(String(DEFAULT_THRESHOLD_L))
+  // Empty = each vehicle's own threshold (else Auto); a number = for all vehicles, this run only.
+  const [threshold, setThreshold] = useState('')
   const [allowance, setAllowance] = useState('0')
   const [selectedIds, setSelectedIds] = useState(null) // null = every fuel vehicle
   const [report, setReport] = useState(null)
@@ -165,8 +171,8 @@ export default function FuelReport(props) {
     const r = presetDays(key)
     if (r) { setFrom(r.from); setTo(r.to) }
   }
-  const thresholdNum = Number(threshold)
-  const thresholdOk = Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 1000
+  const thresholdNum = threshold.trim() === '' ? null : Number(threshold)
+  const thresholdOk = thresholdNum === null || (Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 1000)
   const allowanceNum = allowance.trim() === '' ? 0 : Number(allowance)
   const allowanceOk = Number.isFinite(allowanceNum) && allowanceNum >= 0 && allowanceNum <= 200
   const spanDays = from && to ? (Date.parse(to) - Date.parse(from)) / 86400_000 + 1 : 0
@@ -180,7 +186,7 @@ export default function FuelReport(props) {
         from: new Date(dayStartMs(from)).toISOString(),
         to: new Date(dayStartMs(to) + 86400_000 - 1).toISOString(),
         vehicleIds: allSelected ? null : selectedIds,
-        threshold: thresholdNum,
+        threshold: thresholdNum ?? undefined,
         allowance: allowanceNum,
       })
       setReport({ ...d, fromMs: dayStartMs(from), toMs: Math.min(Date.now(), dayStartMs(to) + 86400_000 - 1), printDate: formatPrintDate(), range: { from, to }, thresholdL: thresholdNum, allowanceLph: allowanceNum })
@@ -216,6 +222,7 @@ export default function FuelReport(props) {
     used: v.calibrated ? val(v.summary.used, 'L') : '—',
     fills: v.calibrated ? `${v.summary.fills}${v.summary.fills ? ` (${fmtLitres(v.summary.filled)})` : ''}` : '—',
     drains: v.calibrated ? `${v.summary.drains}${v.summary.drains ? ` (${fmtLitres(v.summary.drained)})` : ''}` : '—',
+    threshold: v.calibrated ? thresholdText(v.thresholds) : '—',
     note: !v.summary.readings && !v.faults?.length ? 'No readings' : !v.calibrated ? 'Not calibrated: raw values' : v.faults?.length ? `${v.faults.length} faulty reading event${v.faults.length === 1 ? '' : 's'}: ${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} left out` : v.outOfRange ? `${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} outside the calibration left out` : '',
   }))
   const eventRows = list.flatMap(v => [
@@ -283,7 +290,7 @@ export default function FuelReport(props) {
     ['Vehicles', allSelected ? 'All fuel vehicles' : selectionLabel],
     ['From', fmtDay(report.range.from)],
     ['To', fmtDay(report.range.to)],
-    ['Fill / drain threshold', `${report.thresholdL} L`],
+    ['Fill / drain threshold', report.thresholdL ? `${report.thresholdL} L (for all vehicles)` : `Each vehicle's own (Auto = ${AUTO_MIN_L} L or ${AUTO_TANK_PCT} % of the tank)`],
     ...(report.allowanceLph ? [['Consumption allowance', `${report.allowanceLph} L/h`]] : []),
   ] : []
   const summary = [
@@ -344,8 +351,8 @@ export default function FuelReport(props) {
                 <input id="fuel-to" type="date" style={FIELD} value={to} min={from || undefined} onChange={e => { setTo(e.target.value); setPreset('custom') }} />
               </div>
               <div>
-                <label style={LABEL} htmlFor="fuel-th">FILL / DRAIN AT (LITRES)</label>
-                <input id="fuel-th" type="number" min="1" max="1000" step="1" style={FIELD} value={threshold} onChange={e => setThreshold(e.target.value)} />
+                <label style={LABEL} htmlFor="fuel-th" title="Empty: each vehicle uses its own fill / drain threshold (Settings › Master › Fuel › Limits), else Auto = 5 L or 2 % of the tank. A number here is used for every vehicle in this run.">THRESHOLD FOR ALL VEHICLES (L)</label>
+                <input id="fuel-th" type="number" min="1" max="1000" step="1" style={FIELD} value={threshold} placeholder="Empty = each vehicle’s own" onChange={e => setThreshold(e.target.value)} />
               </div>
               <div>
                 <label style={LABEL} htmlFor="fuel-allow" title="Optional: litres per hour the engine may use, taken off a fall. 0 = any fall of the threshold is a drain.">ALLOWANCE (L/H, OPTIONAL)</label>
@@ -354,10 +361,11 @@ export default function FuelReport(props) {
               <ToolbarButton onClick={run} icon={Play} primary disabled={!canRun}>{loading ? 'Generating report…' : 'Generate'}</ToolbarButton>
             </div>
             {!rangeValid && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#dc2626' }}>{from > to ? 'The From date must be on or before the To date.' : 'Choose up to 31 days.'}</p>}
-            {!thresholdOk && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#dc2626' }}>The threshold is a number of litres from 1 to 1000.</p>}
+            {!thresholdOk && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#dc2626' }}>The threshold is a number of litres from 1 to 1000, or empty for each vehicle’s own.</p>}
             {!allowanceOk && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#dc2626' }}>The allowance is 0 to 200 litres per hour.</p>}
             <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--c-text3)' }}>
               Any fall or rise of the threshold between two readings counts: while moving, at idle, stopped, between trips or after a gap in the data.
+              {' '}Threshold empty = each vehicle’s own (Settings › Master › Fuel › Limits), else Auto = {AUTO_MIN_L} L or {AUTO_TANK_PCT} % of the tank.
             </p>
           </div>
 
@@ -390,7 +398,7 @@ export default function FuelReport(props) {
                           <Fuel size={15} aria-hidden="true" style={{ color: 'var(--ft-accent)' }} />
                           <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--c-text1)' }}>{v.label}</span>
                           {v.company && <span style={{ fontSize: 12, color: 'var(--c-text3)' }}>{v.company}</span>}
-                          <span style={{ fontSize: 12, color: 'var(--c-text3)' }}>· {v.calibrated ? 'litres' : 'raw sensor value'}{v.port ? ` · ${v.port}` : ''}</span>
+                          <span style={{ fontSize: 12, color: 'var(--c-text3)' }}>· {v.calibrated ? 'litres' : 'raw sensor value'}{v.port ? ` · ${v.port}` : ''}{v.calibrated && v.thresholds ? ` · fill / drain at ${thresholdText(v.thresholds)}` : ''}</span>
                           <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--c-text2)', fontVariantNumeric: 'tabular-nums' }}>
                             {!v.summary.readings ? 'No fuel readings in this period' : v.calibrated ? `${fmtLitres(v.summary.start)} → ${fmtLitres(v.summary.end)} · used ${fmtLitres(v.summary.used)}` : `${fmtRaw(v.summary.start)} → ${fmtRaw(v.summary.end)}`}
                           </span>
@@ -442,7 +450,7 @@ export default function FuelReport(props) {
                       columns={evCols}
                       groups={eventRows.length ? [{ key: 'events', label: 'Fills, drains and faulty readings', rows: screenEventRows, total: false }] : []}
                       printDate={report.printDate}
-                      emptyText={`No fill or drain of ${report.thresholdL} L or more, and no faulty reading, in this period.`}
+                      emptyText={report.thresholdL ? `No fill or drain of ${report.thresholdL} L or more, and no faulty reading, in this period.` : 'No fill or drain of each vehicle’s threshold or more, and no faulty reading, in this period.'}
                     />
                   </div>
                   <div style={{ marginTop: 18 }}>

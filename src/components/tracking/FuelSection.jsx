@@ -8,6 +8,7 @@ import { fetchVehicleFuel } from '../../data/fuel'
 import { IS_REAL } from '../../data/mode'
 import { methodLabel } from '../../utils/fuelCalibration'
 import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
+import FuelLimits from '../fuel/FuelLimits'
 
 /**
  * "Fuel" in Vehicle information (client, 2026-11-24): the vehicle's fuel
@@ -53,7 +54,7 @@ export function calibrationText(c) {
  * Uffizio and Flespi vehicles, with the same rights (Fuel screen at Edit; a vehicle
  * shared in is read-only). Renders nothing for a user who cannot write.
  */
-export function FuelCalibrateActions({ vehicle, calibration = null, ports = [], onApplied, push }) {
+export function FuelCalibrateActions({ vehicle, calibration = null, limits = null, ports = [], onApplied, push }) {
   const access = usePageAccess('fuel')
   const own = useToasts()
   const [mode, setMode] = useState(null) // 'file' | 'manual'
@@ -72,6 +73,7 @@ export function FuelCalibrateActions({ vehicle, calibration = null, ports = [], 
           vehicles={[{ id: vehicle.id, label: vehicle.label, company: vehicle.company ?? '', hasFuel: ports.length > 0 }]}
           initialIds={[vehicle.id]}
           current={calibration}
+          currentLimits={limits}
           knownPorts={known}
           initialMode={mode}
           push={notify}
@@ -88,6 +90,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const access = usePageAccess('fuel')
+  const toasts = useToasts()
 
   const load = useCallback(() => {
     if (!IS_REAL || !vehicleId) return
@@ -115,7 +118,9 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
             <FuelCalibrateActions
               vehicle={{ id: vehicleId, label: vehicleName || data.vehicle.label, owned }}
               calibration={data.calibration}
+              limits={data.limits}
               ports={data.ports}
+              push={toasts.push}
               onApplied={() => { load(); onChanged?.() }}
             />
           )}
@@ -147,6 +152,18 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
             {cal && <> · {cal.fileName ? `from ${cal.fileName}` : 'typed in'} · {when(cal.createdAt)}{cal.createdByName ? ` · ${cal.createdByName}` : ''}</>}
             {!cal && ' — readings show raw until one is applied in Settings › Master › Fuel.'}
           </div>
+          {(cal || data.limits?.updatedAt) && data.limits && (
+            // The vehicle's own fill / drain threshold and expected consumption (2026-11-30).
+            <FuelLimits
+              vehicleId={vehicleId}
+              limits={data.limits}
+              history={data.limitsHistory ?? []}
+              tankCapacityL={cal?.tankCapacityL ?? null}
+              canWrite={access.canWrite && owned}
+              push={toasts.push}
+              onSaved={() => { load(); onChanged?.() }}
+            />
+          )}
           {data.history.length > 0 && (
             <details>
               <summary className="vf-note" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0 }}>
@@ -161,6 +178,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
           )}
         </>
       )}
+      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </>
   )
 }

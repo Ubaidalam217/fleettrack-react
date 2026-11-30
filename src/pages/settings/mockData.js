@@ -201,15 +201,15 @@ export const ALERT_TYPES = [
   {
     value: 'fuel_theft',
     label: 'Fuel Drain / Theft',
-    hint: 'Raised when the fuel level drops by at least the set litres between two readings, whatever the vehicle is doing: moving, at idle, stopped, between trips or after a gap in the data. One event per drain, with its start, end, litres and where it happened.',
-    defaults: () => ({ litres: '15', allowanceLph: '' }),
+    hint: 'Raised when the fuel level drops by at least the vehicle’s drain threshold (its own, else the litres set here, else Auto: 5 L or 2 % of the tank) between two readings, whatever the vehicle is doing: moving, at idle, stopped, between trips or after a gap in the data. One event per drain, with its start, end, litres and where it happened.',
+    defaults: () => ({ litres: '', allowanceLph: '' }),
     severity: 'High',
   },
   {
     value: 'fuel_fill',
     label: 'Fuel Fill',
-    hint: 'Raised for each refuel of at least the set litres, with the level before and after.',
-    defaults: () => ({ litres: '15' }),
+    hint: 'Raised for each refuel of at least the vehicle’s fill threshold (its own, else the litres set here, else Auto: 5 L or 2 % of the tank), with the level before and after.',
+    defaults: () => ({ litres: '' }),
     severity: 'Low',
   },
   {

@@ -3,13 +3,18 @@
  * the fuel types, run over the stored fuel readings (FuelReading) with each
  * vehicle's calibration in use.
  *
- *   fuel_theft  a drain: the level falls by at least `litres` (default 15)
+ *   fuel_theft  a drain: the level falls by at least the vehicle's drain threshold
  *               between two readings, whatever the vehicle is doing —
  *               moving, at idle, stopped, between trips, after a gap in the
  *               data (client, 2026-11-25; src/utils/fuelEvents.js). The
  *               message says which. Optional `allowanceLph`: litres per hour
  *               the engine may use, taken off a fall (default 0).
- *   fuel_fill   a fill: the level rises by at least `litres`
+ *   fuel_fill   a fill: the level rises by at least the vehicle's fill threshold
+ *
+ *   The threshold (2026-11-30, src/utils/fuelLimits.js): the vehicle's own value, else the
+ *   rule's `litres` when the rule has one (rules saved before then have 15 L), else AUTO =
+ *   max(5 L, 2 % of the tank). The series is cleaned with the same threshold as the Fuel
+ *   Report, so the report and the alerts agree.
  *   low_fuel    the level is under `litres`, or under `percent` of the tank
  *   fuel_fault  readings outside the vehicle's calibration (client, 2026-11-27):
  *               never clamped or hidden; ONE event per run of 2+ such readings
@@ -35,7 +40,8 @@ import { emailEvents, FUEL_ALERT_TYPES, TYPES } from './alertEngine.js'
 import { bgFleetWhere } from './scope.js'
 import { SHARED_BG_RULES_APPLY } from './sharePolicy.js'
 import { vehicleLabel } from './vehicleLabel.js'
-import { activeCalibrations, readingLitres, calibrationPort, canonicalPort, faultEpisodesOf } from './fuel.js'
+import { activeCalibrations, fuelSettings, readingLitres, calibrationPort, canonicalPort, faultEpisodesOf } from './fuel.js'
+import { resolveThresholds } from '../../../src/utils/fuelLimits.js'
 import { cleanSeries, detectFuelEvents, isSettled, contextText } from '../../../src/utils/fuelEvents.js'
 import { faultMessage } from '../../../src/utils/fuelFaults.js'
 
@@ -160,7 +166,7 @@ const FAULT_MAX_LOOKBACK_MS = 48 * 3600_000
  * cleaned. With a `threshold` (the drain / fill rules) the last few readings
  * before `fromMs` come first; low fuel (no threshold) reads only the window.
  */
-async function seriesOf(vehicleId, cal, fromMs, toMs, threshold) {
+async function seriesOf(vehicleId, cal, fromMs, toMs, threshold, clean = threshold) {
   const select = { ts: true, port: true, raw: true, ign: true, speed: true, lat: true, lng: true }
   const port = canonicalPort(calibrationPort(cal))
   const [rows, before] = await Promise.all([
@@ -180,7 +186,7 @@ async function seriesOf(vehicleId, cal, fromMs, toMs, threshold) {
     }),
   ])
   rows.unshift(...before.reverse())
-  return cleanSeries(rows.map(r => ({ ts: r.ts.getTime(), litres: readingLitres(r, cal).litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng })), { threshold })
+  return cleanSeries(rows.map(r => ({ ts: r.ts.getTime(), litres: readingLitres(r, cal).litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng })), { threshold: clean ?? undefined })
 }
 
 const VEHICLE_SELECT = { id: true, bgId: true, mutedAlerts: true, imei: true, plateNo: true, fleetNo: true, driver: { select: { id: true, name: true } } }
@@ -202,12 +208,14 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
   }
   const allIds = [...new Set([...fleets.values()].flat().map(v => v.id))]
   const cals = await activeCalibrations(allIds)
+  const settings = await fuelSettings([...cals.keys()])
   const states = await prisma.alertState.findMany({ where: { alertId: { in: alerts.map(a => a.id) } } })
   const stateOf = new Map(states.map(r => [`${r.alertId}|${r.subject}`, r.state]))
   const seriesCache = new Map()
-  const series = async (v, cal, fromMs, threshold) => {
-    const key = `${v.id}|${fromMs}|${threshold ?? ''}`
-    if (!seriesCache.has(key)) seriesCache.set(key, await seriesOf(v.id, cal, fromMs, nowMs, threshold))
+  // `threshold` null: low fuel (the window only, no readings before it); `clean` the cleaning threshold.
+  const series = async (v, cal, fromMs, threshold, clean = threshold) => {
+    const key = `${v.id}|${fromMs}|${threshold ?? ''}|${clean ?? ''}`
+    if (!seriesCache.has(key)) seriesCache.set(key, await seriesOf(v.id, cal, fromMs, nowMs, threshold, clean))
     return seriesCache.get(key)
   }
 
@@ -228,8 +236,11 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
       const base = { alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, vehicleId: v.id, driverId: v.driver?.id ?? null }
       let next
 
+      // The vehicle's own thresholds (else the rule's litres, else AUTO); the series is cleaned with
+      // the smaller of fill / drain, as in the Fuel Report.
+      const th = resolveThresholds(settings.get(v.id) ?? null, cal, { ruleL: alert.type === 'low_fuel' ? null : Number(p.litres) || null })
       if (alert.type === 'low_fuel') {
-        const s = await series(v, cal, nowMs - LEVEL_WINDOW_MS)
+        const s = await series(v, cal, nowMs - LEVEL_WINDOW_MS, null, th.cleanL)
         const limit = lowFuelLimit(p, cal)
         const r = evaluateLowFuel(s, prev, { limit })
         next = r.state
@@ -270,8 +281,8 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
       } else {
         const kind = alert.type === 'fuel_theft' ? 'drain' : 'fill'
         const from = Math.max(nowMs - MAX_LOOKBACK_MS, prev?.lastTs ? prev.lastTs - OVERLAP_MS : nowMs - FIRST_LOOKBACK_MS)
-        const threshold = Number(p.litres) || 15
-        const s = await series(v, cal, from, threshold)
+        const threshold = kind === 'drain' ? th.drainL : th.fillL
+        const s = await series(v, cal, from, th.cleanL)
         const r = evaluateFuelRun(kind, s, prev, { threshold, allowanceLph: Number(p.allowanceLph) || 0, now: nowMs })
         next = r.state
         const text = e => `${label}: Fuel ${kind === 'drain' ? 'drained' : 'filled'}, ${round1(e.litres)} L (${e.before} → ${e.after} L) · ${contextText(e)}${driver}`

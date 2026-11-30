@@ -306,6 +306,8 @@ model Vehicle {
   journeyTemplates    JourneyTemplate[]
   fuelReadings        FuelReading[]
   fuelCalibrations    FuelCalibration[]
+  fuelSetting         VehicleFuelSetting?
+  fuelSettingChanges  VehicleFuelSettingChange[]
   uffizioState        UffizioState?
   uffizioPositions    UffizioPosition[]
 
@@ -426,6 +428,39 @@ model FuelCalibration {
   vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
 
   @@index([vehicleId, createdAt])
+}
+
+/// A vehicle's own fuel limits (client / lead, 2026-11-30): its fill / drain threshold and its
+/// expected consumption. Kept apart from FuelCalibration, which is versioned and replaced on
+/// every upload, so these survive a new calibration. Empty values: AUTO threshold
+/// (max(5 L, 2 % of the tank)), drain = fill, no consumption check, tolerance 20 %
+/// (src/utils/fuelLimits.js). Every change is kept in VehicleFuelSettingChange.
+model VehicleFuelSetting {
+  vehicleId         String    @id
+  fillThresholdL    Float?
+  drainThresholdL   Float?
+  expectedLPer100Km Float?
+  tolerancePct      Float?
+  updatedAt         DateTime  @updatedAt
+  updatedById       String?
+  updatedByName     String?
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+}
+
+/// One change of a vehicle's fuel limits: the values before and after, who and when.
+model VehicleFuelSettingChange {
+  id        String   @id @default(cuid())
+  vehicleId String
+  before    Json     @default("{}")
+  after     Json     @default("{}")
+  byId      String?
+  byName    String?
+  at        DateTime @default(now())
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, at])
 }
 
 /// A place, besides its own, where a vehicle also shows (client, 2026-11-13:

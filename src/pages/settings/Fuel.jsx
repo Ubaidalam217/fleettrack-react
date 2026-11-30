@@ -79,7 +79,7 @@ export default function Fuel(props) {
     return {
       id: v.id, label: vehicleLabel(v) || v.imei || v.id, company: companyName(v.companyId),
       dataSource: v.dataSource, owned: v.owned !== false,
-      calibration: o?.calibration ?? null, ports: o?.ports ?? [], hasFuel: !!o?.ports?.length, fault: o?.fault ?? null,
+      calibration: o?.calibration ?? null, limits: o?.limits ?? null, ports: o?.ports ?? [], hasFuel: !!o?.ports?.length, fault: o?.fault ?? null,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }).sort((a, b) => (b.hasFuel - a.hasFuel) || a.label.localeCompare(b.label)), [vehicles, byVehicle, companies])
@@ -175,14 +175,14 @@ export default function Fuel(props) {
                             <td style={{ whiteSpace: 'nowrap' }}>
                               {access.canWrite && v.owned && (
                                 <span style={{ display: 'inline-flex', gap: 6 }}>
-                                  <button type="button" className="fu-btn sm" onClick={() => setDialog({ ids: [v.id], current: v.calibration })}><SlidersHorizontal size={13} aria-hidden="true" />{v.calibration ? 'Change' : 'Calibrate'}</button>
+                                  <button type="button" className="fu-btn sm" onClick={() => setDialog({ ids: [v.id], current: v.calibration, limits: v.limits })}><SlidersHorizontal size={13} aria-hidden="true" />{v.calibration ? 'Change' : 'Calibrate'}</button>
                                   {v.calibration && <button type="button" className="fu-btn sm" aria-label={`Stop using the calibration of ${v.label}`} title="Stop using this calibration (kept in the history)" onClick={() => setRemoving(v)}><Ban size={13} aria-hidden="true" /></button>}
                                 </span>
                               )}
                             </td>
                           </tr>
                           {isOpen && (
-                            <tr className="fu-detail"><td /><td colSpan={4} style={{ paddingTop: 0 }}><FuelSection vehicleId={v.id} inDialog={false} reloadKey={reloadKey} /></td></tr>
+                            <tr className="fu-detail"><td /><td colSpan={4} style={{ paddingTop: 0 }}><FuelSection vehicleId={v.id} inDialog={false} reloadKey={reloadKey} owned={v.owned} onChanged={load} /></td></tr>
                           )}
                         </Fragment>
                       )
@@ -199,6 +199,7 @@ export default function Fuel(props) {
           vehicles={writable}
           initialIds={dialog.ids}
           current={dialog.current}
+          currentLimits={dialog.limits ?? null}
           knownPorts={knownPorts}
           push={push}
           onClose={() => setDialog(null)}
