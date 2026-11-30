@@ -414,6 +414,9 @@ describe('Live Map data (state, trail, endpoints)', () => {
 
   it('GET /api/live/uffizio: the account’s own Uffizio vehicles, in the Live Map shape', async () => {
     await U.pollOnce({ now })
+    // The rows carry a fixed date (24-11-2026); the Live Map shows the fuel of the last 7 days by
+    // the real clock, so the stored readings are moved to now or this test rots a week later.
+    await prisma.fuelReading.updateMany({ data: { ts: new Date(Date.now() - 60_000) } })
     const v1 = await prisma.vehicle.findUnique({ where: { imei: '350000000000001' } })
     const res = await request(app).get('/api/live/uffizio').set(auth(fx.tokens.superAdmin))
     expect(res.status).toBe(200)

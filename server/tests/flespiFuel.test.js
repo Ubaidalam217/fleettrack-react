@@ -15,7 +15,9 @@ import { auth, resetDb, seedFixture } from './factories.js'
 const app = createApp()
 
 let fx
-const NOW = Date.UTC(2026, 10, 27, 12, 0, 0)
+// Relative to the real clock (2026-11-30): the API's windows (faults of the last 3 days, ports of
+// the last 7) read Date.now(), so a fixed calendar date made this file fail once it was 3 days old.
+const NOW = Math.floor(Date.now() / 60_000) * 60_000 - 5 * 60_000
 const sec = ms => Math.floor(ms / 1000)
 
 const device = (vehicle, deviceId) => new Map([[vehicle.imei, deviceId]])
