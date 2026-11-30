@@ -199,10 +199,12 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
       lPer100: num(d.lPer100), kmPerL: num(d.kmPerL, 2), expected: expectedText(v.expected), diff: pct(d.diffPct),
       status: chip(d.status), statusText: d.status ? STATUS_LABEL[d.status] : '-',
     })
+    // A vehicle with nothing to show says why, across the row (a band, not a squeezed Date cell).
+    const band = label => ({ key: `${v.vehicleId}-note`, kind: 'band', label, day: label, statusText: '' })
     const rows = note && !days.length
-      ? [{ key: `${v.vehicleId}-note`, day: note, trips: '', km: '', litres: '', lPer100: '', kmPerL: '', expected: '', diff: '', status: '', statusText: '' }]
+      ? [band(note)]
       : [...days.map(d => row(`${v.vehicleId}-${d.day}`, d)), ...(days.length ? [row(`${v.vehicleId}-total`, total, true)] : [])]
-    if (!rows.length) rows.push({ key: `${v.vehicleId}-none`, day: v.calibrated ? 'No trips in this period.' : 'No fuel data for this vehicle.', status: '' })
+    if (!rows.length) rows.push(band(v.calibrated ? 'No trips in this period.' : 'No fuel data for this vehicle.'))
     return { key: v.vehicleId, label: head, rows, total: false }
   })
 
@@ -217,6 +219,8 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
     km: num(r.km), litres: num(r.litres), actual: num(r.lPer100), expected: num(v.expected.lPer100), limit: num(v.expected.limitLPer100), excess: pct(r.excessPct),
   })))
   const withoutExpected = list.filter(v => !v.expected)
+  // Never a quiet "nothing abnormal" for a vehicle whose trips could not be read.
+  const notLoaded = list.filter(v => v.expected && (!v.hasDevice || tripFuel.byVehicle.get(v.vehicleId)?.error))
 
   const totals = economy.reduce((s, e) => ({ km: s.km + (e.total.km ?? 0), litres: s.litres + (e.total.litres ?? 0) }), { km: 0, litres: 0 })
   const paperFilters = report ? [
@@ -231,6 +235,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
         { label: 'Abnormal days', value: String(abnDayRows.length) },
         { label: `Abnormal trips (${MIN_TRIP_KM_FOR_ABNORMAL} km or more)`, value: String(abnTripRows.length) },
         ...(withoutExpected.length ? [{ label: 'Without an expected value (not checked)', value: withoutExpected.map(v => v.label).join(', ') }] : []),
+        ...(notLoaded.length ? [{ label: 'Trips could not be loaded (not checked)', value: notLoaded.map(v => v.label).join(', ') }] : []),
       ]
     : [
         { label: 'Vehicles', value: String(list.length) },
@@ -260,7 +265,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
       : economyGroups.map(g => ({
           heading: plain(g.label),
           columns: ECONOMY_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })),
-          rows: g.rows.map(r => plainRow({ ...r, status: r.statusText ?? '' })),
+          rows: g.rows.map(({ kind, label, ...r }) => plainRow({ ...r, status: r.statusText ?? '' })), // eslint-disable-line no-unused-vars
         })),
   })
   const fail = err => push(err.message || String(err), { tone: 'error' })
