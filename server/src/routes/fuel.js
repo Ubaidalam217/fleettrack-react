@@ -6,6 +6,9 @@
  *   GET    /api/fuel/vehicles/:id            one vehicle: its calibration, history, ports as last seen
  *   POST   /api/fuel/calibrations            apply one table to one or many vehicles
  *   DELETE /api/fuel/calibrations/:id        stop using a calibration (it stays in the history)
+ *   POST   /api/fuel/vehicles/:id/backfill   import the last 2 days of a Flespi vehicle's fuel
+ *                                            readings (lib/fuelBackfill.js); also run on its own
+ *                                            when a vehicle gets its first fuel configuration
  *   PUT    /api/fuel/limits                  each vehicle's own fill / drain threshold and
  *                                            expected consumption (2026-11-30), history kept
  *
@@ -27,6 +30,8 @@ import {
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
 import { LIMIT_RANGES } from '../../../src/utils/fuelLimits.js'
+import { FLESPI_FUEL_METHODS } from '../../../src/utils/fuelCalibration.js'
+import { backfillFuel } from '../lib/fuelBackfill.js'
 
 const router = Router()
 
@@ -192,10 +197,11 @@ router.get('/vehicles/:id', asyncHandler(async (req, res) => {
   const v = await findScopedOrThrow('vehicle', req.params.id, req.scope, {
     select: { id: true, plateNo: true, fleetNo: true, imei: true, dataSource: true, bgId: true },
   })
-  const [history, setting, changes] = await Promise.all([
+  const [history, setting, changes, backfills] = await Promise.all([
     prisma.fuelCalibration.findMany({ where: { vehicleId: v.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
     prisma.vehicleFuelSetting.findUnique({ where: { vehicleId: v.id } }),
     prisma.vehicleFuelSettingChange.findMany({ where: { vehicleId: v.id }, orderBy: { at: 'desc' }, take: 20 }),
+    prisma.fuelBackfill.findMany({ where: { vehicleId: v.id }, orderBy: { at: 'desc' }, take: 5 }),
   ])
   const cal = history.find(c => c.active) ?? null
   const ports = await latestPorts(v.id, cal)
@@ -210,8 +216,21 @@ router.get('/vehicles/:id', asyncHandler(async (req, res) => {
       fault: faults.get(v.id) ?? null,
       limits: limitsView(setting, cal),
       limitsHistory: changes.map(c => ({ at: c.at, byName: c.byName, before: c.before, after: c.after })),
+      backfills: backfills.map(b => ({ at: b.at, trigger: b.trigger, source: b.source, added: b.added, error: b.error, byName: b.byName })),
     },
   })
+}))
+
+/**
+ * POST /api/fuel/vehicles/:id/backfill — "Import the last 2 days": the vehicle's fuel readings
+ * of the last 48 hours (our telemetry copy, else one Flespi call), never overwriting what is
+ * there. Answers how many rows were added; a failure is reported in `error`, not as a 5xx.
+ */
+router.post('/vehicles/:id/backfill', asyncHandler(async (req, res) => {
+  assertCanWrite(req.scope, 'vehicle')
+  const v = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope, { select: { id: true } })
+  const [r] = await backfillFuel([v.id], { trigger: 'manual', by: actorOf(req) })
+  res.json({ data: r ?? { vehicleId: v.id, added: 0, error: 'Not found' } })
 }))
 
 /**
@@ -249,12 +268,20 @@ router.post('/calibrations', validate(applySchema), asyncHandler(async (req, res
   for (const id of ids) vehicles.push(await findScopedOrThrow('ownedVehicle', id, req.scope, { select: { id: true } }))
   const cal = checkCalibrationInput(req.body)
   const by = actorOf(req)
+  // Vehicles with no fuel configuration in use before this one get their last 2 days imported.
+  const before = await activeCalibrations(vehicles.map(v => v.id))
   const applied = []
   for (const v of vehicles) {
     const row = await applyCalibration(v.id, cal, { by, fileName: req.body.fileName ?? null, note: req.body.note ?? null })
     applied.push(calibrationView(row))
   }
-  res.status(201).json({ data: { applied, warnings: cal.warnings } })
+  let backfill = []
+  const first = FLESPI_FUEL_METHODS.includes(cal.method) ? vehicles.filter(v => !before.has(v.id)).map(v => v.id) : []
+  if (first.length) {
+    // Never fails the save: whatever went wrong is reported next to it.
+    try { backfill = await backfillFuel(first, { trigger: 'auto', by }) } catch (err) { backfill = first.map(vehicleId => ({ vehicleId, added: 0, error: err?.message || 'Import failed' })) }
+  }
+  res.status(201).json({ data: { applied, warnings: cal.warnings, backfill } })
 }))
 
 router.delete('/calibrations/:id', asyncHandler(async (req, res) => {

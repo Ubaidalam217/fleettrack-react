@@ -135,6 +135,11 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
         fileName: needsTable && mode === 'file' ? file?.name ?? null : null,
       })
       push?.(`Calibration applied to ${d.applied.length} vehicle${d.applied.length === 1 ? '' : 's'}${touched.size ? ', limits saved' : ''}`, { tone: 'success' })
+      // A first Flespi fuel input imports the last 2 days on its own (server/src/lib/fuelBackfill.js).
+      const added = (d.backfill ?? []).reduce((n, r) => n + (r.added ?? 0), 0)
+      const failed = (d.backfill ?? []).filter(r => r.error && !r.skipped)
+      if (added) push?.(`Imported ${added} fuel reading${added === 1 ? '' : 's'} of the last 2 days`, { tone: 'success' })
+      if (failed.length) push?.(`The last 2 days could not be imported: ${failed[0].error} Use “Import the last 2 days” later.`, { tone: 'error' })
       onApplied?.(d)
       onClose()
     } catch (err) {

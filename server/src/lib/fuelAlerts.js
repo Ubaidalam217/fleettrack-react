@@ -27,6 +27,10 @@
  * is back above the limit. What a rule last saw lives in AlertState
  * (subject "v:<vehicleId>"), so a restart raises nothing twice.
  *
+ * Imported readings (lib/fuelBackfill.js, 2026-11-30) raise nothing: an event that ends at or
+ * before the newest reading a backfill added (its "floor") is the imported past, and low fuel
+ * is only judged on a reading newer than it.
+ *
  * The same rules as everywhere else apply: the vehicles of the rule's BG (or
  * its list), a vehicle that muted the type is skipped (Vehicle.mutedAlerts),
  * events go to the bell / Notifications, the phones (lib/push.js) and, when
@@ -42,6 +46,7 @@ import { SHARED_BG_RULES_APPLY } from './sharePolicy.js'
 import { vehicleLabel } from './vehicleLabel.js'
 import { activeCalibrations, fuelSettings, readingLitres, calibrationPort, canonicalPort, faultEpisodesOf } from './fuel.js'
 import { resolveThresholds } from '../../../src/utils/fuelLimits.js'
+import { backfillFloors } from './fuelBackfill.js'
 import { cleanSeries, detectFuelEvents, isSettled, contextText } from '../../../src/utils/fuelEvents.js'
 import { faultMessage } from '../../../src/utils/fuelFaults.js'
 
@@ -74,7 +79,7 @@ export function lowFuelLimit(params, cal) {
  * One fill / drain rule against one vehicle's cleaned series (pure).
  * @returns {{ state, create: object[], update: object[] }}  create/update: the episodes to write
  */
-export function evaluateFuelRun(kind, series, state, { threshold, allowanceLph = 0, now }) {
+export function evaluateFuelRun(kind, series, state, { threshold, allowanceLph = 0, now, floorTs = null }) {
   const s = { ...(state ?? {}) }
   const create = []
   const update = []
@@ -82,7 +87,8 @@ export function evaluateFuelRun(kind, series, state, { threshold, allowanceLph =
   const lastTs = series[series.length - 1].ts
   // Only settled episodes: enough readings after their end that a dropout
   // (fuelEvents.js, up to 3 readings) can no longer turn out to be one.
-  const events = detectFuelEvents(series, { threshold, allowanceLph }).filter(e => e.kind === kind && isSettled(e, series))
+  const events = detectFuelEvents(series, { threshold, allowanceLph })
+    .filter(e => e.kind === kind && isSettled(e, series) && !(floorTs !== null && e.endTs <= floorTs))
   for (const e of events) {
     const ep = s.ep
     if (ep && e.startTs <= ep.endTs) {
@@ -209,6 +215,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
   const allIds = [...new Set([...fleets.values()].flat().map(v => v.id))]
   const cals = await activeCalibrations(allIds)
   const settings = await fuelSettings([...cals.keys()])
+  const floors = await backfillFloors([...cals.keys()])
   const states = await prisma.alertState.findMany({ where: { alertId: { in: alerts.map(a => a.id) } } })
   const stateOf = new Map(states.map(r => [`${r.alertId}|${r.subject}`, r.state]))
   const seriesCache = new Map()
@@ -238,11 +245,14 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
 
       // The vehicle's own thresholds (else the rule's litres, else AUTO); the series is cleaned with
       // the smaller of fill / drain, as in the Fuel Report.
+      const floorTs = floors.get(v.id) ?? null
       const th = resolveThresholds(settings.get(v.id) ?? null, cal, { ruleL: alert.type === 'low_fuel' ? null : Number(p.litres) || null })
       if (alert.type === 'low_fuel') {
         const s = await series(v, cal, nowMs - LEVEL_WINDOW_MS, null, th.cleanL)
         const limit = lowFuelLimit(p, cal)
-        const r = evaluateLowFuel(s, prev, { limit })
+        // The newest reading must be newer than an import's last one (no alert for the imported past).
+        const fresh = floorTs === null || (s.length && s[s.length - 1].ts > floorTs)
+        const r = fresh ? evaluateLowFuel(s, prev, { limit }) : { state: { ...(prev ?? {}) }, fire: null, end: null }
         next = r.state
         if (r.fire) {
           const why = p.litres ? `under ${round1(r.fire.limit)} L` : `under ${p.percent}% of the ${cal.tankCapacityL} L tank`
@@ -260,7 +270,8 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
           orderBy: { ts: 'asc' },
           select: { ts: true, raw: true, lat: true, lng: true },
         })
-        const r = evaluateFaultRun(faultEpisodesOf(rows, cal), prev, { now: nowMs, lastTs: rows.length ? rows[rows.length - 1].ts.getTime() : null })
+        const episodes = faultEpisodesOf(rows, cal).filter(e => floorTs === null || e.endTs > floorTs)
+        const r = evaluateFaultRun(episodes, prev, { now: nowMs, lastTs: rows.length ? rows[rows.length - 1].ts.getTime() : null })
         next = r.state
         for (const e of r.create) {
           events.push({
@@ -283,7 +294,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
         const from = Math.max(nowMs - MAX_LOOKBACK_MS, prev?.lastTs ? prev.lastTs - OVERLAP_MS : nowMs - FIRST_LOOKBACK_MS)
         const threshold = kind === 'drain' ? th.drainL : th.fillL
         const s = await series(v, cal, from, th.cleanL)
-        const r = evaluateFuelRun(kind, s, prev, { threshold, allowanceLph: Number(p.allowanceLph) || 0, now: nowMs })
+        const r = evaluateFuelRun(kind, s, prev, { threshold, allowanceLph: Number(p.allowanceLph) || 0, now: nowMs, floorTs })
         next = r.state
         const text = e => `${label}: Fuel ${kind === 'drain' ? 'drained' : 'filled'}, ${round1(e.litres)} L (${e.before} → ${e.after} L) · ${contextText(e)}${driver}`
         for (const e of r.create) {

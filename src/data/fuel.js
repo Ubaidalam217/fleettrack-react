@@ -24,6 +24,8 @@ export const removeFuelCalibration = id => request(`/api/fuel/calibrations/${enc
  * expectedLPer100Km?, tolerancePct? }; a field left out is not changed, null clears it.
  */
 export const saveFuelLimits = body => request('/api/fuel/limits', { method: 'PUT', body })
+/** "Import the last 2 days" of a Flespi vehicle's fuel readings: { added, source, error?, skipped? }. */
+export const backfillVehicleFuel = vehicleId => request(`/api/fuel/vehicles/${encodeURIComponent(vehicleId)}/backfill`, { method: 'POST', body: {} })
 
 /**
  * One vehicle's fuel over a period (<= 31 days): { vehicleId, label, calibrated, unit, port, calibration,

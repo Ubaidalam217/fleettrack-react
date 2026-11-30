@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Fuel, History, Upload, SlidersHorizontal, AlertTriangle } from 'lucide-react'
+import { Fuel, History, Upload, SlidersHorizontal, AlertTriangle, DownloadCloud } from 'lucide-react'
 import FuelCalibrationDialog from '../../pages/settings/FuelCalibrationDialog'
 import ToastStack from './Toasts'
 import { useToasts } from '../../hooks/useToasts'
 import { usePageAccess } from '../../pages/settings/pageChrome'
-import { fetchVehicleFuel } from '../../data/fuel'
+import { fetchVehicleFuel, backfillVehicleFuel } from '../../data/fuel'
 import { IS_REAL } from '../../data/mode'
-import { methodLabel } from '../../utils/fuelCalibration'
+import { methodLabel, FLESPI_FUEL_METHODS } from '../../utils/fuelCalibration'
+import { handleApiError } from '../../pages/settings/pageChrome'
 import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
 import FuelLimits from '../fuel/FuelLimits'
 
@@ -91,6 +92,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
   const [error, setError] = useState(null)
   const access = usePageAccess('fuel')
   const toasts = useToasts()
+  const [importing, setImporting] = useState(false)
 
   const load = useCallback(() => {
     if (!IS_REAL || !vehicleId) return
@@ -106,6 +108,23 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
     ? <div className="vi-sechead"><div className="vi-sectitle"><Fuel size={15} />Fuel</div></div>
     : <div className="vf-head"><Fuel size={15} aria-hidden="true" />Fuel sensor</div>
   const cal = data?.calibration
+  const uffizio = data?.vehicle?.dataSource === 'UFFIZIO'
+  const canImport = !!cal && !uffizio && FLESPI_FUEL_METHODS.includes(cal.method) && access.canWrite && owned
+  const lastImport = data?.backfills?.[0] ?? null
+  const importNow = async () => {
+    setImporting(true)
+    try {
+      const r = await backfillVehicleFuel(vehicleId)
+      if (r.error) toasts.push(r.error, { tone: 'error' })
+      else toasts.push(r.added ? `Imported ${r.added} fuel reading${r.added === 1 ? '' : 's'} of the last 2 days` : 'Nothing to import: every reading of the last 2 days is here already', { tone: 'success' })
+      load()
+      if (r.added) onChanged?.()
+    } catch (err) {
+      handleApiError(err, { push: toasts.push })
+    } finally {
+      setImporting(false)
+    }
+  }
 
   return (
     <>
@@ -163,6 +182,21 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
               push={toasts.push}
               onSaved={() => { load(); onChanged?.() }}
             />
+          )}
+          {cal && uffizio && (
+            <div className="vf-note">Uffizio vehicle: past readings cannot be imported (the Uffizio API gives no history); readings start from the first poll.</div>
+          )}
+          {canImport && (
+            <div className="vf-act" style={{ alignItems: 'center' }}>
+              <button type="button" className="vf-btn" onClick={importNow} disabled={importing}>
+                <DownloadCloud size={13} aria-hidden="true" />{importing ? 'Importing…' : 'Import the last 2 days'}
+              </button>
+              <span className="vf-note" style={{ margin: 0 }}>
+                {lastImport
+                  ? `Last import ${when(lastImport.at)}: ${lastImport.error ? lastImport.error : `${lastImport.added} reading${lastImport.added === 1 ? '' : 's'} added${lastImport.source ? ` (${lastImport.source === 'local' ? 'our copy' : 'Flespi'})` : ''}`}`
+                  : 'Fills in fuel readings missing from the last 48 hours (e.g. after a tracker change). Existing readings are never changed; no alerts are raised for the past.'}
+              </span>
+            </div>
           )}
           {data.history.length > 0 && (
             <details>
