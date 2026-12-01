@@ -437,8 +437,11 @@ describe('Flespi request load', () => {
 // ── API ──────────────────────────────────────────────────────────────────────
 
 describe('/api/data-monitor', () => {
-  it('is for a Super Admin only', async () => {
-    for (const who of ['ggbAdminA', 'groupAdminA1', 'bgUserA1a', 'subUserA1a']) {
+  it('is for a Super Admin and a GGB admin only', async () => {
+    for (const path of ['devices', 'requests', 'settings']) {
+      expect((await request(app).get(`/api/data-monitor/${path}`).set(auth(fx.tokens.ggbAdminA))).status).toBe(200)
+    }
+    for (const who of ['groupAdminA1', 'bgUserA1a', 'subUserA1a']) {
       for (const path of ['devices', 'requests', 'settings']) {
         expect((await request(app).get(`/api/data-monitor/${path}`).set(auth(fx.tokens[who]))).status).toBe(403)
       }

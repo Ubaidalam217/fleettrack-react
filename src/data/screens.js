@@ -90,7 +90,7 @@ export const ALL_SCREENS = SCREEN_MODULES.flatMap(m => m.screens.map(s => ({ ...
 const SCREEN_IDS = new Set(ALL_SCREENS.map(s => s.id))
 
 /**
- * Screens only a Super Admin opens. Not in SCREEN_MODULES, so the permission
+ * Screens only a Super Admin or a Group Global Admin (GGB_ADMIN) opens. Not in SCREEN_MODULES, so the permission
  * editor never offers them: a Super Admin is never restricted, and nobody else
  * may be given one. Every other role's level on them is "No Access", so the
  * route gate (components/ScreenGate.jsx) closes them; the server answers 403.
@@ -136,7 +136,7 @@ export function levelIn(access, screenId) {
 /** The signed-in user's level on a screen. Mock mode and Super Admin: Full. */
 export function sessionLevel(user, screenId) {
   if (!IS_REAL || !user || !screenId) return FULL
-  if (SUPER_ADMIN_IDS.has(screenId)) return user.role === 'SUPER_ADMIN' ? FULL : 'none'
+  if (SUPER_ADMIN_IDS.has(screenId)) return user.role === 'SUPER_ADMIN' || user.role === 'GGB_ADMIN' ? FULL : 'none'
   if (user.role === 'SUPER_ADMIN') return FULL
   // A sub-user is read-only elsewhere: Journeys is View unless given (server: journeysLevel).
   if (screenId === 'journeys' && user.role === 'SUB_USER' && !(user.screenAccess?.journeys in RANK)) return 'view'

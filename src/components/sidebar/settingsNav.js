@@ -60,7 +60,7 @@ export const SETTINGS_MENU = [
   },
   { id: 'geofence',   label: 'Address - Geofence', icon: MapPinned,  path: '/settings/geofence' },
   { id: 'bulk',       label: 'Bulk Action',        icon: ListChecks, path: '/settings/bulk-action' },
-  // Super Admin only (data/permissions.js PAGE_ROLES): trackers sending too much
+  // Super Admin and GGB admin only (data/permissions.js PAGE_ROLES): trackers sending too much
   // data, and FleetmaxX's own Flespi usage (client, 2026-11-16).
   { id: 'data-monitor', label: 'Device Data Monitor', icon: Activity, path: '/settings/data-monitor' },
 ]

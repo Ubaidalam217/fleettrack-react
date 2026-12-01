@@ -77,7 +77,7 @@ const PAGE_ROLES = Object.freeze({
   // Fuel calibration (a sub-user reads it) and the Uffizio feed card.
   fuel: ALL,
   // Every tracker in the account and every user's Flespi usage (client, 2026-11-16).
-  'data-monitor': [ROLE.SUPER_ADMIN],
+  'data-monitor': [ROLE.SUPER_ADMIN, ROLE.GGB_ADMIN],
 })
 
 /** Settings page id → the entity its Add/Edit/Delete buttons write. */

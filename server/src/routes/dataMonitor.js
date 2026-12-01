@@ -1,6 +1,6 @@
 /**
  * /api/data-monitor — Settings › Device Data Monitor (client, 2026-11-16).
- * Super Admin only: it shows every tracker in the account and every user's
+ * Super Admin and Group Global Admin (GGB_ADMIN) only: it shows every tracker in the account and every user's
  * Flespi usage.
  *
  *   GET /api/data-monitor/devices    every tracker: last hour, last 24 h, status,
@@ -17,7 +17,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { asyncHandler, forbidden } from '../lib/http.js'
-import { isSuperAdmin } from '../lib/scope.js'
+import { isSuperAdmin, ROLES } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
 import { SETTINGS_SPEC, DEFAULT_SETTINGS, getSettings, saveSettings } from '../lib/trafficMonitor.js'
 import { devicesView, requestsView } from '../lib/dataMonitor.js'
@@ -25,7 +25,8 @@ import { devicesView, requestsView } from '../lib/dataMonitor.js'
 const router = Router()
 
 router.use((req, _res, next) => {
-  if (!isSuperAdmin(req.scope)) return next(forbidden('Only a Super Admin can open the Device Data Monitor'))
+  // Super Admin and the GGB-level admin (client, 2026-12). Everyone below stays out.
+  if (!isSuperAdmin(req.scope) && req.scope.role !== ROLES.GGB_ADMIN) return next(forbidden('Only a Super Admin or a Group Global Admin can open the Device Data Monitor'))
   next()
 })
 
