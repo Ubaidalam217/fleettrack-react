@@ -168,7 +168,7 @@ describe('what is not imported', () => {
     await prisma.fuelCalibration.create({ data: { vehicleId: v1.id, method: 'PORT', port: 'BLE Fuel Level #1', points: TABLE } })
     const res = await backfillFuel([v1.id, v2.id], { nowMs: NOW_MS })
     expect(new Map(res.map(r => [r.vehicleId, r.skipped]))).toEqual(new Map([[v1.id, 'uffizio'], [v2.id, 'no_config']]))
-    expect(res.find(r => r.vehicleId === v1.id).error).toMatch(/Uffizio API gives no history/)
+    expect(res.find(r => r.vehicleId === v1.id).error).toMatch(/fuel feed API gives no history/)
     expect(calls).toEqual([])
   })
 })

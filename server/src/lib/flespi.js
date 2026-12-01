@@ -119,7 +119,7 @@ async function call(path, { method = 'GET', body, timeoutMs = env.FLESPI_TIMEOUT
     recordFlespiCall({ method, path, status: timedOut ? 504 : 502, bytes: sent?.length ?? 0 })
     throw new FlespiError(
       timedOut ? 504 : 502,
-      timedOut ? `Flespi did not respond within ${timeoutMs}ms` : `Cannot reach Flespi: ${err?.message}`,
+      timedOut ? `The tracker platform did not respond within ${timeoutMs}ms` : `Cannot reach the tracker platform: ${err?.message}`,
       path
     )
   }
@@ -138,7 +138,7 @@ async function call(path, { method = 'GET', body, timeoutMs = env.FLESPI_TIMEOUT
 
   if (!res.ok) {
     const reason = payload?.errors?.[0]?.reason ?? res.statusText
-    throw new FlespiError(res.status, `Flespi ${method} ${path} failed: ${reason}`, path)
+    throw new FlespiError(res.status, `The tracker platform ${method} ${path} failed: ${reason}`, path)
   }
 
   return payload
@@ -176,7 +176,7 @@ export async function forward(pathWithQuery, { method = 'GET', body, timeoutMs =
     recordFlespiCall({ method, path: pathWithQuery, status: timedOut ? 504 : 502, bytes: sent?.length ?? 0 })
     throw new FlespiError(
       timedOut ? 504 : 502,
-      timedOut ? `Flespi did not respond within ${timeoutMs}ms` : `Cannot reach Flespi: ${err?.message}`,
+      timedOut ? `The tracker platform did not respond within ${timeoutMs}ms` : `Cannot reach the tracker platform: ${err?.message}`,
       pathWithQuery
     )
   }
@@ -207,7 +207,7 @@ export async function createAclToken({ info, expire, acl }) {
   })
   const t = Array.isArray(payload?.result) ? payload.result[0] : payload?.result
   if (!t?.id || !t?.key) {
-    throw new FlespiError(502, 'Flespi created a token but returned no id/key', '/platform/tokens')
+    throw new FlespiError(502, 'The tracker platform created a token but returned no id/key', '/platform/tokens')
   }
   return { id: t.id, key: t.key, expire: t.expire }
 }

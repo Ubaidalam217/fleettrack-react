@@ -189,11 +189,11 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
               <select id="fc-method" className="fc-in" value={method} onChange={e => setMethod(e.target.value)}>
                 {METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
-              <div className="fc-hint">Where the fuel sensor is wired: Input 1 / Input 2 need the voltage table; CAN litres and CAN percent need none. Input 1 / 2 and CAN read a Flespi tracker; the Uffizio port reads an Uffizio vehicle.</div>
+              <div className="fc-hint">Where the fuel sensor is wired: Input 1 / Input 2 need the voltage table; CAN litres and CAN percent need none. Input 1 / 2 and CAN read a tracker; the fuel feed port reads a fuel-feed vehicle.</div>
             </div>
             {method === 'PORT' && (
               <div className="fc-field">
-                <label className="fc-lbl" htmlFor="fc-port">Uffizio fuel port</label>
+                <label className="fc-lbl" htmlFor="fc-port">Fuel feed port</label>
                 <input id="fc-port" className="fc-in" list="fc-ports" value={port} aria-invalid={!port.trim() || !!errors.port} onChange={e => setPort(e.target.value)} placeholder="BLE Fuel Level #1" />
                 <datalist id="fc-ports">{knownPorts.map(p => <option key={p} value={p} />)}</datalist>
                 {errors.port && <div className="fc-err">{errors.port}</div>}

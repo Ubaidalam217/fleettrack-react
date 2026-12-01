@@ -247,7 +247,7 @@ const LEGACY_ALERT_TYPES = {
   reminder:       { label: 'Maintenance Reminder' },
   // Not alert rules: raised by Settings › Device Data Monitor (server lib/dataMonitor.js).
   data_overload:    { label: 'Device Data Overload' },
-  request_overload: { label: 'Flespi Request Overload' },
+  request_overload: { label: 'Tracker Platform Request Overload' },
 }
 
 /** Geo Zone directions, in the order the form shows them. */

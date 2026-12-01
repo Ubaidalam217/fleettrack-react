@@ -19,7 +19,7 @@
 export const UFFIZIO_ID_PREFIX = 'uffizio:'
 export const UFFIZIO_SOURCE = 'UFFIZIO'
 /** How the card says where the data comes from. */
-export const UFFIZIO_NOTE = 'Source: Uffizio, updated every ~2 min'
+export const UFFIZIO_NOTE = 'Source: Fuel feed, updated every ~2 min'
 
 export const isUffizioId = id => typeof id === 'string' && id.startsWith(UFFIZIO_ID_PREFIX)
 export const isUffizioVehicle = v => !!v && (v.source === UFFIZIO_SOURCE || isUffizioId(v.id))

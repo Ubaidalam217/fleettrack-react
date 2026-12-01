@@ -89,7 +89,7 @@ export default function FuelLevelReport(props) {
 
               {list.length === 0 ? (
                 <div style={{ ...CARD_SURFACE, padding: 24, fontSize: 13, color: 'var(--c-text2)' }}>
-                  No fuel readings for these vehicles in this period. Fuel comes from the Uffizio feed (Settings › Master › Fuel).
+                  No fuel readings for these vehicles in this period. Fuel comes from the fuel feed (Settings › Master › Fuel).
                 </div>
               ) : (
                 <>

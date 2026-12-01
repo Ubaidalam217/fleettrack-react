@@ -89,7 +89,7 @@ const COLUMNS = [
 ]
 
 /** Which events an Uffizio vehicle can have (client, 2026-11-26). */
-const EVENT_UFFIZIO_NOTE = 'Events of Uffizio vehicles: the fuel alerts FleetmaxX raises from their readings (fill, drain, low fuel, faulty sensor reading). Uffizio sends no other events; speed and idle alerts are not raised from 2-minute samples, and SOS shows on the Live Map only.'
+const EVENT_UFFIZIO_NOTE = 'Events of fuel-feed vehicles: the fuel alerts FleetmaxX raises from their readings (fill, drain, low fuel, faulty sensor reading). The fuel feed sends no other events; speed and idle alerts are not raised from 2-minute samples, and SOS shows on the Live Map only.'
 
 export default function EventOccurrenceReport(props) {
   const title = useReportTitle('Event Occurrence Report')

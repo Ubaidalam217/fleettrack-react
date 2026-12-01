@@ -155,7 +155,7 @@ export default function Fuel(props) {
                               </button>
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{v.label}{v.dataSource === 'UFFIZIO' && pill('var(--ft-accent)', 'Uffizio')}</div>
+                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{v.label}{v.dataSource === 'UFFIZIO' && pill('var(--ft-accent)', 'Fuel feed')}</div>
                               <div className="fu-sub">{v.company}</div>
                             </td>
                             <td>

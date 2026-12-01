@@ -41,7 +41,7 @@ import { applyGeoZoneDrivers } from '../../utils/geoZoneDriver'
 import UffizioFootnote, { useUffizioNotes } from '../../components/reports/UffizioFootnote'
 
 // Said with the footnote when an Uffizio vehicle is in the report.
-const GEO_ZONE_UFFIZIO_NOTE = 'Geofence entry and exit for Uffizio vehicles are taken from their ~2-minute positions: times are within about 2 minutes, and a zone crossed between two positions may be missed.'
+const GEO_ZONE_UFFIZIO_NOTE = 'Geofence entry and exit for fuel-feed vehicles are taken from their ~2-minute positions: times are within about 2 minutes, and a zone crossed between two positions may be missed.'
 
 // Hard cap the user explicitly asked for: a long range across many vehicles
 // can hammer Flespi (each day of range is one request per vehicle), so the
@@ -461,7 +461,7 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
               <ReportsBackLink />
               <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--c-text1)', margin: 0 }}>{title}</h1>
               <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '4px 0 0' }}>
-                Trips, visits and dwell time at your geofences and addresses, derived from one Flespi fetch per run.
+                Trips, visits and dwell time at your geofences and addresses, derived from one tracker-data fetch per run.
               </p>
             </div>
 

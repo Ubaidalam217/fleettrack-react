@@ -121,7 +121,7 @@ const listQuerySchema = z.object({
  * no Flespi device is ever created or renamed for it.
  */
 const isExternal = v => !!v?.dataSource && v.dataSource !== 'FLESPI'
-const EXTERNAL_TRACKER = 'This vehicle’s data comes from Uffizio: its tracker is kept in step with Uffizio and is not changed in FleetmaxX or Flespi'
+const EXTERNAL_TRACKER = 'This vehicle’s data comes from the fuel feed: its tracker is kept in step with the fuel feed and is not changed in FleetmaxX or the tracker platform'
 
 /** Throws 409 if the IMEI is on another vehicle. Compares normalised digits. */
 async function assertImeiFree(imei, exceptId = null) {
@@ -338,7 +338,7 @@ router.post(
     const bg = await assertWritableParent(req.scope, 'bg', req.body.bgId)
     const branchId = await resolveBranch(req.body.branchId, bg.id)
     if (req.body.createDevices && !req.body.dryRun && !req.body.deviceType) {
-      throw badRequest('Choose the device type for the trackers that are not in Flespi yet', { deviceType: 'Choose the device type' })
+      throw badRequest('Choose the device type for the trackers that are not on the tracker platform yet', { deviceType: 'Choose the device type' })
     }
     const result = await importVehicles({
       scope: req.scope, bg, branchId, rows: req.body.rows, dryRun: req.body.dryRun,
@@ -390,7 +390,7 @@ router.put(
     const existing = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope)
     const external = isExternal(existing)
     if (external && req.body.imei && req.body.imei !== existing.imei) {
-      throw badRequest(EXTERNAL_TRACKER, { imei: 'Kept in step with Uffizio' })
+      throw badRequest(EXTERNAL_TRACKER, { imei: 'Kept in step with the fuel feed' })
     }
     if (req.body.imei) await assertImeiFree(req.body.imei, existing.id)
     // An Uffizio vehicle has no Flespi device, and none may be made for it.
@@ -748,7 +748,7 @@ router.post(
         alreadyInFlespi = true
         deviceType = (await deviceById(onDevice))?.deviceType || req.body.deviceType || null
       } else if (!req.body.deviceType) {
-        throw badRequest('Choose the new tracker’s device type so Flespi can read it', { deviceType: 'Choose the device type' })
+        throw badRequest('Choose the new tracker’s device type so the tracker platform can read it', { deviceType: 'Choose the device type' })
       }
     }
     // Flespi first, so a refused tracker changes nothing here.
@@ -803,9 +803,9 @@ router.post(
     const existing = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope)
     if (isExternal(existing)) throw badRequest(EXTERNAL_TRACKER)
     if (!existing.imei) throw badRequest('This vehicle has no tracker')
-    if (!flespi.isConfigured()) throw badRequest('Flespi is not set up on this server')
+    if (!flespi.isConfigured()) throw badRequest('The tracker platform is not set up on this server')
     const byImei = await flespi.deviceMap({ force: true })
-    if (!byImei.has(existing.imei)) throw badRequest('No Flespi device has this IMEI — change the tracker instead')
+    if (!byImei.has(existing.imei)) throw badRequest('No tracker device has this IMEI — change the tracker instead')
     const flespiDevice = await syncVehicleDevice({ imei: existing.imei, name: deviceName(existing) })
     await prisma.vehicle.update({ where: { id: existing.id }, data: { flespiDeviceId: flespiDevice?.deviceId ?? null } })
     res.json({ data: { flespi: flespiDevice } })
@@ -832,7 +832,7 @@ router.post(
     assertCanWrite(req.scope, 'vehicle')
     const source = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope)
     const target = await findScopedOrThrow('ownedVehicle', req.body.targetId, req.scope)
-    if (isExternal(source) || isExternal(target)) throw badRequest('Uffizio vehicles are kept in step with Uffizio and cannot be merged')
+    if (isExternal(source) || isExternal(target)) throw badRequest('Fuel-feed vehicles are kept in step with the fuel feed and cannot be merged')
     const bg = source.bgId !== target.bgId
       ? await prisma.businessGroup.findUnique({ where: { id: target.bgId }, select: { name: true } })
       : null

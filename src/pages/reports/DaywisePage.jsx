@@ -526,7 +526,7 @@ export default function DaywisePage({ variant, isDark, toggleTheme, themeMode, s
                     {' '}vehicle{visibleRows.length === 1 ? '' : 's'} · {monthLabel(year, monthNo)}
                     {' · '}Company: <strong style={{ color: 'var(--c-text1)' }}>{bgLabel}</strong>
                     {report.capped && (
-                      <span style={{ color: '#f97316' }}> · truncated at Flespi&apos;s 3,000-message cap on at least one day</span>
+                      <span style={{ color: '#f97316' }}> · truncated at the tracker platform&apos;s 3,000-message cap on at least one day</span>
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

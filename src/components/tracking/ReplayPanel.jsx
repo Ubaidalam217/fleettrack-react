@@ -474,7 +474,7 @@ export default function ReplayPanel({ replay, vehicleName }) {
                     {!validRange
                       ? 'Pick a valid range — "to" must be after "from".'
                       : expensive
-                        ? `⚠ ${chunks} sequential requests. This can take several minutes and may trigger Flespi rate limiting.`
+                        ? `⚠ ${chunks} sequential requests. This can take several minutes and may trigger rate limiting.`
                         : `${chunks} request${chunks > 1 ? 's' : ''}`}
                   </div>
                   <button
@@ -602,7 +602,7 @@ export default function ReplayPanel({ replay, vehicleName }) {
         )}
         {isUffizioId(vehicleId) && (
           <div style={{ padding: '8px 14px 12px', fontSize: 11.5, color: 'var(--c-text3)', lineHeight: 1.5 }}>
-            Source: Uffizio — one position about every 2 minutes, so the route is drawn between those points.
+            Source: Fuel feed — one position about every 2 minutes, so the route is drawn between those points.
           </div>
         )}
       </div>

@@ -59,7 +59,7 @@ async function flespiJson(url, init) {
 
   if (!res.ok) {
     const reason = body?.errors?.[0]?.reason || res.statusText
-    const err = new Error(`Flespi ${res.status}: ${reason}`)
+    const err = new Error(`Tracker platform ${res.status}: ${reason}`)
     err.status = res.status
     throw err
   }

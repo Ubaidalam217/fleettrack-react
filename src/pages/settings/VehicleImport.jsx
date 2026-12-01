@@ -21,7 +21,7 @@ import { readVehicleSheet, downloadVehicleSample, downloadImportErrors } from '.
 const th = { padding: '6px 8px', fontSize: 10, fontWeight: 750, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--c-text3)', textAlign: 'left', position: 'sticky', top: 0, background: 'var(--c-card2, var(--c-card))', borderBottom: '1px solid var(--c-border)', whiteSpace: 'nowrap' }
 const td = { padding: '6px 8px', fontSize: 12.5, borderBottom: '1px solid var(--c-border)', verticalAlign: 'top', color: 'var(--c-text1)' }
 
-const FLESPI_LABEL = { linked: 'Linked to its Flespi device', created: 'New Flespi device', none: 'Not in Flespi' }
+const FLESPI_LABEL = { linked: 'Linked to its tracker device', created: 'New tracker device', none: 'Tracker not found' }
 
 function Step({ n, title, children }) {
   return (
@@ -142,7 +142,7 @@ export default function VehicleImport({ canWrite, push }) {
   return (
     <div>
       <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '2px 0 12px', maxWidth: 860, lineHeight: 1.5 }}>
-        Upload the vehicles of the other system once (the Master Data sheet). Vehicles whose IMEI is already a device in Flespi are linked to it
+        Upload the vehicles of the other system once (the Master Data sheet). Vehicles whose IMEI is already a device on the tracker platform are linked to it
         and nothing is changed there; their positions keep arriving as before.
       </p>
 
@@ -180,7 +180,7 @@ export default function VehicleImport({ canWrite, push }) {
         <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, border: '1px dashed var(--c-border2)' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 650, color: 'var(--c-text2)', cursor: 'pointer' }}>
             <input type="checkbox" checked={createDevices} onChange={e => setCreateDevices(e.target.checked)} />
-            Also create a device in Flespi for IMEIs that are not there yet
+            Also create a device on the tracker platform for IMEIs that are not there yet
           </label>
           {createDevices && (
             <label style={{ display: 'block', marginTop: 8, maxWidth: 320 }}>
@@ -191,8 +191,8 @@ export default function VehicleImport({ canWrite, push }) {
           )}
           <div style={{ fontSize: 11, color: 'var(--c-text3)', marginTop: 6, lineHeight: 1.5 }}>
             {createDevices
-              ? 'This writes to Flespi: one new device per missing IMEI, as when a single vehicle is added. A Flespi plan with no device left refuses it, and that vehicle is then not imported.'
-              : 'Off (recommended for the first upload): nothing is written to Flespi. A vehicle whose IMEI is not in Flespi is saved without a device link.'}
+              ? 'This writes to the tracker platform: one new device per missing IMEI, as when a single vehicle is added. A tracker platform plan with no device left refuses it, and that vehicle is then not imported.'
+              : 'Off (recommended for the first upload): nothing is written to the tracker platform. A vehicle whose IMEI is not on the tracker platform is saved without a device link.'}
           </div>
         </div>
       </Step>
@@ -221,7 +221,7 @@ export default function VehicleImport({ canWrite, push }) {
             <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center', color: bad.length ? '#ef4444' : 'var(--c-text3)', fontWeight: 700 }}><AlertTriangle size={15} aria-hidden="true" />{bad.length} with problems</span>
             {IS_REAL && (
               <span style={{ color: 'var(--c-text3)' }}>
-                {checking ? 'Checking with the server…' : `${linked} linked to Flespi${newDevices ? ` · ${newDevices} new device${newDevices === 1 ? '' : 's'}` : ''}${notInFlespi ? ` · ${notInFlespi} not in Flespi` : ''}`}
+                {checking ? 'Checking with the server…' : `${linked} linked to the tracker platform${newDevices ? ` · ${newDevices} new device${newDevices === 1 ? '' : 's'}` : ''}${notInFlespi ? ` · ${notInFlespi} not on the tracker platform` : ''}`}
               </span>
             )}
             {bad.length > 0 && (
@@ -233,7 +233,7 @@ export default function VehicleImport({ canWrite, push }) {
           <div style={{ overflow: 'auto', maxHeight: '48vh', border: '1px solid var(--c-border)', borderRadius: 10 }}>
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
               <thead>
-                <tr>{['Row', 'Vehicle Name', 'IMEI', 'Flespi', 'Odometer', 'Check'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
+                <tr>{['Row', 'Vehicle Name', 'IMEI', 'Tracker', 'Odometer', 'Check'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map(r => (
@@ -266,9 +266,9 @@ export default function VehicleImport({ canWrite, push }) {
         <Step n="✓" title="Import finished">
           <div style={{ fontSize: 12.5, color: 'var(--c-text1)', lineHeight: 1.7 }}>
             <div><strong>{result.created.length}</strong> vehicle{result.created.length === 1 ? '' : 's'} imported
-              {' '}({result.created.filter(c => c.flespi === 'linked').length} linked to Flespi
-              {result.created.some(c => c.flespi === 'created') ? `, ${result.created.filter(c => c.flespi === 'created').length} new Flespi devices` : ''}
-              {result.created.some(c => c.flespi === 'none') ? `, ${result.created.filter(c => c.flespi === 'none').length} not in Flespi` : ''}).</div>
+              {' '}({result.created.filter(c => c.flespi === 'linked').length} linked to the tracker platform
+              {result.created.some(c => c.flespi === 'created') ? `, ${result.created.filter(c => c.flespi === 'created').length} new tracker devices` : ''}
+              {result.created.some(c => c.flespi === 'none') ? `, ${result.created.filter(c => c.flespi === 'none').length} not on the tracker platform` : ''}).</div>
             {result.created.some(c => c.odometer === 'applied') && <div>{result.created.filter(c => c.odometer === 'applied').length} odometer reading(s) applied.</div>}
             {result.created.some(c => c.odometer === 'pending') && (
               <div>{result.created.filter(c => c.odometer === 'pending').length} odometer reading(s) kept in the vehicle’s custom fields: the tracker has not reported a reading yet. Set it under Bulk Object Update once it has.</div>

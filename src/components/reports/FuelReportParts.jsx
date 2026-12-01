@@ -27,7 +27,7 @@ export function FuelFilterBar({ f, idp, children, footnote }) {
           <CheckRow checked={f.allSelected} onChange={() => f.setSelectedIds(f.allSelected ? [] : null)}><strong>All fuel vehicles</strong></CheckRow>
           <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
           {f.vehicles.map(v => (
-            <CheckRow key={v.id} checked={!f.allSelected && f.selectedIds.includes(v.id)} onChange={() => f.toggleVehicle(v.id)} note={v.fuel ? 'Uffizio' : v.company || null}>{v.label}</CheckRow>
+            <CheckRow key={v.id} checked={!f.allSelected && f.selectedIds.includes(v.id)} onChange={() => f.toggleVehicle(v.id)} note={v.fuel ? 'Fuel feed' : v.company || null}>{v.label}</CheckRow>
           ))}
         </MultiSelect>
         <div>

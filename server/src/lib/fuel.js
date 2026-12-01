@@ -115,7 +115,7 @@ export function checkCalibrationInput({ method, port, tankCapacityL, points }) {
   // CAN litres: the vehicle reports litres itself; the tank is optional (it only catches a faulty figure).
   if (method === 'CAN_VOLUME') return { method, port: METHOD_PORT.CAN_VOLUME, tankCapacityL: tankCapacityL ?? null, points: [], warnings: [] }
   const usePort = method === 'PORT' ? String(port ?? '').trim() : METHOD_PORT[method]
-  if (!usePort) throw badRequest('Choose the Uffizio fuel port this calibration is for', { port: 'Choose the port' })
+  if (!usePort) throw badRequest('Choose the fuel feed port this calibration is for', { port: 'Choose the port' })
   const v = validateCalibration(points, { tankCapacityL })
   if (v.errors.length) {
     const details = {}

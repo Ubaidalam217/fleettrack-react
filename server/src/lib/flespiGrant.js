@@ -167,7 +167,7 @@ export const NO_DEVICES = 'NO_DEVICES'
  */
 export async function ensureGrant(user, scope, jwtExpSeconds) {
   if (!flespi.isConfigured()) {
-    const err = new Error('Flespi is not configured on this server')
+    const err = new Error('The tracker platform is not configured on this server')
     err.status = 503
     err.code = 'FLESPI_NOT_CONFIGURED'
     throw err

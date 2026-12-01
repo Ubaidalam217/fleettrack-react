@@ -584,7 +584,7 @@ async function fetchCustomParams(names) {
   const fields = [...new Set(names)].filter(n => PARAMETER_NAME.test(n))
   if (!fields.length) return new Map()
   const res = await flespi.forward(`/gw/devices/all/telemetry/${fields.join(',')}`, { timeoutMs: 20_000 })
-  if (res.status !== 200) throw new Error(`Flespi telemetry answered ${res.status}`)
+  if (res.status !== 200) throw new Error(`Tracker telemetry answered ${res.status}`)
   const out = new Map()
   for (const item of JSON.parse(res.text).result ?? []) out.set(item.id, item.telemetry ?? {})
   return out
@@ -595,7 +595,7 @@ export async function fetchTelemetry() {
   let payload = telemetryResponse(null)
   if (!payload) {
     const res = await flespi.forward(`/gw/devices/all/telemetry/${TELEMETRY_FIELDS}`, { timeoutMs: 20_000 })
-    if (res.status !== 200) throw new Error(`Flespi telemetry answered ${res.status}`)
+    if (res.status !== 200) throw new Error(`Tracker telemetry answered ${res.status}`)
     payload = JSON.parse(res.text)
   }
   const byDevice = new Map()
@@ -643,7 +643,7 @@ export async function fetchRecent(deviceIds, fromTs, toTs, fields = HARSH_FIELDS
   } else {
     const data = encodeURIComponent(JSON.stringify({ from: fromTs, to: toTs, fields }))
     const res = await flespi.forward(`/gw/devices/${deviceIds.join(',')}/messages?data=${data}`, { timeoutMs: 20_000 })
-    if (res.status !== 200) throw new Error(`Flespi messages answered ${res.status}`)
+    if (res.status !== 200) throw new Error(`Tracker messages answered ${res.status}`)
     rows = JSON.parse(res.text).result ?? []
   }
   for (const m of rows) byDevice.get(m['device.id'])?.push(m)

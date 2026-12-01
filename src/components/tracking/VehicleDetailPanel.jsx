@@ -399,12 +399,12 @@ function UffizioCard({ v }) {
   return (
     <InfoCard
       icon={CloudDownload}
-      title="Uffizio data"
+      title="Fuel feed data"
       wide
       aside={<span className="vinfo-pill" style={{ color: 'var(--ft-accent)', background: 'color-mix(in srgb, var(--ft-accent) 12%, transparent)' }}>{UFFIZIO_NOTE}</span>}
     >
       <div className="vinfo-fields four">
-        <InfoField label="Uffizio Status" value={u.status} />
+        <InfoField label="Fuel Feed Status" value={u.status} />
         <InfoField label="Ignition (IGN)" value={yesNo(v.ignition)} />
         <InfoField label="Speed" value={num(v.speed, ' km/h', 0)} />
         <InfoField label="Heading" value={num(v.heading, '°', 0)} />
@@ -420,8 +420,8 @@ function UffizioCard({ v }) {
         <InfoField label="Main power" value={yesNo(u.power)} />
         <InfoField label="Satellites" value={u.satellites} />
         <InfoField label="Record time" value={fmtTs(v.lastTs)} />
-        <InfoField label="Read from Uffizio" value={updated} />
-        <InfoField label="Location (Uffizio)" value={u.location} span wrap />
+        <InfoField label="Read from fuel feed" value={updated} />
+        <InfoField label="Location (Fuel feed)" value={u.location} span wrap />
       </div>
     </InfoCard>
   )
@@ -435,14 +435,14 @@ function UffizioRaw({ v }) {
     .map(([k, val]) => [k, typeof val === 'object' ? JSON.stringify(val) : String(val ?? '')])
     .filter(([k, val]) => !query || `${k} ${val}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a[0].localeCompare(b[0]))
-  if (!Object.keys(raw).length) return <Pending note="Uffizio has not sent a row for this vehicle yet." />
+  if (!Object.keys(raw).length) return <Pending note="The fuel feed has not sent a row for this vehicle yet." />
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         <input
           value={query}
           onChange={e => setQuery(e.target.value)}
-          placeholder="Search Uffizio fields…"
+          placeholder="Search fuel feed fields…"
           style={{
             flex: '1 1 200px', minWidth: 0, padding: '7px 10px', fontSize: 12.5, borderRadius: 8,
             border: '1px solid var(--c-border2)', backgroundColor: 'var(--c-card)', color: 'var(--c-text1)', outline: 'none',
@@ -450,7 +450,7 @@ function UffizioRaw({ v }) {
         />
         <span style={{ fontSize: 11, color: 'var(--c-text3)' }}>{rows.length} fields · {UFFIZIO_NOTE}</span>
       </div>
-      <Section title="Uffizio row" caption={`record time ${fmtTs(v.lastTs)}`}>
+      <Section title="Fuel feed row" caption={`record time ${fmtTs(v.lastTs)}`}>
         {rows.map(([k, val]) => (
           <div key={k} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr)', gap: 12, alignItems: 'baseline', padding: '6px 2px', borderBottom: '1px solid var(--c-border)' }}>
             <span title={k} style={{ fontSize: 12, color: 'var(--c-text2)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{k}</span>
@@ -574,7 +574,7 @@ function DriverInfo({ v }) {
           )}
         </Section>
       ) : (
-        <Section title="Driver" caption="from the device's Flespi metadata">
+        <Section title="Driver" caption="from the device's metadata">
           <Grid>
             <Field label="Name"           value={d.name} />
             <Field label="Mobile"         value={telLink(d.mobile)} />
@@ -1436,7 +1436,7 @@ export default function VehicleDetailPanel({
         {tab === 'Documents'    && <VehicleDocumentsTab v={vehicle} />}
         {tab === 'Live Data'    && (isUffizioVehicle(vehicle) ? <UffizioRaw key={vehicle.id} v={vehicle} /> : <Parameters key={vehicle.id} v={vehicle} />)}
         {tab === 'Parameters'   && (isUffizioVehicle(vehicle)
-          ? <Pending note="This vehicle’s tracker reports to Uffizio, so its settings are kept in Uffizio, not here." />
+          ? <Pending note="This vehicle’s tracker reports to the fuel feed, so its settings are kept there, not here." />
           : <DeviceSettingsTab key={vehicle.id} v={vehicle} />)}
       </div>
     </div>

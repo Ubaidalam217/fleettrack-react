@@ -340,7 +340,7 @@ export default function BulkAction(props) {
             <RotateCcw size={14} aria-hidden="true" />Reset
           </button>
           <span style={{ fontSize: 11.5, color: 'var(--c-text3)' }}>
-            {readOnly ? 'You can view these vehicles but not change them.' : 'A new Vehicle Number or Fleet No also renames the tracker in Flespi. The other columns, Site and Odometer never touch the tracker.'}
+            {readOnly ? 'You can view these vehicles but not change them.' : 'A new Vehicle Number or Fleet No also renames the tracker on the tracker platform. The other columns, Site and Odometer never touch the tracker.'}
           </span>
         </div>
       </div>

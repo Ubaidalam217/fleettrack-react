@@ -107,7 +107,7 @@ export async function importVehicles({ scope, bg, branchId, rows, dryRun, create
       let flespiDeviceId = devices.map.get(v.imei) ?? null
       let flespiState = flespiDeviceId ? 'linked' : 'none'
       if (!flespiDeviceId && createDevices && deviceType) {
-        if (deviceLimit) { fail('Flespi device limit reached: not saved'); continue }
+        if (deviceLimit) { fail('Tracker device limit reached: not saved'); continue }
         // Flespi first, so a refused tracker saves nothing (as POST /api/vehicles does).
         const made = await syncVehicleDevice({ imei: v.imei, name: deviceName({ plateNo: v.plate, fleetNo: v.name, imei: v.imei }), deviceType, requireType: true })
         flespiDeviceId = made?.deviceId ?? null

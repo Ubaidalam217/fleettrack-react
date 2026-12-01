@@ -375,7 +375,7 @@ export async function seedFromFlespi() {
   if (!env.INGEST_TOKEN || !flespi.isConfigured()) return 0
   const fields = ['timestamp', 'ident', ...Object.keys(FIELD_MAP), ...EXTRA_FIELDS].join(',')
   const res = await flespi.forward(`/gw/devices/all/telemetry/${fields}`, { timeoutMs: 20_000 })
-  if (res.status !== 200) throw new Error(`Flespi telemetry answered ${res.status}`)
+  if (res.status !== 200) throw new Error(`Tracker telemetry answered ${res.status}`)
   let added = 0
   for (const item of JSON.parse(res.text).result ?? []) {
     const t = item.telemetry ?? {}

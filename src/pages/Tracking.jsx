@@ -2304,7 +2304,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
         <ConfirmDialog
           title={`${commandAction.label} ${vehicleName(commandVehicle)}?`}
           body={commandAction.detail}
-          note="Sent to the device over Flespi. If the unit is offline the command is queued until it next connects — you will be told which happened."
+          note="Sent to the device through the tracker platform. If the unit is offline the command is queued until it next connects — you will be told which happened."
           confirmLabel={`Send ${commandAction.label}`}
           busy={commandBusy}
           onConfirm={runCommand}

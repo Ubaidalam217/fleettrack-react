@@ -84,8 +84,8 @@ export default function UffizioCard({ push }) {
       const d = await pollUffizio()
       setStatus(d.status)
       const r = d.result
-      if (r?.ok) push?.(`Uffizio: ${r.rows} vehicle${r.rows === 1 ? '' : 's'} read, ${r.inserted} new fuel reading${r.inserted === 1 ? '' : 's'}${r.created ? `, ${r.created} vehicle${r.created === 1 ? '' : 's'} added` : ''}`, { tone: 'success' })
-      else push?.(r?.error || 'Uffizio did not answer', { tone: 'error' })
+      if (r?.ok) push?.(`Fuel feed: ${r.rows} vehicle${r.rows === 1 ? '' : 's'} read, ${r.inserted} new fuel reading${r.inserted === 1 ? '' : 's'}${r.created ? `, ${r.created} vehicle${r.created === 1 ? '' : 's'} added` : ''}`, { tone: 'success' })
+      else push?.(r?.error || 'The fuel feed did not answer', { tone: 'error' })
     } catch (err) {
       push?.(err?.message || 'Poll failed', { tone: 'error' })
       load()
@@ -126,12 +126,12 @@ export default function UffizioCard({ push }) {
         <div className="uf-ico"><CloudDownload size={19} aria-hidden="true" /></div>
         <div style={{ minWidth: 0, flex: '1 1 260px' }}>
           <div id="uf-title" className="uf-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            Uffizio (fuel vehicles)
+            Fuel feed (fuel vehicles)
             {status && <span className="uf-chip" style={tint(tone.color)}><tone.icon size={12} aria-hidden="true" />{tone.label}</span>}
           </div>
           <div className="uf-sub">
-            Vehicles that report only to Uffizio come in through its API about every 2 minutes, with their fuel readings.
-            They are never added to Flespi.
+            Vehicles that report only to the fuel feed come in about every 2 minutes, with their fuel readings.
+            They are never added to the tracker platform.
           </div>
         </div>
         <div className="uf-acts">
@@ -139,7 +139,7 @@ export default function UffizioCard({ push }) {
             <PlugZap size={14} aria-hidden="true" />{busy === 'test' ? 'Testing…' : 'Test connection'}
           </button>
           <button type="button" className="uf-btn primary" onClick={poll} disabled={!!busy || !status?.configured || waitSec > 0}
-            title={waitSec > 0 ? 'Uffizio allows one call every 2 minutes' : undefined}>
+            title={waitSec > 0 ? 'The fuel feed allows one call every 2 minutes' : undefined}>
             <RefreshCw size={14} aria-hidden="true" className={busy === 'poll' ? 'animate-spin' : undefined} />
             {busy === 'poll' ? 'Polling…' : waitSec > 0 ? `Poll now (${waitSec} s)` : 'Poll now'}
           </button>
@@ -152,7 +152,7 @@ export default function UffizioCard({ push }) {
         <>
           <dl className="uf-grid">
             <div><dt>Business Group</dt><dd>{status.bg?.name ?? (status.bgMissing ? 'Not found' : '—')}</dd></div>
-            <div><dt>Uffizio company</dt><dd>{status.company ?? '—'}</dd></div>
+            <div><dt>Fuel feed company</dt><dd>{status.company ?? '—'}</dd></div>
             <div><dt>Vehicles</dt><dd>{status.vehicles}{status.vehiclesReporting24h ? ` · ${status.vehiclesReporting24h} with fuel today` : ''}</dd></div>
             <div><dt>Fuel readings, 24 h</dt><dd>{status.readings24h.toLocaleString()}</dd></div>
             <div><dt>Last poll</dt><dd>{when(status.lastPollAt)}</dd></div>
@@ -181,13 +181,13 @@ export default function UffizioCard({ push }) {
               <Archive size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ color: 'var(--c-text1)', minWidth: 0, flex: 1 }}>
                 <b>{status.removed.length} removed in FleetmaxX</b>
-                <span style={{ color: 'var(--c-text2)' }}> — still in Uffizio, not added again by the feed.</span>
+                <span style={{ color: 'var(--c-text2)' }}> — still in the fuel feed, not added again by the feed.</span>
                 <ul className="uf-rows">
                   {status.removed.map(v => (
                     <li key={v.id}>
                       <span className="uf-rname">{vehicleLabel(v) || v.uffizioName}</span>
                       <span className="uf-rmeta">
-                        IMEI {v.imei}{v.uffizioName && v.uffizioName !== v.plateNo ? ` · Uffizio: ${v.uffizioName}` : ''} · removed {when(v.deletedAt)}{v.deletedBy ? ` by ${v.deletedBy}` : ''}
+                        IMEI {v.imei}{v.uffizioName && v.uffizioName !== v.plateNo ? ` · fuel feed: ${v.uffizioName}` : ''} · removed {when(v.deletedAt)}{v.deletedBy ? ` by ${v.deletedBy}` : ''}
                       </span>
                       <button type="button" className="uf-btn uf-small" onClick={() => restore(v)} disabled={!!busy}>
                         <RotateCcw size={13} aria-hidden="true" />{busy === `restore:${v.id}` ? 'Restoring…' : 'Restore'}
@@ -202,12 +202,12 @@ export default function UffizioCard({ push }) {
             <div className="uf-msg" style={tint('#0ea5e9')}>
               <Info size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ color: 'var(--c-text1)', minWidth: 0 }}>
-                <b>{status.renamed.length} named differently in Uffizio</b>
+                <b>{status.renamed.length} named differently in the fuel feed</b>
                 <span style={{ color: 'var(--c-text2)' }}> — FleetmaxX keeps its own names; for information only.</span>
                 <ul className="uf-list">
                   {status.renamed.map(v => (
                     <li key={v.id}>
-                      {v.plateNo || '—'}{v.fleetNo ? ` (${v.fleetNo})` : ''} — Uffizio: {v.uffizioName || '—'}{v.uffizioNo ? ` (${v.uffizioNo})` : ''}
+                      {v.plateNo || '—'}{v.fleetNo ? ` (${v.fleetNo})` : ''} — fuel feed: {v.uffizioName || '—'}{v.uffizioNo ? ` (${v.uffizioNo})` : ''}
                     </li>
                   ))}
                 </ul>

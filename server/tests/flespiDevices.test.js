@@ -132,7 +132,7 @@ describe('vehicles ↔ Flespi devices', () => {
     fl.limitReached = true
     const res = await add({ imei: '861234567890123', plateNo: 'AD 55555', deviceType: 'Teltonika FMC130' })
     expect(res.status).toBe(400)
-    expect(res.body.error.message).toMatch(/device limit reached — upgrade the Flespi plan/)
+    expect(res.body.error.message).toMatch(/device limit reached — upgrade the tracker platform plan/)
     expect(await prisma.vehicle.count({ where: { imei: '861234567890123' } })).toBe(0)
   })
 

@@ -30,13 +30,13 @@ async function fetchWithRetry(url, onStatus) {
     if (res.status !== 429) {
       if (!res.ok) {
         const body = await res.text()
-        throw new Error(`Flespi /messages ${res.status}: ${body}`)
+        throw new Error(`Tracker platform /messages ${res.status}: ${body}`)
       }
       return res.json()
     }
 
     if (attempt >= RETRY_DELAYS_SEC.length) {
-      throw new Error('Flespi is still rate-limiting requests after several retries. Try again in a minute.')
+      throw new Error('The tracker platform is still rate-limiting requests after several retries. Try again in a minute.')
     }
     const waitSec = RETRY_DELAYS_SEC[attempt]
     for (let remaining = waitSec; remaining > 0; remaining--) {

@@ -169,7 +169,7 @@ export default function DeviceSettingsTab({ v }) {
         }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, color: platform.itc ? '#ef4444' : '#d97706', marginTop: 2 }} />
           <div>
-            <strong>This tracker reports first to {platform.host}{platform.itc ? ' (UAE ITC)' : ''}</strong>; Flespi is its backup server.
+            <strong>This tracker reports first to {platform.host}{platform.itc ? ' (UAE ITC)' : ''}</strong>; the tracker platform is its backup server.
             A setting changed here also changes what the tracker sends there.
             {mustConfirm && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, cursor: 'pointer', fontWeight: 600 }}>

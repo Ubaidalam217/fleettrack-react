@@ -26,7 +26,7 @@ const POLL_MS          = 10_000
 const RATE_LIMIT_MS    = 60_000
 const META_REFRESH_MS  = 5 * 60_000
 const TEARDOWN_GRACE_MS = 300
-const RATE_NOTICE      = 'Rate limited by Flespi, retrying...'
+const RATE_NOTICE      = 'Rate limited by the tracker platform, retrying...'
 
 const warn = (...a) => { if (import.meta.env.DEV) console.warn('[FlespiLive]', ...a) }
 
