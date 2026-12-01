@@ -85,7 +85,9 @@ async function fetchWithRetry(url, onStatus, signal) {
     const res = await fetch(url, { headers: HEADERS, signal })
     if (res.status !== 429) {
       if (!res.ok) {
-        throw new Error(`Could not load the data (error ${res.status}). Please try again.`)
+        const err = new Error(`Could not load the data (error ${res.status}). Please try again.`)
+        err.status = res.status
+        throw err
       }
       return res.json()
     }
@@ -209,6 +211,14 @@ export async function fetchFleetMessages(deviceIds, fromTs, toTs, opts = {}) {
     uffizio.forEach((id, i) => rest.set(id, own[i]))
     return rest
   }
+  // Only real Flespi device ids go in the URL, each once. One NaN / placeholder
+  // in a multi-device list makes Flespi answer 404 for the whole request.
+  const seen = new Set()
+  deviceIds = deviceIds.filter(id => {
+    const ok = id !== '' && id != null && Number.isFinite(Number(id)) && !seen.has(Number(id))
+    if (ok) seen.add(Number(id))
+    return ok
+  })
   const byDevice = new Map(deviceIds.map(id => [id, { messages: [], truncated: false }]))
   if (!deviceIds.length) return byDevice
 
@@ -220,7 +230,31 @@ export async function fetchFleetMessages(deviceIds, fromTs, toTs, opts = {}) {
 
   // `device.id` tells the devices apart in a multi-device answer.
   const withId = fields.split(',').includes('device.id') ? fields : `device.id,${fields}`
-  const ids = [...deviceIds].sort((a, b) => a - b).join(',')
+  const sortedIds = [...deviceIds].sort((a, b) => a - b)
+
+  // One chunk for a list of devices. Flespi answers 404 (or 400 "device not
+  // found") for the WHOLE list when any id is not a device it knows, so a failed
+  // list is split in halves until the culprit stands alone: that one yields no
+  // messages, the others keep theirs. A single device's other errors surface.
+  const readChunk = async (idList, data) => {
+    try {
+      const json = await fetchWithRetry(
+        `${BASE_URL}/gw/devices/${idList.join(',')}/messages?data=${encodeURIComponent(data)}`,
+        onStatus,
+        signal
+      )
+      return json.result || []
+    } catch (err) {
+      if (err?.status !== 404 && err?.status !== 400) throw err
+      if (idList.length === 1) {
+        if (err.status === 404) return []
+        throw err
+      }
+      const mid = Math.ceil(idList.length / 2)
+      const parts = await Promise.all([readChunk(idList.slice(0, mid), data), readChunk(idList.slice(mid), data)])
+      return parts.flat()
+    }
+  }
 
   let cursor = 0
   let done = 0
@@ -231,13 +265,9 @@ export async function fetchFleetMessages(deviceIds, fromTs, toTs, opts = {}) {
       if (i >= chunks.length) return
       const [chunkFrom, chunkTo] = chunks[i]
       const data = JSON.stringify({ from: chunkFrom, to: chunkTo, count: MAX_MESSAGES, fields: withId })
-      const json = await fetchWithRetry(
-        `${BASE_URL}/gw/devices/${ids}/messages?data=${encodeURIComponent(data)}`,
-        onStatus,
-        signal
-      )
+      const result = await readChunk(sortedIds, data)
       const perDevice = new Map()
-      for (const m of json.result || []) {
+      for (const m of result) {
         const entry = byDevice.get(m['device.id'])
         if (!entry) continue
         entry.messages.push(m)

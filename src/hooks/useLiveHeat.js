@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchTodayMessages } from '../utils/todayMessages'
 import { fetchFleetMessages, isAbortError } from '../utils/replay'
+import { compareIds, isUffizioId } from '../utils/uffizioReports'
 import { fetchAlertEventsInRange } from '../data/alertEvents'
 import {
   normalizeHeatOptions, heatRange, heatRangeProblem, heatVehicleIds, maxHeatDays,
@@ -37,8 +38,10 @@ const HEAT_FIELDS = 'timestamp,position.latitude,position.longitude,position.spe
 /** What the list and the caption call a vehicle: as the Live Map does. */
 export const vehicleLabel = v => (v ? v.label || v.master?.plateNo || v.name || v.ident || `Device ${v.id}` : '')
 
-const keyOf = ids => [...ids].sort((a, b) => a - b).join(',')
-const splitIds = key => (key ? key.split(',').map(Number) : [])
+// Ids are Flespi device numbers or Uffizio strings ("uffizio:<id>"): Number()
+// on the latter is NaN, which ended up in the Flespi URL and made the whole read 404.
+export const keyOf = ids => [...ids].sort(compareIds).join(',')
+export const splitIds = key => (key ? key.split(',').map(x => (isUffizioId(x) ? x : Number(x))) : [])
 const readStore = key => { try { return localStorage.getItem(key) } catch { return null } }
 const writeStore = (key, value) => { try { localStorage.setItem(key, value) } catch { /* private window */ } }
 const loadOpts = key => {

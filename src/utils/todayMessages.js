@@ -20,7 +20,7 @@ const cache = new Map() // `${day}|${ids}` -> { expiresAt, promise }
 
 /** @returns {Promise<Map<number, {messages: object[], truncated: boolean}>>} */
 export function fetchTodayMessages(ids) {
-  const sorted = [...ids].sort(compareIds)
+  const sorted = [...new Set(ids)].filter(id => typeof id === 'string' || Number.isFinite(Number(id))).sort(compareIds)
   const midnight = new Date()
   midnight.setHours(0, 0, 0, 0)
   const fromTs = Math.floor(midnight.getTime() / 1000)

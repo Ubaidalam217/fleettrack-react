@@ -3,6 +3,7 @@ import { useFlespiData } from '../../hooks/useFlespiData'
 import { useDrivers, useVehicles, ibuttonKey, driverForVehicleImei } from '../../data/settings'
 import { useDriverDimension } from '../../hooks/useDriverDimension'
 import { fetchTodayMessages } from '../../utils/todayMessages'
+import { compareIds, isUffizioId } from '../../utils/uffizioReports'
 import { tripsByVehicle } from '../../utils/usageReports'
 import { vehiclesDrivenBy } from '../../utils/vehiclesDrivenToday'
 
@@ -38,14 +39,14 @@ export default function VehiclesDrivenToday({ driver }) {
   const assignedTo = v => !!driver && (driverForVehicleImei(v.ident)?.id === driver.id
     || driverDim.assignedDuring(v, dayStart, Date.now() / 1000).some(w => w.key === `d:${driver.id}`))
   const candidates = code ? fleet : fleet.filter(assignedTo)
-  const idsKey = candidates.map(v => v.id).sort((a, b) => a - b).join(',')
+  const idsKey = candidates.map(v => v.id).sort(compareIds).join(',')
 
   const [state, setState] = useState({ loading: true, error: null, byDevice: null })
   useEffect(() => {
     if (!idsKey) { setState({ loading: false, error: null, byDevice: new Map() }); return }
     let cancelled = false
     setState(s => ({ ...s, loading: true, error: null }))
-    fetchTodayMessages(idsKey.split(',').map(Number))
+    fetchTodayMessages(idsKey.split(',').map(x => (isUffizioId(x) ? x : Number(x))))
       .then(byDevice => { if (!cancelled) setState({ loading: false, error: null, byDevice }) })
       .catch(err => { if (!cancelled) setState({ loading: false, error: err.message, byDevice: null }) })
     return () => { cancelled = true }
