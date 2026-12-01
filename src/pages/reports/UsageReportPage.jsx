@@ -29,6 +29,7 @@ import {
   DEFAULT_USAGE_OPTS, tripsByVehicle, byDay, sumTrips, visibleTrips, tripUsage, gyrScore, hms, km,
   regroupByDriver, filterTripsByDriver, driverLabel, driverBase, NO_DRIVER,
 } from '../../utils/usageReports'
+import { usageSec, locationCell, dailyUsageDays, dailyUsageTotals, LOCATION_MODES } from '../../utils/dailyUsage'
 
 /**
  * The trip-based reports of the client's 2026-11-06 list, one page with a
@@ -200,12 +201,16 @@ const VARIANTS = {
     title: 'Full Usage Report',
     file: 'Full_Usage_Report',
     desc: 'Every trip with drive, idle and stop time, distance and exceptions, with daily and vehicle totals.',
-    settings: ['speed', 'idle', 'hideZero'],
+    settings: ['speed', 'idle', 'hideZero', 'locationMode'],
+    // Client, 2026-12-01: Usage Time (ignition ON to OFF = drive + idle) and the start
+    // place are there to add from the column picker; the default output is as before.
+    defaultHidden: ['usage', 'startLocation'],
     columns: [
       { key: 'start',    label: 'Start',          width: '6.5%', pdf: 6 },
       { key: 'stop',     label: 'Stop',           width: '6.5%', pdf: 6 },
       { key: 'drive',    label: 'Drive Time',     width: '6%',   pdf: 5 },
       { key: 'idle',     label: 'Idle Time',      width: '6%',   pdf: 5 },
+      { key: 'usage',    label: 'Usage Time (Ign. ON to OFF)', width: '7%', pdf: 6 },
       { key: 'stopTime', label: 'Stop Time',      width: '6%',   pdf: 5 },
       { key: 'distance', label: 'Distance (km)',  width: '5.5%', pdf: 5, align: 'right' },
       { key: 'max',      label: 'Max km/h',       width: '4.5%', pdf: 4, align: 'right' },
@@ -216,6 +221,7 @@ const VARIANTS = {
       { key: 'xi',       label: 'XI',             width: '3%',   pdf: 3, align: 'right' },
       { key: 'xiDur',    label: 'XI Duration',    width: '6%',   pdf: 5 },
       { key: 'driver',   label: 'Driver',         width: '8.5%', pdf: 7 },
+      { key: 'startLocation', label: 'Location (start)', width: '20%', pdf: 20 },
       { key: 'location', label: 'Location (stop)', width: '25%', pdf: 24, locate: true },
     ],
     build(vs, ctx) {
@@ -226,7 +232,8 @@ const VARIANTS = {
         const rows = byDay(vis.trips).flatMap(d => [
           band(`d-${d.key}`, formatDateLabel(d.date)),
           ...d.trips.map(t => ({
-            key: rowKey(t), ...endPoint(t), endLat: t.endLat, endLng: t.endLng,
+            key: rowKey(t), ...endPoint(t), endLat: t.endLat, endLng: t.endLng, startLat: t.startLat, startLng: t.startLng,
+            usage: hms(usageSec(t)),
             start: formatTime(t.startTs), stop: t.open ? `${formatTime(t.endTs)} (on)` : formatTime(t.endTs),
             drive: hms(t.driveSec), idle: hms(t.idleSec), stopTime: hms(t.stopSec), distance: km(t.distanceKm),
             max: round(t.maxSpeed), os: t.overSpeedCount, osDur: hms(t.overSpeedSec), hb: t.hbCount, ha: t.haCount,
@@ -281,14 +288,19 @@ const VARIANTS = {
     title: 'Summary Usage Report',
     file: 'Summary_Usage_Report',
     desc: 'One line per vehicle for the whole period: first start, last stop and the totals of every trip.',
-    settings: ['speed', 'idle'],
+    settings: ['speed', 'idle', 'locationMode'],
+    // Client, 2026-12-01: Usage Time and the first/last places are optional columns.
+    defaultHidden: ['usage', 'startLocation', 'location'],
     columns: [
       { key: 'vehicle',  label: 'Vehicle',        width: '10%', pdf: 9 },
       { key: 'first',    label: 'First Start',    width: '10%', pdf: 9 },
+      { key: 'startLocation', label: 'First Start Location', width: '15%', pdf: 14 },
       { key: 'last',     label: 'Last Stop',      width: '10%', pdf: 9 },
+      { key: 'location', label: 'Last Stop Location', width: '15%', pdf: 14, locate: true },
       { key: 'trips',    label: 'Trips',          width: '4%',  pdf: 4, align: 'right' },
       { key: 'drive',    label: 'Drive Time',     width: '6.5%', pdf: 6 },
       { key: 'idle',     label: 'Idle Time',      width: '6.5%', pdf: 6 },
+      { key: 'usage',    label: 'Usage Time (Ign. ON to OFF)', width: '7%', pdf: 6 },
       { key: 'distance', label: 'Distance (km)',  width: '6.5%', pdf: 6, align: 'right' },
       { key: 'max',      label: 'Max km/h',       width: '5%',  pdf: 4, align: 'right' },
       { key: 'os',       label: 'Over Speed',     width: '5%',  pdf: 4, align: 'right' },
@@ -304,8 +316,11 @@ const VARIANTS = {
       const rows = vs.map(v => {
         all.push(...v.trips)
         const s = sumTrips(v.trips)
+        const firstTrip = v.trips.reduce((a, t) => (!a || t.startTs < a.startTs ? t : a), null)
+        const lastTrip = v.trips.reduce((a, t) => (!a || t.endTs > a.endTs ? t : a), null)
         return {
-          key: v.deviceId, vehicle: v.vehicleId,
+          key: v.deviceId, vehicle: v.vehicleId, usage: hms(usageSec(s)),
+          lat: lastTrip?.endLat, lng: lastTrip?.endLng, startLat: firstTrip?.startLat, startLng: firstTrip?.startLng,
           first: s.firstStart ? formatDateTime(s.firstStart) : '—', last: s.lastStop ? formatDateTime(s.lastStop) : '—',
           trips: s.trips, drive: hms(s.driveSec), idle: hms(s.idleSec), distance: km(s.distanceKm), max: round(s.maxSpeed),
           os: s.overSpeedCount, osDur: hms(s.overSpeedSec), hb: s.hbCount, ha: s.haCount, xi: s.xiCount, xiDur: hms(s.xiSec),
@@ -313,6 +328,65 @@ const VARIANTS = {
         }
       })
       return { groups: [{ key: 'fleet', label: `All vehicles (${vs.length})`, rows, total: `Fleet Total   ·   ${totalsText(sumTrips(all))}` }] }
+    },
+  },
+
+  // Client, 2026-12-01 (requirement log): a Daily Usage Report; Usage time is
+  // ignition ON to OFF, i.e. drive + idle added together. The same trips as Full
+  // and Summary Usage, folded per vehicle and day (utils/dailyUsage.js).
+  dailyUsage: {
+    title: 'Daily Usage Report',
+    file: 'Daily_Usage_Report',
+    desc: 'One line per vehicle per day: first ignition on, last ignition off with their places, trips, distance and usage time (ignition on to off).',
+    settings: ['speed', 'idle', 'hideZero', 'locationMode'],
+    defaultHidden: ['drive', 'idle'],
+    columns: [
+      { key: 'date',     label: 'Date',            width: '8%',  pdf: 8 },
+      { key: 'vehicle',  label: 'Vehicle',         width: '9%',  pdf: 8 },
+      { key: 'driver',   label: 'Driver',          width: '9%',  pdf: 8 },
+      { key: 'first',    label: 'First Ign. On',   width: '6%',  pdf: 6 },
+      { key: 'startLocation', label: 'Location (ign. on)', width: '17%', pdf: 17 },
+      { key: 'last',     label: 'Last Ign. Off',   width: '6%',  pdf: 6 },
+      { key: 'location', label: 'Location (ign. off)', width: '17%', pdf: 17, locate: true },
+      { key: 'trips',    label: 'Trips',           width: '4%',  pdf: 4, align: 'right' },
+      { key: 'distance', label: 'Distance (km)',   width: '6%',  pdf: 5, align: 'right' },
+      { key: 'usage',    label: 'Usage Time (Ign. ON to OFF)', width: '7%', pdf: 6 },
+      { key: 'drive',    label: 'Drive Time',      width: '6%',  pdf: 5 },
+      { key: 'idle',     label: 'Idle Time',       width: '6%',  pdf: 5 },
+      { key: 'max',      label: 'Max km/h',        width: '5%',  pdf: 4, align: 'right' },
+    ],
+    build(vs, ctx) {
+      let hidden = 0
+      const all = []
+      const groups = vs.map(v => {
+        const vis = visibleTrips(v.trips, ctx.hideZero)
+        hidden += vis.hidden
+        const days = dailyUsageDays(vis.trips)
+        all.push(...days)
+        const rows = days.map(d => ({
+          key: `${v.deviceId}-${d.key}`, lat: d.endLat, lng: d.endLng, startLat: d.startLat, startLng: d.startLng,
+          date: formatDateLabel(d.date), vehicle: v.vehicleId, driver: d.drivers,
+          first: formatTime(d.firstTs), last: d.lastOpen ? `${formatTime(d.lastTs)} (on)` : formatTime(d.lastTs),
+          trips: d.trips, distance: km(d.distanceKm), usage: hms(d.usageSec), drive: hms(d.driveSec), idle: hms(d.idleSec),
+          max: round(d.maxSpeed),
+        }))
+        const t = dailyUsageTotals(days)
+        return {
+          key: v.deviceId, label: v.vehicleId, rows,
+          total: `Vehicle Total   ·   Days ${t.days}   ·   Trips ${t.trips}   ·   Usage ${hms(t.usageSec)}   ·   Drive ${hms(t.driveSec)}   ·   Idle ${hms(t.idleSec)}   ·   ${km(t.distanceKm)} km   ·   Max ${round(t.maxSpeed)} km/h`,
+        }
+      })
+      const t = dailyUsageTotals(all)
+      return {
+        groups,
+        summary: [
+          { label: 'Vehicle days', value: String(t.days) },
+          { label: 'Trips', value: String(t.trips) },
+          { label: 'Usage Time (Ign. ON to OFF)', value: hms(t.usageSec) },
+          { label: 'Distance (km)', value: km(t.distanceKm) },
+        ],
+        note: hidden ? `${hidden} trip${hidden === 1 ? '' : 's'} of 0 km hidden` : null,
+      }
     },
   },
 
@@ -629,7 +703,6 @@ function routePoints(byDevice, route) {
   return pts
 }
 
-const coords = (lat, lng) => (lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '—')
 
 // A new variant starts fresh: the routes share this component, so without the
 // key a switch from one report to another kept the old one's settings.
@@ -691,6 +764,7 @@ function UsageReport({ variant, ...props }) {
   const [overSpeedKmh, setOverSpeedKmh] = useState(String(DEFAULT_USAGE_OPTS.overSpeedKmh))
   const [xiMinutes, setXiMinutes] = useState(String(DEFAULT_USAGE_OPTS.xiMinutes))
   const [hideZero, setHideZero] = useState(V.defaults?.hideZero ?? true)
+  const [locMode, setLocMode] = useState('name') // 'name' | 'latlng'
   const registered = useRegisteredVehicles()
   const [workDays, setWorkDays] = useState([1, 2, 3, 4, 5])
   const [workFrom, setWorkFrom] = useState('08:00')
@@ -860,18 +934,18 @@ function UsageReport({ variant, ...props }) {
       total: byDriver && typeof g.total === 'string' ? g.total.replace(/^Vehicle Total/, 'Driver Total') : g.total,
       rows: g.rows.map(r => {
         if (r.kind === 'band') return r
-        const location = r.locationText || coords(r.lat, r.lng)
+        const location = locationCell({ text: r.locationText, lat: r.lat, lng: r.lng }, locMode)
         return {
           ...r,
           location,
-          startLocation: r.startLocationText || coords(r.startLat, r.startLng),
+          startLocation: locationCell({ text: r.startLocationText, lat: r.startLat, lng: r.startLng }, locMode),
           mapUrl: r.lat != null ? locationUrl({ lat: r.lat, lng: r.lng, vehicle: byDriver ? (r.driver || g.label) : g.label, address: location }) : undefined,
         }
       }),
     }))
   // geoTick: resolveRowLocations fills the address text in place.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [built, geoTick, byDriver])
+  }, [built, geoTick, byDriver, locMode])
 
   const applied = raw?.applied
   const filters = applied ? [
@@ -887,6 +961,7 @@ function UsageReport({ variant, ...props }) {
     ...(V.settings.includes('speed') ? [['Over Speed', `> ${speedNum} km/h`]] : []),
     ...(V.settings.includes('idle') ? [['Excess Idle', `≥ ${idleNum} min`]] : []),
     ...(V.settings.includes('hideZero') ? [['0 km trips', hideZero ? 'Hidden' : 'Shown']] : []),
+    ...(V.settings.includes('locationMode') ? [['Location', LOCATION_MODES.find(m => m.key === locMode).label]] : []),
     ...(V.settings.includes('workHours') ? [['Working Hours', `${workDays.map(d => WEEKDAYS[d]).join(', ') || 'None'} ${rule.from}–${rule.to}`]] : []),
   ] : []
 
@@ -1037,6 +1112,14 @@ function UsageReport({ variant, ...props }) {
                 <input type="checkbox" checked={hideZero} onChange={e => setHideZero(e.target.checked)} style={{ accentColor: 'var(--ft-accent)', width: 15, height: 15 }} />
                 Skip trips of 0 km
               </label>
+            )}
+            {V.settings.includes('locationMode') && (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ ...LABEL, marginBottom: 0, marginRight: 4 }}>SHOW LOCATION AS</span>
+                {LOCATION_MODES.map(m => (
+                  <Chip key={m.key} active={locMode === m.key} onClick={() => setLocMode(m.key)}>{m.label}</Chip>
+                ))}
+              </div>
             )}
             {V.settings.includes('workHours') && (
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

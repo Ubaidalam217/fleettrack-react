@@ -49,6 +49,7 @@ import SharedLocation          from './pages/SharedLocation'
 import VehicleListReport       from './pages/reports/VehicleListReport'
 import DriverListReport        from './pages/reports/DriverListReport'
 import ExpiryGatePassReport    from './pages/reports/ExpiryGatePassReport'
+import DriverExpiryReport      from './pages/reports/DriverExpiryReport'
 import EventOccurrenceReport   from './pages/reports/EventOccurrenceReport'
 import UsageReportPage         from './pages/reports/UsageReportPage'
 import ViolationReportPage     from './pages/reports/ViolationReportPage'
@@ -235,6 +236,7 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
             can highlight exactly the row that was clicked. Order matches
             components/sidebar/reportsNav.js, which is the client's order. */}
         <Route path="/reports/vehicles"      element={guard(<VehicleListReport  {...themeProps} />)} />
+        <Route path="/reports/daily-usage"   element={guard(<UsageReportPage variant="dailyUsage" {...themeProps} />)} />
         <Route path="/reports/usage-full"    element={guard(<UsageReportPage variant="fullUsage" {...themeProps} />)} />
         <Route path="/reports/daywise-distance" element={guard(<SummaryUsageReport {...themeProps} />)} />
         {/* The client renamed "Summary Usage Report" to "Daywise Distance Report"; old links still land. */}
@@ -278,6 +280,7 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/reports/geo-zone"      element={guard(<GeoZoneReport      {...themeProps} />)} />
         <Route path="/reports/time-sheet"    element={guard(<UsageReportPage variant="timeSheet" {...themeProps} />)} />
         <Route path="/reports/drivers"       element={guard(<DriverListReport   {...themeProps} />)} />
+        <Route path="/reports/driver-expiry" element={guard(<DriverExpiryReport {...themeProps} />)} />
         <Route path="/reports/expiry-gate-pass" element={guard(<ExpiryGatePassReport {...themeProps} />)} />
         <Route path="/reports/gyr"           element={guard(<UsageReportPage variant="gyr" {...themeProps} />)} />
         <Route path="/reports/driver-performance" element={guard(<DriverPerformanceReport {...themeProps} />)} />

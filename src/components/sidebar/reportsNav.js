@@ -60,6 +60,9 @@ export const REPORT_CATEGORIES = [
         desc: 'Visits to your geofences and addresses, with time inside and trips between zones.' },
       { id: 'daywise-distance', label: 'Daywise Distance Report', icon: FileText,     path: '/reports/daywise-distance', ready: true,
         desc: 'Distance driven per vehicle, day by day, with totals.' },
+      // Client requirement log, 2026-12-01: "Daily Usage Report is not there".
+      { id: 'daily-usage',      label: 'Daily Usage Report',      icon: CalendarClock, since: '2026-12-01', path: '/reports/daily-usage',     ready: true,
+        desc: 'One line per vehicle per day: first ignition on, last ignition off with their places, trips, distance and usage time (ignition on to off).' },
       { id: 'usage-full',       label: 'Full Usage Report',       icon: FileBarChart, path: '/reports/usage-full',       ready: true,
         desc: 'Every trip with drive, idle and stop time, distance and exceptions; 0 km trips can be skipped.' },
       // Client, 2026-11-06: the whole period summed up per vehicle. Daywise
@@ -171,6 +174,8 @@ export const REPORT_CATEGORIES = [
         desc: 'Every driver with licence details and assigned vehicle.' },
       { id: 'expiry-gate-pass', label: 'Expiry Gate Pass',        icon: BadgeCheck,    since: '2026-11-27', path: '/reports/expiry-gate-pass', ready: true,
         desc: 'Drivers whose gate pass has expired or is about to, per Business Group and contractor.' },
+      { id: 'driver-expiry',    label: 'Driver ID Expiry Report', icon: IdCard,        since: '2026-12-01', path: '/reports/driver-expiry',   ready: true,
+        desc: 'Drivers whose ID, licence, visa or medical has expired or is about to, soonest first.' },
       { id: 'reallocation-history', label: 'Reallocation History Report', icon: Shuffle, path: '/reports/reallocation-history', ready: true,
         desc: 'Each time a vehicle moved to another Business Group or branch, or a tracker to another vehicle.' },
     ],
