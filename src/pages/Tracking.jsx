@@ -54,6 +54,7 @@ import { isOwned, sharedFromText } from '../utils/vehiclePlacement'
 import SharedChip from '../components/SharedChip'
 import { FilterToggle, FilterPanel } from '../components/tracking/LiveMapFilters'
 import { EMPTY_FILTERS, vehicleAttributes, matchesAttributes, filterOptions } from '../utils/liveMapFilters'
+import { loadSheetMode, saveSheetMode } from '../utils/sheetMode'
 
 // Client, 2026-11-02: hide the details card that opens under a selected vehicle
 // in the list (Status, Speed, Fleet No, Driver, Heading, Last Update, Location,
@@ -535,7 +536,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
   // 'normal' is the draggable height; 'min' is the bare tab strip; 'max' takes
   // the whole column and squeezes the map to nothing.
   const [sheetVh, setSheetVh]     = useState(loadSheetVh)
-  const [sheetMode, setSheetMode] = useState('normal')
+  const [sheetMode, setSheetMode] = useState(loadSheetMode)
   const [sheetDragging, setSheetDragging] = useState(false)
   const sheetRef = useRef(null)
   // Where each toggle came from, so a second click puts the sheet back exactly
@@ -616,6 +617,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
     let latest   = startH
 
     setSheetMode('normal')
+    saveSheetMode('normal')
     setSheetDragging(true)
 
     // Dragging up (negative dy) has to make the sheet taller.
@@ -640,22 +642,27 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
 
   const toggleSheetMin = useCallback(() => {
     setSheetMode(m => {
-      if (m === 'min') return minFromRef.current
+      if (m === 'min') { saveSheetMode(minFromRef.current); return minFromRef.current }
       minFromRef.current = m
+      saveSheetMode('min')
       return 'min'
     })
   }, [])
 
   const toggleSheetMax = useCallback(() => {
     setSheetMode(m => {
-      if (m === 'max') return maxFromRef.current
+      if (m === 'max') { saveSheetMode(maxFromRef.current); return maxFromRef.current }
       maxFromRef.current = m
       return 'max'
     })
   }, [])
 
   const restoreSheet = useCallback(() => {
-    setSheetMode(m => (m === 'min' ? minFromRef.current : m))
+    setSheetMode(m => {
+      if (m !== 'min') return m
+      saveSheetMode(minFromRef.current)
+      return minFromRef.current
+    })
   }, [])
 
   const clearReplay = useCallback(() => {
