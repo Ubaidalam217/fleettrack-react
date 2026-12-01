@@ -14,6 +14,7 @@ import { formatExpiryDate } from '../../utils/licenceExpiry'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import { formatPrintDate } from '../../utils/movementReport'
 import { ReportSkeleton } from '../../components/Skeleton'
+import { uaeMonthsAgo } from '../../utils/uaeCalendar'
 
 // Reports › Reminder › Acknowledgement History (client, 2026-11-10): every
 // reminder marked done — when, at what odometer, with what note, and by whom.
@@ -43,7 +44,7 @@ const paperRow = r => ({
   by: r.byName || '—',
 })
 
-const monthAgo = () => { const d = new Date(); d.setMonth(d.getMonth() - 3); return d.toISOString().slice(0, 10) }
+const monthAgo = () => uaeMonthsAgo(3)
 
 export default function ReminderHistoryReport(props) {
   const companies = useCompanies()
