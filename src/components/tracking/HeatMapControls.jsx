@@ -37,6 +37,8 @@ const CSS = `
     font: inherit; cursor: pointer; padding: 7px 8px 7px 11px; border-radius: 10px 0 0 10px;
   }
   .lh-split button.lh-caret { padding: 7px 8px 7px 6px; border-radius: 0 10px 10px 0; border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .lh-split button:not(.lh-caret) { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+  .lh-split button.lh-caret { align-self: stretch; }
   .lh-split button:focus-visible { outline: 2px solid var(--ft-accent); outline-offset: -2px; }
   .lh-pop {
     /* Over Leaflet's own controls (1000), which share this stacking context. */

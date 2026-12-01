@@ -1699,6 +1699,11 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
           font-weight: 700;
           cursor: pointer;
           box-shadow: 0 2px 12px rgba(0,0,0,0.18);
+          /* Geofences, Clusters and Heat map are one stack: same width and
+             height, so their edges line up whatever the label or count says. */
+          box-sizing: border-box;
+          width: 138px;
+          min-height: 34px;
         }
         .track-geofence-toggle.is-cluster { top: 128px; }
         .track-geofence-toggle.is-heat { top: 164px; }

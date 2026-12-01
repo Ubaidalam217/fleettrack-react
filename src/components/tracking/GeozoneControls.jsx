@@ -23,6 +23,8 @@ const CSS = `
     font: inherit; cursor: pointer; padding: 7px 8px 7px 11px; border-radius: 10px 0 0 10px;
   }
   .gz-split button.gz-caret { padding: 7px 8px 7px 6px; border-radius: 0 10px 10px 0; border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .gz-split button:not(.gz-caret) { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+  .gz-split button.gz-caret { align-self: stretch; }
   .gz-split button:focus-visible { outline: 2px solid var(--ft-accent); outline-offset: -2px; }
   .gz-count { font-weight: 600; opacity: 0.85; font-variant-numeric: tabular-nums; }
   .gz-pop {
