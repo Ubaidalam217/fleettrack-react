@@ -245,12 +245,12 @@ export async function getLiveData(company, { c = config(), now = Date.now } = {}
   await saveState()
   const message = scrub(json?.message ?? '', c)
   if (json && Number(json.result) === 0) {
-    if (/does not belongs? to/i.test(message)) throw new UffizioError('company', `Fuel feed: ${message}`)
+    if (/does not belongs? to/i.test(message)) throw new UffizioError('company', `The fuel feed: ${message}`)
     if (TOKEN_REFUSED.test(message)) {
       token = null
       throw new UffizioError('token', `The fuel feed refused the access token (${message}); it signs in again on the next poll`)
     }
-    throw new UffizioError('http', `Fuel feed: ${message || 'the request was refused'}`)
+    throw new UffizioError('http', `The fuel feed: ${message || 'the request was refused'}`)
   }
   throw new UffizioError('shape', `The fuel feed answered HTTP ${status} without vehicle data`, { status })
 }
