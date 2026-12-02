@@ -1,19 +1,15 @@
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { MultiSelect, CheckRow } from './controls'
+import { LABEL, FIELD } from './reportStyles'
 import { useVehicleScope } from '../../hooks/useVehicleScope'
-import { SCOPE_KINDS, hasScopes, matchesSearch, scopeState, toggleScope } from '../../utils/reportScope'
+import { hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
 
 const RULE = <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
 
-const HEAD = {
-  padding: '8px 8px 2px', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em',
-  textTransform: 'uppercase', color: 'var(--c-text3)',
-}
-
 /**
- * The VEHICLES control of every report: All vehicles, then by company / group / branch,
- * then the single vehicles (client, 2026-12-02: pick a company and get all its vehicles).
+ * The report's vehicle choice, two fields: COMPANY (all companies / one company, group or branch =
+ * that scope's vehicles, client 2026-12-02/03) and VEHICLES (the ticks, limited to the chosen scope).
  *
  * It only changes the page's own selection: `selectedIds` is null (all) or an array of
  * vehicle ids and `onChange` receives the same, so a page keeps its state and its loading.
@@ -31,78 +27,97 @@ export default function VehicleScopeSelect({
   label = 'VEHICLES', disabled, rowOf,
 }) {
   const [q, setQ] = useState('')
+  const [chosenKey, setChosenKey] = useState(null)
   const index = useVehicleScope(vehicles, rowOf)
   const allIds = vehicles.map(v => v.id)
-  const allSelected = selectedIds == null || (allIds.length > 0 && allIds.every(id => selectedIds.includes(id)))
+  const showScopes = hasScopes(index)
+  const view = resolveScopeView(index, selectedIds, allIds, chosenKey)
+  const listed = view.scope ? vehicles.filter(v => view.listIds.includes(v.id)) : vehicles
+  const listedIds = listed.map(v => v.id)
   const selected = new Set(selectedIds ?? allIds)
+  const allSelected = listedIds.length > 0 && listedIds.every(id => selected.has(id))
   const searching = q.trim() !== ''
 
+  const apply = next => onChange(next.length === allIds.length ? null : allIds.filter(x => next.includes(x)))
   const toggleVehicle = id => {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id); else next.add(id)
-    const arr = allIds.filter(x => next.has(x))
-    onChange(arr.length === allIds.length ? null : arr)
+    apply([...next])
   }
-  const shown = vehicles.filter(v => matchesSearch(labelOf(v), q) || matchesSearch(noteOf?.(v), q))
+  const toggleAll = () => {
+    if (!view.scope) return onChange(allSelected ? [] : null)
+    const next = new Set(selected)
+    for (const id of listedIds) { if (allSelected) next.delete(id); else next.add(id) }
+    apply([...next])
+  }
+  const pickScope = key => {
+    const scope = key === 'all' ? null : [...index.bg, ...index.group, ...index.branch].find(s => s.key === key)
+    setChosenKey(scope ? scope.key : null)
+    setQ('')
+    onChange(selectionForScope(scope, allIds))
+  }
+  const shown = listed.filter(v => matchesSearch(labelOf(v), q) || matchesSearch(noteOf?.(v), q))
+  const optionText = s => {
+    const partial = view.key === s.key && view.selectedCount !== s.ids.length
+    return partial ? `${s.label} (${view.selectedCount} of ${s.ids.length})` : `${s.label} (${s.ids.length})`
+  }
 
   return (
-    <MultiSelect label={label} summary={summary} disabled={disabled ?? vehicles.length === 0}>
-      <div style={{ position: 'sticky', top: -6, zIndex: 1, background: 'var(--c-card)', padding: '2px 2px 6px', margin: '-6px -6px 2px', paddingTop: 6 }}>
-        <div style={{ position: 'relative', margin: '0 6px' }}>
-          <Search size={13} aria-hidden style={{ position: 'absolute', left: 8, top: 8, color: 'var(--c-text3)' }} />
-          <input
-            type="search"
-            aria-label="Search vehicles and companies"
-            placeholder="Search vehicles or companies"
-            value={q}
-            onChange={e => setQ(e.target.value)}
-            style={{
-              width: '100%', boxSizing: 'border-box', padding: '6px 8px 6px 27px', fontSize: 12.5,
-              border: '1px solid var(--c-border2)', borderRadius: 7, background: 'var(--c-input)', color: 'var(--c-text1)',
-            }}
-          />
+    <>
+      {showScopes && (
+        <div>
+          <label style={LABEL} htmlFor="report-company-select">COMPANY</label>
+          <select
+            id="report-company-select"
+            value={view.key}
+            disabled={disabled}
+            onChange={e => pickScope(e.target.value)}
+            style={{ ...FIELD, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1 }}
+          >
+            <option value="all">All companies</option>
+            {view.key === 'custom' && <option value="custom" disabled>{`Custom selection (${view.selectedCount})`}</option>}
+            {scopeOptionGroups(index).map(g => (
+              <optgroup key={g.kind} label={g.title}>
+                {g.scopes.map(s => <option key={s.key} value={s.key}>{optionText(s)}</option>)}
+              </optgroup>
+            ))}
+          </select>
         </div>
-      </div>
-      {!searching && (
-        <>
-          <CheckRow checked={allSelected} onChange={() => onChange(allSelected ? [] : null)}>
-            <strong>{allLabel}</strong>
-          </CheckRow>
-          {RULE}
-        </>
       )}
-      {hasScopes(index) && SCOPE_KINDS.map(({ kind, title }) => {
-        const rows = index[kind].filter(s => matchesSearch(s.label, q))
-        if (!rows.length) return null
-        return (
-          <div key={kind} role="group" aria-label={title}>
-            <div style={HEAD}>{title}</div>
-            {rows.map(s => {
-              const st = scopeState(s, selected)
-              return (
-                <CheckRow
-                  key={s.key}
-                  checked={st === 'all'}
-                  indeterminate={st === 'some'}
-                  onChange={() => onChange(toggleScope(s, selectedIds, allIds))}
-                >
-                  {s.label} <span style={{ color: 'var(--c-text3)', fontSize: 11 }}>({s.ids.length})</span>
-                </CheckRow>
-              )
-            })}
-            {RULE}
+      <MultiSelect label={label} summary={summary} disabled={disabled ?? vehicles.length === 0}>
+        <div style={{ position: 'sticky', top: -6, zIndex: 1, background: 'var(--c-card)', padding: '2px 2px 6px', margin: '-6px -6px 2px', paddingTop: 6 }}>
+          <div style={{ position: 'relative', margin: '0 6px' }}>
+            <Search size={13} aria-hidden style={{ position: 'absolute', left: 8, top: 8, color: 'var(--c-text3)' }} />
+            <input
+              type="search"
+              aria-label="Search vehicles"
+              placeholder="Search vehicles"
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              style={{
+                width: '100%', boxSizing: 'border-box', padding: '6px 8px 6px 27px', fontSize: 12.5,
+                border: '1px solid var(--c-border2)', borderRadius: 7, background: 'var(--c-input)', color: 'var(--c-text1)',
+              }}
+            />
           </div>
-        )
-      })}
-      {(hasScopes(index) || searching) && shown.length > 0 && <div style={HEAD}>Vehicles</div>}
-      {shown.map(v => (
-        <CheckRow key={v.id} checked={selected.has(v.id)} onChange={() => toggleVehicle(v.id)} note={noteOf?.(v) ?? null}>
-          {labelOf(v)}
-        </CheckRow>
-      ))}
-      {searching && shown.length === 0 && !hasScopes(index) && (
-        <div style={{ padding: '8px', fontSize: 12, color: 'var(--c-text3)' }}>Nothing matches.</div>
-      )}
-    </MultiSelect>
+        </div>
+        {!searching && (
+          <>
+            <CheckRow checked={allSelected} onChange={toggleAll}>
+              <strong>{view.scope ? `All of ${view.scope.label} (${listedIds.length})` : allLabel}</strong>
+            </CheckRow>
+            {RULE}
+          </>
+        )}
+        {shown.map(v => (
+          <CheckRow key={v.id} checked={selected.has(v.id)} onChange={() => toggleVehicle(v.id)} note={noteOf?.(v) ?? null}>
+            {labelOf(v)}
+          </CheckRow>
+        ))}
+        {searching && shown.length === 0 && (
+          <div style={{ padding: '8px', fontSize: 12, color: 'var(--c-text3)' }}>Nothing matches.</div>
+        )}
+      </MultiSelect>
+    </>
   )
 }

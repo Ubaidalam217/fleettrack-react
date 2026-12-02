@@ -102,3 +102,40 @@ export function scopeSelectionLabel(index, ids, totalCount) {
   if (extra === 0) return `${best.label} (${best.ids.length})`
   return `${best.label} + ${extra} vehicle${extra === 1 ? '' : 's'}`
 }
+
+/** Select options of the COMPANY field: [{ title, scopes }] for the kinds that have data. */
+export function scopeOptionGroups(index) {
+  const title = { bg: 'Companies', group: 'Groups', branch: 'Branches' }
+  return ['bg', 'group', 'branch']
+    .map(kind => ({ kind, title: title[kind], scopes: index?.[kind] ?? [] }))
+    .filter(g => g.scopes.length > 0)
+}
+
+const sameIds = (a, b) => a.size === b.size && [...a].every(x => b.has(x))
+
+/**
+ * What the COMPANY field shows for the page's selection.
+ * @param {string|null} chosenKey  the scope the user last picked ('bg:1'), or null
+ * @param {string[]|null} selectedIds  the page's selection (null = all)
+ * @returns {{key: string, scope: object|null, listIds: string[], selectedCount: number}}
+ *   key: 'all' | a scope key | 'custom'; listIds: the vehicles the VEHICLES list offers
+ */
+export function resolveScopeView(index, selectedIds, allIds, chosenKey) {
+  const sel = new Set(selectedIds ?? allIds)
+  const all = ['bg', 'group', 'branch'].flatMap(k => index?.[k] ?? [])
+  const result = (key, scope) => ({ key, scope, listIds: scope ? allIds.filter(id => scope.ids.includes(id)) : allIds, selectedCount: sel.size })
+  const chosen = chosenKey ? all.find(s => s.key === chosenKey) : null
+  // Ticks inside a chosen scope keep it (shown as "k of n"); a selection reaching outside it does not.
+  if (chosen && [...sel].every(id => chosen.ids.includes(id))) return result(chosen.key, chosen)
+  if (selectedIds == null || (allIds.length > 0 && sameIds(sel, new Set(allIds)))) return result('all', null)
+  const exact = all.find(s => sameIds(new Set(s.ids), sel))
+  if (exact) return result(exact.key, exact)
+  return result('custom', null)
+}
+
+/** The selection after picking a scope in the COMPANY field (null = all vehicles). */
+export function selectionForScope(scope, allIds) {
+  if (!scope) return null
+  const ids = allIds.filter(id => scope.ids.includes(id))
+  return ids.length === allIds.length ? null : ids
+}

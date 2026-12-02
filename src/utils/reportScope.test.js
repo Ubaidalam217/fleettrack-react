@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildScopeIndex, hasScopes, matchesSearch, scopeSelectionLabel, scopeState, toggleScope } from './reportScope'
+import { buildScopeIndex, hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups, scopeSelectionLabel, scopeState, selectionForScope, toggleScope } from './reportScope'
 
 const rows = {
   1: { companyId: 'bgA', branchId: 'brA' },
@@ -75,5 +75,33 @@ describe('matchesSearch', () => {
     expect(matchesSearch('Al Jaber', 'jab')).toBe(true)
     expect(matchesSearch('Al Jaber', 'xyz')).toBe(false)
     expect(matchesSearch('Al Jaber', '  ')).toBe(true)
+  })
+})
+
+describe('company field logic', () => {
+  it('offers only the kinds that have data', () => {
+    expect(scopeOptionGroups(index).map(g => g.title)).toEqual(['Companies', 'Groups', 'Branches'])
+    expect(scopeOptionGroups({ bg: [], group: [], branch: [] })).toEqual([])
+  })
+  it('maps a scope to its vehicle ids, null when that is every vehicle', () => {
+    expect(selectionForScope(index.bg[1], ALL)).toEqual(['4', '5'])
+    expect(selectionForScope(null, ALL)).toBeNull()
+    expect(selectionForScope({ ids: ALL }, ALL)).toBeNull()
+  })
+  it('maps a selection to the option', () => {
+    expect(resolveScopeView(index, null, ALL, null).key).toBe('all')
+    expect(resolveScopeView(index, ['4', '5'], ALL, null).key).toBe('bg:bgB')
+    expect(resolveScopeView(index, ['2', '4'], ALL, null).key).toBe('custom')
+  })
+  it('keeps the chosen scope while vehicles are unticked, and lists only its vehicles', () => {
+    const v = resolveScopeView(index, ['1', '2'], ALL, 'bg:bgA')
+    expect(v.key).toBe('bg:bgA')
+    expect(v.listIds).toEqual(['1', '2', '3', '5'])
+    expect(v.selectedCount).toBe(2)
+  })
+  it('drops the chosen scope when the selection reaches outside it', () => {
+    const v = resolveScopeView(index, ['1', '4'], ALL, 'bg:bgA')
+    expect(v.key).toBe('custom')
+    expect(v.listIds).toEqual(ALL)
   })
 })
