@@ -60,7 +60,7 @@ const MAX_BACKOFF_MS = 30 * 60_000
 const TOKEN_MAX_AGE_MS = 12 * 3600_000
 const UAE_OFFSET_MIN = 240
 const STATE_KEY = 'uffizio.state'
-const SYNC_ACTOR = { id: null, name: 'The fuel data sync' }
+const SYNC_ACTOR = { id: null, name: 'System' }
 
 // ── configuration ───────────────────────────────────────────────────────────
 
