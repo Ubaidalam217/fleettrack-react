@@ -8,7 +8,7 @@ import Header from '../components/Header'
 import VehicleDetailPanel from '../components/tracking/VehicleDetailPanel'
 import VehicleListCard, { LIST_CARD_CSS } from '../components/tracking/VehicleListCard'
 import VehiclePopup, { VEHICLE_POPUP_CSS } from '../components/tracking/VehiclePopup'
-import VehicleMarker, { VEHICLE_MARKER_CSS } from '../components/tracking/VehicleMarker'
+import VehicleMarker, { VEHICLE_MARKER_CSS, VEHICLE_ICON_PX } from '../components/tracking/VehicleMarker'
 import VehicleClusterLayer, { VEHICLE_CLUSTER_CSS } from '../components/tracking/VehicleClusterLayer'
 import { useLiveRefreshSec, useThrottledValue, vehiclesGained, liveRefreshTag } from '../data/liveRefresh'
 import ReplayPanel from '../components/tracking/ReplayPanel'
@@ -55,6 +55,7 @@ import SharedChip from '../components/SharedChip'
 import { FilterToggle, FilterPanel } from '../components/tracking/LiveMapFilters'
 import { EMPTY_FILTERS, vehicleAttributes, matchesAttributes, filterOptions } from '../utils/liveMapFilters'
 import { loadSheetMode, saveSheetMode } from '../utils/sheetMode'
+import { popupDensity, popupPads, popupPanDelta, isSettling, POPUP_SETTLE_MS } from '../utils/popupFit'
 
 // Client, 2026-11-02: hide the details card that opens under a selected vehicle
 // in the list (Status, Speed, Fleet No, Driver, Heading, Last Update, Location,
@@ -260,34 +261,49 @@ function PopupFit() {
   const map = useMap()
 
   useEffect(() => {
+    const container = map.getContainer()
     let ro      = null
     let settle  = null
     let openEl  = null
+    let source  = null
+    // Re-fits are only allowed while the popup is settling: just after it
+    // opened (the address lands, the fly-to ends) or the box was resized (the
+    // sheet moved). After that a live update must never pan the map by itself
+    // (client, 2026-12: "the popup slides at any time").
+    let armedUntil = 0
     // Set by a real pointer drag and cleared by the next programmatic trigger.
     // A user who drags an open popup off the edge meant to; a fly-to or a
     // sheet resize that does the same thing did not.
     let userPanned = false
 
+    const arm = () => { armedUntil = Date.now() + POPUP_SETTLE_MS }
+
+    // The card is shown at the density that fits the visible map: the map box
+    // IS the visible area (the detail sheet is its flex sibling).
+    const applyDensity = () => {
+      const h = container.clientHeight
+      const d = popupDensity(h)
+      if (container.dataset.popupDensity !== d) container.dataset.popupDensity = d
+      return { h, d }
+    }
+
     const fit = () => {
       const el = openEl
       if (!el) return
-      const box = map.getContainer().getBoundingClientRect()
+      const { h, d } = applyDensity()
+      const box = container.getBoundingClientRect()
 
-      // Extra headroom so the card clears the floating list toggle, which
-      // sits in the map's top-left corner. Scaled to the box because on a map
-      // squeezed to 150px by the detail sheet, a fixed 50px inset would cost
-      // a third of the height the popup has to live in.
-      const padTop = Math.min(POPUP_TOGGLE_PX, Math.max(POPUP_FIT_PAD.top, box.height * 0.14))
       // The replay player bar covers the map's bottom edge while a replay plays.
-      const padBottom = Math.min(replayBarInset(map, POPUP_FIT_PAD.bottom), box.height * 0.5)
+      const pads = popupPads(box.height, {
+        base: POPUP_FIT_PAD.top, togglePx: POPUP_TOGGLE_PX, mini: d === 'mini',
+        bottomInset: replayBarInset(map, POPUP_FIT_PAD.bottom),
+      })
 
-      // No amount of panning fits a card that is taller than the map, and the
-      // sheet can legitimately be dragged until the map is ~120px. Cap the
-      // card to what the box can hold and let it scroll instead — that is the
-      // difference between "mostly visible" and "never cut off".
+      // Last resort for a box too short even for the mini card: cap the card
+      // and let it scroll rather than cut it off.
       const content = el.querySelector('.leaflet-popup-content')
       if (content) {
-        const avail = box.height - padTop - padBottom - POPUP_CHROME_PX
+        const avail = h - pads.top - pads.bottom - POPUP_CHROME_PX
         content.style.maxHeight = `${Math.max(POPUP_MIN_PX, avail)}px`
         content.style.overflowY = 'auto'
       }
@@ -295,25 +311,31 @@ function PopupFit() {
       const r = el.getBoundingClientRect()
       if (!r.width || !r.height) return
 
-      // Positive dx pans the view right, which moves the popup left.
-      let dx = 0
-      let dy = 0
-      if (r.left < box.left + POPUP_FIT_PAD.left)          dx = r.left - (box.left + POPUP_FIT_PAD.left)
-      else if (r.right > box.right - POPUP_FIT_PAD.right)  dx = r.right - (box.right - POPUP_FIT_PAD.right)
-      if (r.top < box.top + padTop)                        dy = r.top - (box.top + padTop)
-      else if (r.bottom > box.bottom - padBottom)           dy = r.bottom - (box.bottom - padBottom)
+      let markerBottom = null
+      try {
+        const ll = source?.getLatLng?.()
+        if (ll) markerBottom = map.latLngToContainerPoint(ll).y + VEHICLE_ICON_PX / 2
+      } catch { /* marker removed */ }
 
+      const { dx, dy } = popupPanDelta(r, box, pads, { side: POPUP_FIT_PAD.left, markerBottom })
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
       map.panBy([dx, dy], { animate: true, duration: 0.3 })
     }
 
-    const schedule = () => { clearTimeout(settle); settle = setTimeout(fit, 70) }
+    const schedule = () => {
+      if (!isSettling(armedUntil, Date.now())) return
+      clearTimeout(settle)
+      settle = setTimeout(fit, 70)
+    }
 
     const onOpen = e => {
       const el = e.popup.getElement()
       if (!el) return
       openEl = el
+      source = e.popup._source ?? null
       userPanned = false
+      arm()
+      applyDensity()
       ro?.disconnect()
       ro = new ResizeObserver(schedule)
       ro.observe(el)
@@ -324,6 +346,7 @@ function PopupFit() {
       ro?.disconnect()
       ro = null
       openEl = null
+      source = null
       clearTimeout(settle)
     }
 
@@ -336,11 +359,13 @@ function PopupFit() {
     // settles in one extra pass instead of looping.
     const onDragStart = () => { userPanned = true }
     const onMoveEnd   = () => { if (!userPanned) schedule() }
-    // Dragging the detail sheet taller shrinks the map under an already-open
-    // popup, which is the other way a card ends up half behind the header.
-    // MapAutoSize's invalidateSize() is what fires this.
-    const onResize    = () => { userPanned = false; schedule() }
+    // Dragging the detail sheet or opening it shrinks the map under an already
+    // open popup, which is the other way a card ends up half behind the sheet.
+    // MapAutoSize's invalidateSize() is what fires this. The density is
+    // updated at once (the card shrinks before it is measured).
+    const onResize    = () => { applyDensity(); userPanned = false; arm(); schedule() }
 
+    applyDensity()
     map.on('popupopen',  onOpen)
     map.on('popupclose', onClose)
     map.on('dragstart',  onDragStart)
@@ -354,6 +379,7 @@ function PopupFit() {
       map.off('resize',     onResize)
       ro?.disconnect()
       clearTimeout(settle)
+      delete container.dataset.popupDensity
     }
   }, [map])
 
@@ -2309,7 +2335,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
         <ConfirmDialog
           title={`${commandAction.label} ${vehicleName(commandVehicle)}?`}
           body={commandAction.detail}
-          note="Sent to the device through the tracker platform. If the unit is offline the command is queued until it next connects — you will be told which happened."
+          note="Sent to the device. If the unit is offline the command is queued until it next connects — you will be told which happened."
           confirmLabel={`Send ${commandAction.label}`}
           busy={commandBusy}
           onConfirm={runCommand}
