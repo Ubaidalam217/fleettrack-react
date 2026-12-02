@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, CheckCheck, Clock, MapPin, Truck, User, Building2, BellRing } from 'lucide-react'
+import { Check, CheckCheck, Clock, MapPin, Truck, User, Building2, BellRing, Timer, Flag } from 'lucide-react'
 import SeverityChip from '../../components/alerts/SeverityChip'
 import { severityTone, alertTypeIcon } from '../../components/alerts/alertStyle'
-import { uaeDateTime, relativeTime, eventVehicleName, eventDetail, mapsLink } from '../../components/alerts/alertFormat'
+import { uaeDateTime, relativeTime, eventVehicleName, eventDetail, mapsLink, endMapsLink, eventSpanText } from '../../components/alerts/alertFormat'
 import {
   useAlertEvents, markAlertEventsRead, markAllAlertEventsRead,
   loadOlderAlertEvents, refreshAlertEvents,
@@ -56,6 +56,8 @@ function EventRow({ event }) {
   const Icon = alertTypeIcon(event.type)
   const vehicle = eventVehicleName(event)
   const map = mapsLink(event)
+  const endMap = endMapsLink(event)
+  const span = eventSpanText(event)
 
   return (
     <div
@@ -118,6 +120,11 @@ function EventRow({ event }) {
           <span style={meta} title="UAE time">
             <Clock size={12} /> {uaeDateTime(event.occurredAt)}
           </span>
+          {span && (
+            <span style={meta} title="How long it lasted and the distance driven during it">
+              <Timer size={12} /> {span}
+            </span>
+          )}
           {map && (
             <a
               href={map}
@@ -125,7 +132,17 @@ function EventRow({ event }) {
               rel="noopener noreferrer"
               style={{ ...meta, color: 'var(--ft-accent)', fontWeight: 600, textDecoration: 'none' }}
             >
-              <MapPin size={12} /> View on map
+              <MapPin size={12} /> {endMap ? 'Start on map' : 'View on map'}
+            </a>
+          )}
+          {endMap && (
+            <a
+              href={endMap}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ ...meta, color: 'var(--ft-accent)', fontWeight: 600, textDecoration: 'none' }}
+            >
+              <Flag size={12} /> End on map
             </a>
           )}
         </div>

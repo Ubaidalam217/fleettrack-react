@@ -4,6 +4,7 @@
  */
 
 import { vehicleLabel } from '../../utils/vehicleLabel'
+import { showsSpan, spanText } from '../../utils/eventSpan'
 
 const UAE_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Dubai',
@@ -66,12 +67,29 @@ export function eventDetail(e) {
   return text
 }
 
-/** Google Maps at the event's position, or null when it has none. */
-export function mapsLink(e) {
-  // Number(null) is 0, a real coordinate, so a missing value is caught first.
-  const coord = v => (v === null || v === undefined || v === '' ? NaN : Number(v))
-  const lat = coord(e?.lat)
-  const lng = coord(e?.lng)
+// Number(null) is 0, a real coordinate, so a missing value is caught first.
+const coord = v => (v === null || v === undefined || v === '' ? NaN : Number(v))
+function mapsAt(latV, lngV) {
+  const lat = coord(latV)
+  const lng = coord(lngV)
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
   return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+}
+
+/** Google Maps at the event's position (where it began), or null when it has none. */
+export function mapsLink(e) {
+  return mapsAt(e?.lat, e?.lng)
+}
+
+/** Google Maps where a lasting event ended, or null (still going on, single point, not known). */
+export function endMapsLink(e) {
+  return showsSpan(e?.type) && e?.endedAt ? mapsAt(e?.endLat, e?.endLng) : null
+}
+
+/**
+ * "for 12 min · 3.4 km" for a lasting event that ended (client, 2026-12-02),
+ * '' for one still going on or a single-point one.
+ */
+export function eventSpanText(e) {
+  return showsSpan(e?.type) ? spanText(e) : ''
 }

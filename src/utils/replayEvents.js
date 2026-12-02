@@ -17,6 +17,7 @@
  */
 
 import { violationEpisode } from './violationEpisodes'
+import { showsSpan } from './eventSpan'
 import { limitIn } from './violationSpan'
 import { harshEpisodes, HARSH_MS2 } from './harshEvents'
 
@@ -116,6 +117,9 @@ export function fromAlertEvents(alertEvents, messages) {
     const ep = violationEpisode(e, messages)
     if (ep.fromTs == null) continue
     const instant = INSTANT_TYPES.has(e.type)
+    // Where it ended and the km driven during it (client, 2026-12-02): the
+    // stored ones, else off the track — only for a lasting event with an end.
+    const spanned = !instant && ep.source !== 'moment' && showsSpan(e.type)
     out.push({
       ...b,
       id: `a:${e.id}`,
@@ -130,6 +134,9 @@ export function fromAlertEvents(alertEvents, messages) {
       limit: SPEED_TYPES.has(e.type) ? limitIn(e.message) : null,
       lat: ep.lat,
       lng: ep.lng,
+      endLat: spanned ? ep.endLat ?? null : null,
+      endLng: spanned ? ep.endLng ?? null : null,
+      distanceKm: spanned ? ep.distanceKm ?? null : null,
       driverId: e.driverId ?? null,
     })
   }
@@ -262,10 +269,11 @@ export function fmtEventDuration(sec) {
   return `${Math.floor(s / 3600)}h ${pad(Math.floor((s % 3600) / 60))}m`
 }
 
-/** "Overspeed · 1m 40s · 98 km/h", "Idle · 6m 12s", "Harsh braking · 62 km/h". */
+/** "Overspeed · 1m 40s · 1.2 km · 98 km/h", "Idle · 6m 12s · 0.0 km", "Harsh braking · 62 km/h". */
 export function eventSummary(e) {
   const parts = [e.label]
   if (e.durationSec != null) parts.push(fmtEventDuration(e.durationSec))
+  if (e.durationSec != null && num(e.distanceKm) !== null) parts.push(`${e.distanceKm.toFixed(1)} km`)
   if (showsSpeed(e.type) && num(e.speed) !== null) parts.push(`${Math.round(e.speed)} km/h`)
   return parts.join(' · ')
 }

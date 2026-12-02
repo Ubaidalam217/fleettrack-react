@@ -64,6 +64,9 @@ function Row({ k, children }) {
 function EventPopup({ e, open, driver, limitKmh, multiDay, onPlay }) {
   // Only looked up once the card is open: react-leaflet mounts popup bodies eagerly.
   const address = useAddress(e.lat, e.lng, open)
+  // Where it ended (client, 2026-12-02), when it ended somewhere else.
+  const hasEnd = e.endLat != null && e.endLng != null
+  const endAddress = useAddress(hasEnd ? e.endLat : null, hasEnd ? e.endLng : null, open && hasEnd)
   const instant = INSTANT_TYPES.has(e.type)
   const speedRow = showsSpeed(e.type) && e.speed != null
   const limit = SPEED_TYPES.has(e.type) ? (e.limit ?? limitKmh) : null
@@ -80,12 +83,14 @@ function EventPopup({ e, open, driver, limitKmh, multiDay, onPlay }) {
           : `${clockS(e.fromTs, multiDay)} → ${clockS(e.toTs, multiDay && Math.floor(e.toTs / 86400) !== Math.floor(e.fromTs / 86400))}`}
       </Row>
       {!instant && e.durationSec != null && <Row k="Duration">{fmtHms(e.durationSec)}</Row>}
+      {!instant && e.durationSec != null && e.distanceKm != null && <Row k="Distance">{e.distanceKm.toFixed(1)} km</Row>}
       {speedRow && <Row k={instant ? 'Speed' : 'Max speed'}>{Math.round(e.speed)} km/h</Row>}
       {limit != null && <Row k="Limit">{Math.round(limit)} km/h</Row>}
       {e.detail && <Row k="Change">{e.detail}</Row>}
       {e.title && e.title !== e.label && <Row k="Rule">{e.title}</Row>}
       <Row k="Driver">{driver ?? '—'}</Row>
-      <Row k="Location">{address ? shortenAddress(address, 3) : open ? '…' : '—'}</Row>
+      <Row k={hasEnd ? 'Start' : 'Location'}>{address ? shortenAddress(address, 3) : open ? '…' : '—'}</Row>
+      {hasEnd && <Row k="End">{endAddress ? shortenAddress(endAddress, 3) : open ? '…' : '—'}</Row>}
       </div>
       {e.source === 'track' && <div className="rep-pop-note">Read off the track — no alert rule raised it.</div>}
       <button type="button" className="rep-pop-go ft-mapcard-btn" onClick={() => onPlay(e)}>▶ Play from here</button>

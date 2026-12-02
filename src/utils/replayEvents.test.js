@@ -146,3 +146,17 @@ describe('grouping', () => {
     expect(fmtEventDuration(3720)).toBe('1h 02m')
   })
 })
+
+describe('replay events: end place and distance (client, 2026-12-02)', () => {
+  const t = 1_790_000_000
+  const iso = s => new Date((t + s) * 1000).toISOString()
+  it('carries the stored end and km of a lasting event, and the list line shows the km', () => {
+    const [e] = buildReplayEvents([{ id: 'x', type: 'overspeed', title: 'Speeding', message: 'Over speed: 98 km/h (limit 80 km/h)', occurredAt: iso(0), endedAt: iso(100), durationSec: 100, peakValue: 98, lat: 24.4, lng: 54.4, endLat: 24.41, endLng: 54.41, distanceKm: 2.46 }], [])
+    expect(e).toMatchObject({ endLat: 24.41, endLng: 54.41, distanceKm: 2.46 })
+    expect(eventSummary(e)).toBe('Overspeed · 1m 40s · 2.5 km · 98 km/h')
+  })
+  it('an SOS keeps its start point only', () => {
+    const [e] = buildReplayEvents([{ id: 'p', type: 'panic', title: 'SOS', occurredAt: iso(0), endedAt: iso(30), durationSec: 30, lat: 24.4, lng: 54.4, endLat: 24.5, endLng: 54.5, distanceKm: 1 }], [])
+    expect(e).toMatchObject({ endLat: null, distanceKm: null })
+  })
+})
