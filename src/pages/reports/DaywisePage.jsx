@@ -11,6 +11,8 @@ import { useHiddenColumns, visibleColumns } from '../../utils/reportColumns'
 import {
   LABEL, FIELD, MultiSelect, CheckRow, ToolbarButton, HelpTip, ReportByToggle, DriverMultiSelect,
 } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import {
   settingsProfileForImei, driverNameForDevice, useVehicles, useCompanies, useDrivers,
@@ -219,13 +221,14 @@ export default function DaywisePage({ variant, isDark, toggleTheme, themeMode, s
   const allSelected = reportBy === 'driver' || selectedIds === null || (vehicles.length > 0 && selectedIds.length === vehicles.length)
   const allBgs = selectedBgs === null || selectedBgs.length === bgOptions.length
 
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0
       ? 'Select vehicles'
       : effectiveIds.length === 1
       ? (vehicles.find(v => v.id === effectiveIds[0])?.label ?? '1 vehicle')
       : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
 
   // Shown in the report header (screen, PDF, Excel), so it names the company
   // rather than counting them.
@@ -410,22 +413,8 @@ export default function DaywisePage({ variant, isDark, toggleTheme, themeMode, s
                 {reportBy === 'driver' ? (
                   <DriverMultiSelect options={driverDim.options} value={driverPick} onChange={setDriverPick} />
                 ) : (
-                  <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-                    <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}>
-                      <strong>All vehicles</strong>
-                    </CheckRow>
-                    <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-                    {vehicles.map(v => (
-                      <CheckRow
-                        key={v.id}
-                        checked={effectiveIds.includes(v.id)}
-                        onChange={() => toggleVehicle(v.id)}
-                        note={v.company}
-                      >
-                        {v.label}
-                      </CheckRow>
-                    ))}
-                  </MultiSelect>
+                  <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+                    labelOf={v => v.label} noteOf={v => v.company} />
                 )}
 
                 <MultiSelect label="BUSINESS GROUP" summary={bgLabel} disabled={bgOptions.length === 0}>

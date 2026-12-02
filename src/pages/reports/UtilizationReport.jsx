@@ -6,7 +6,9 @@ import PaperTable from '../../components/reports/PaperTable'
 import CtrackPaper from '../../components/reports/CtrackPaper'
 import ColumnPicker from '../../components/reports/ColumnPicker'
 import LocationMapModal from '../../components/reports/LocationMapModal'
-import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton, HelpTip, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import { LABEL, FIELD, Chip, ToolbarButton, HelpTip, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useHiddenColumns, useVisibleColumns } from '../../utils/reportColumns'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import UffizioFootnote, { useUffizioNotes } from '../../components/reports/UffizioFootnote'
@@ -334,11 +336,12 @@ function UtilizationDetails(props) {
   const rangeValid = Number.isFinite(fromTs) && Number.isFinite(toTs) && fromTs < toTs
   const rangeTooLong = rangeValid && (toTs - fromTs) / DAY_SEC > MAX_RANGE_DAYS
 
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0 ? 'Select vehicles'
       : effectiveIds.length === 1 ? (vehicles.find(v => v.id === effectiveIds[0])?.label ?? '1 vehicle')
         : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
 
   const applyPreset = key => {
     setPreset(key)
@@ -488,15 +491,8 @@ function UtilizationDetails(props) {
           {driverMode ? (
             <DriverMultiSelect options={dims.options} value={driverSel} onChange={setDriverSel} />
           ) : (
-            <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-              <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All vehicles</strong></CheckRow>
-              <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-              {vehicles.map(v => (
-                <CheckRow key={v.id} checked={effectiveIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company !== NOT_ASSIGNED ? v.company : null}>
-                  {v.label}
-                </CheckRow>
-              ))}
-            </MultiSelect>
+            <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+              labelOf={v => v.label} noteOf={v => v.company !== NOT_ASSIGNED ? v.company : null} />
           )}
           <div>
             <label style={LABEL}>FROM DATE</label>
@@ -651,11 +647,12 @@ function UtilizationSummary({ variant, ...props }) {
   const rangeValid = Number.isFinite(fromTs) && Number.isFinite(toTs) && fromTs < toTs
   const rangeTooLong = rangeValid && (toTs - fromTs) / DAY_SEC > MAX_RANGE_DAYS
 
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0 ? 'Select vehicles'
       : effectiveIds.length === 1 ? (vehicles.find(v => v.id === effectiveIds[0])?.label ?? '1 vehicle')
         : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
 
   const applyPreset = key => {
     setPreset(key)
@@ -807,15 +804,8 @@ function UtilizationSummary({ variant, ...props }) {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
-          <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-            <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All vehicles</strong></CheckRow>
-            <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-            {vehicles.map(v => (
-              <CheckRow key={v.id} checked={effectiveIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company !== NOT_ASSIGNED ? v.company : null}>
-                {v.label}
-              </CheckRow>
-            ))}
-          </MultiSelect>
+          <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+            labelOf={v => v.label} noteOf={v => v.company !== NOT_ASSIGNED ? v.company : null} />
           <div>
             <label style={LABEL}>FROM DATE</label>
             <input type="date" style={FIELD} value={fromDate} onChange={e => { setFromDate(e.target.value); setPreset('custom') }} />

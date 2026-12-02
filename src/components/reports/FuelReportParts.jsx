@@ -1,5 +1,6 @@
 import { FileDown, FileSpreadsheet, Printer, Play } from 'lucide-react'
-import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton } from './controls'
+import { LABEL, FIELD, Chip, ToolbarButton } from './controls'
+import VehicleScopeSelect from './VehicleScopeSelect'
 import ColumnPicker from './ColumnPicker'
 import { CARD_SURFACE } from '../../pages/settings/formStyles'
 import { PRESETS, MAX_DAYS } from '../../utils/fuelReportKit'
@@ -23,13 +24,8 @@ export function FuelFilterBar({ f, idp, children, footnote }) {
         {PRESETS.map(p => <Chip key={p.key} active={f.preset === p.key} onClick={() => f.applyPreset(p.key)}>{p.label}</Chip>)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
-        <MultiSelect label="VEHICLES" summary={f.selectionLabel} disabled={f.vehicles.length === 0}>
-          <CheckRow checked={f.allSelected} onChange={() => f.setSelectedIds(f.allSelected ? [] : null)}><strong>All fuel vehicles</strong></CheckRow>
-          <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-          {f.vehicles.map(v => (
-            <CheckRow key={v.id} checked={!f.allSelected && f.selectedIds.includes(v.id)} onChange={() => f.toggleVehicle(v.id)} note={v.company || null}>{v.label}</CheckRow>
-          ))}
-        </MultiSelect>
+        <VehicleScopeSelect vehicles={f.vehicles} selectedIds={f.selectedIds} onChange={f.setSelectedIds} summary={f.selectionLabel}
+          labelOf={v => v.label} noteOf={v => v.company || null} allLabel="All fuel vehicles" rowOf={f.rowOf} />
         <div>
           <label style={LABEL} htmlFor={`${idp}-from`}>FROM DATE</label>
           <input id={`${idp}-from`} type="date" style={FIELD} value={f.from} max={f.to || undefined} onChange={e => { f.setFrom(e.target.value); f.setPreset('custom') }} />

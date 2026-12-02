@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { FileDown, FileSpreadsheet, Printer, Play } from 'lucide-react'
 import ReportFrame from '../../components/reports/ReportFrame'
 import PaperTable from '../../components/reports/PaperTable'
-import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton } from '../../components/reports/controls'
+import { LABEL, FIELD, Chip, ToolbarButton } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel, useSettingsRowOf } from '../../hooks/useVehicleScope'
 import { useReportTitle, fileNameOf } from '../../components/reports/useReportTitle'
 import { CARD_SURFACE } from '../settings/formStyles'
 import ToastStack from '../../components/tracking/Toasts'
@@ -137,8 +139,10 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
     .map(v => ({ id: String(v.id), label: vehicleLabel(v) || String(v.id), company: companies.find(c => String(c.id) === String(v.companyId))?.name ?? '', uffizio: v.dataSource === 'UFFIZIO' }))
     .sort((a, b) => a.label.localeCompare(b.label)), [settingsVehicles, companies, bgId])
   const allSelected = selectedIds === null
-  const selectionLabel = allSelected ? 'All fuel vehicles' : selectedIds.length === 0 ? 'Select vehicles'
+  const plainSelectionLabel = allSelected ? 'All fuel vehicles' : selectedIds.length === 0 ? 'Select vehicles'
     : selectedIds.length === 1 ? (vehicles.find(v => v.id === selectedIds[0])?.label ?? '1 vehicle') : `${selectedIds.length} vehicles`
+  const rowOf = useSettingsRowOf()
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, selectedIds ?? [], allSelected, rowOf)
   const toggleVehicle = id => setSelectedIds(prev => ((prev ?? []).includes(id) ? prev.filter(x => x !== id) : [...(prev ?? []), id]))
   const applyPreset = key => {
     setPreset(key)
@@ -292,13 +296,8 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
                   </select>
                 </div>
               )}
-              <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-                <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All fuel vehicles</strong></CheckRow>
-                <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-                {vehicles.map(v => (
-                  <CheckRow key={v.id} checked={!allSelected && selectedIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company || null}>{v.label}</CheckRow>
-                ))}
-              </MultiSelect>
+              <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+                labelOf={v => v.label} noteOf={v => v.company || null} rowOf={rowOf} allLabel="All fuel vehicles" />
               <div>
                 <label style={LABEL} htmlFor="fe-from">FROM DATE</label>
                 <input id="fe-from" type="date" style={FIELD} value={from} max={to || undefined} onChange={e => { setFrom(e.target.value); setPreset('custom') }} />

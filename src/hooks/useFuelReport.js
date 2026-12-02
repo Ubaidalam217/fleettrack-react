@@ -7,6 +7,7 @@ import { formatPrintDate } from '../utils/movementReport'
 import { reverseGeocodeMany, geocodeKey, shortenAddress } from '../utils/geocode'
 import { handleApiError } from '../pages/settings/pageChrome'
 import { useTripFuel } from './useTripFuel'
+import { useScopedSelectionLabel, useSettingsRowOf } from './useVehicleScope'
 import { MAX_DAYS, dayStartMs, presetDays } from '../utils/fuelReportKit'
 
 /**
@@ -48,8 +49,12 @@ export function useFuelReport({ trips = false, places = null, push }) {
     .map(v => ({ id: String(v.id), label: vehicleLabel(v) || String(v.id), company: companies.find(c => String(c.id) === String(v.companyId))?.name ?? '', fuel: v.dataSource === 'UFFIZIO' }))
     .sort((a, b) => (b.fuel - a.fuel) || a.label.localeCompare(b.label)), [settingsVehicles, companies])
   const allSelected = selectedIds === null
-  const selectionLabel = allSelected ? 'All fuel vehicles' : selectedIds.length === 0 ? 'Select vehicles'
+  // The Settings row of a listed vehicle, for its company / group / branch (the company picker).
+  const rowOf = useSettingsRowOf()
+  const plainLabel = allSelected ? 'All fuel vehicles' : selectedIds.length === 0 ? 'Select vehicles'
     : selectedIds.length === 1 ? (vehicles.find(v => v.id === selectedIds[0])?.label ?? '1 vehicle') : `${selectedIds.length} vehicles`
+  // 'Al Jaber Leasing (11)' when the vehicles chosen are one company's.
+  const selectionLabel = useScopedSelectionLabel(plainLabel, vehicles, selectedIds ?? [], allSelected, rowOf)
   const toggleVehicle = id => setSelectedIds(prev => {
     const base = prev ?? []
     return base.includes(id) ? base.filter(x => x !== id) : [...base, id]
@@ -109,7 +114,7 @@ export function useFuelReport({ trips = false, places = null, push }) {
   const placeAt = (lat, lng) => (lat != null && lng != null ? shortenAddress(addresses.get(geocodeKey(lat, lng)), 4) || `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '—')
 
   return {
-    filters: { preset, applyPreset, from, setFrom, to, setTo, setPreset, threshold, setThreshold, allowance, setAllowance, selectedIds, setSelectedIds, vehicles, allSelected, selectionLabel, toggleVehicle, thresholdOk, allowanceOk, rangeValid, canRun, loading, run },
+    filters: { preset, applyPreset, from, setFrom, to, setTo, setPreset, threshold, setThreshold, allowance, setAllowance, selectedIds, setSelectedIds, vehicles, rowOf, allSelected, selectionLabel, toggleVehicle, thresholdOk, allowanceOk, rangeValid, canRun, loading, run },
     report, list, loading, tripFuel, tripsOf, tripsLoading: tripFuel.loading, placeAt,
     tripErrors: [...tripFuel.byVehicle.values()].filter(t => t.error).length,
   }

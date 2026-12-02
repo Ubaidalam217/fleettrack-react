@@ -3,7 +3,9 @@ import { useLocation } from 'react-router-dom'
 import { FileDown, FileSpreadsheet, Printer } from 'lucide-react'
 import ReportFrame from '../../components/reports/ReportFrame'
 import PaperTable from '../../components/reports/PaperTable'
-import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton } from '../../components/reports/controls'
+import { LABEL, FIELD, Chip, ToolbarButton } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel, useSettingsRowOf } from '../../hooks/useVehicleScope'
 import { useReportTitle, fileNameOf } from '../../components/reports/useReportTitle'
 import { CARD_SURFACE } from '../settings/formStyles'
 import ToastStack from '../../components/tracking/Toasts'
@@ -141,11 +143,13 @@ export default function ExpenseReport(props) {
     .sort((a, b) => a.label.localeCompare(b.label)), [settingsVehicles, companies, bgId])
   const effectiveIds = selectedIds ?? vehicles.map(v => v.id)
   const allSelected = selectedIds === null || (vehicles.length > 0 && selectedIds.length === vehicles.length)
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0 ? 'Select vehicles'
       : effectiveIds.length === 1 ? (vehicles.find(v => v.id === effectiveIds[0])?.label ?? '1 vehicle')
         : `${effectiveIds.length} vehicles`
+  const rowOf = useSettingsRowOf()
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected, rowOf)
   const toggleVehicle = id => setSelectedIds(prev => {
     const base = prev ?? vehicles.map(v => v.id)
     return base.includes(id) ? base.filter(x => x !== id) : [...base, id]
@@ -302,13 +306,8 @@ export default function ExpenseReport(props) {
               {PRESETS.map(p => <Chip key={p.key} active={preset === p.key} onClick={() => applyPreset(p.key)}>{p.label}</Chip>)}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
-              <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-                <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All vehicles</strong></CheckRow>
-                <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-                {vehicles.map(v => (
-                  <CheckRow key={v.id} checked={effectiveIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company || null}>{v.label}</CheckRow>
-                ))}
-              </MultiSelect>
+              <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+                labelOf={v => v.label} noteOf={v => v.company || null} rowOf={rowOf} />
               {companies.length > 1 && (
                 <div>
                   <label style={LABEL}>BUSINESS GROUP</label>

@@ -4,6 +4,8 @@ import { FileDown, FileSpreadsheet, Printer, X, AlertTriangle, MapPin } from 'lu
 import Sidebar from '../../components/Sidebar'
 import Header  from '../../components/Header'
 import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton, HelpTip, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import { useGeofences } from '../../data/settings'
 import { IS_REAL } from '../../data/mode'
@@ -224,13 +226,14 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
   const rangeTooLong = rangeValid && days > MAX_RANGE_DAYS
   const requestCount = rangeValid ? estimateRequestCount(effectiveVehicleIds.length, fromTs, toTs) : 0
 
-  const vehicleSelectionLabel = allVehiclesSelected
+  const plainVehicleSelectionLabel = allVehiclesSelected
     ? `All (${vehicles.length})`
     : effectiveVehicleIds.length === 0
       ? 'Select vehicles'
       : effectiveVehicleIds.length === 1
       ? (vehicleLabel(vehicles.find(v => v.id === effectiveVehicleIds[0])) || '1 vehicle')
       : `${effectiveVehicleIds.length} vehicles`
+  const vehicleSelectionLabel = useScopedSelectionLabel(plainVehicleSelectionLabel, vehicles, effectiveVehicleIds, allVehiclesSelected)
 
   const geoSelectionLabel = selectedGeoIds === null ? `All (${geofenceZones.length})` : `${selectedGeoIds.size} selected`
   const addrSelectionLabel = selectedAddrIds === null ? `All (${addressZones.length})` : `${selectedAddrIds.size} selected`
@@ -489,18 +492,8 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
                 {reportBy === 'driver' ? (
                   <DriverMultiSelect options={driverDim.options} value={driverPick} onChange={setDriverPick} />
                 ) : (
-                  <MultiSelect label="VEHICLES" summary={vehicleSelectionLabel} disabled={vehicles.length === 0}>
-                    <CheckRow checked={allVehiclesSelected} onChange={() => setSelectedVehicleIds(allVehiclesSelected ? [] : null)}>
-                      <strong>All vehicles</strong>
-                    </CheckRow>
-                    <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-                    {vehicles.map(v => (
-                      <CheckRow key={v.id} checked={effectiveVehicleIds.includes(v.id)} onChange={() => toggleVehicle(v.id)}
-                        note={flespiNameNote(v)}>
-                        {vehicleLabel(v)}
-                      </CheckRow>
-                    ))}
-                  </MultiSelect>
+                  <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedVehicleIds} onChange={setSelectedVehicleIds} summary={vehicleSelectionLabel}
+                    labelOf={v => vehicleLabel(v)} noteOf={v => flespiNameNote(v)} />
                 )}
 
                 <div>

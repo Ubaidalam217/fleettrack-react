@@ -9,7 +9,9 @@ import ColumnPicker from '../../components/reports/ColumnPicker'
 import { useHiddenColumns, useVisibleColumns } from '../../utils/reportColumns'
 import LocationMapModal from '../../components/reports/LocationMapModal'
 import TripRouteModal from '../../components/reports/TripRouteModal'
-import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import { LABEL, FIELD, Chip, ToolbarButton, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import UffizioFootnote, { useUffizioNotes } from '../../components/reports/UffizioFootnote'
 import { UFFIZIO_HARSH_NOTE } from '../../utils/uffizioReports'
@@ -793,11 +795,12 @@ function UsageReport({ variant, ...props }) {
   const rangeTooLong = rangeValid && (toTs - fromTs) / 86400 > MAX_RANGE_DAYS
 
   const vehicleName = v => vehicleLabel(v)
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0 ? 'Select vehicles'
       : effectiveIds.length === 1 ? (vehicleName(vehicles.find(v => v.id === effectiveIds[0]) ?? {}) || '1 vehicle')
         : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
 
   const applyPreset = key => {
     setPreset(key)
@@ -1040,16 +1043,8 @@ function UsageReport({ variant, ...props }) {
               onChange={s => setDriverSel(s ? [...s] : null)}
             />
           ) : (
-            <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-              <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All vehicles</strong></CheckRow>
-              <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-              {vehicles.map(v => (
-                <CheckRow key={v.id} checked={effectiveIds.includes(v.id)} onChange={() => toggleVehicle(v.id)}
-                  note={flespiNameNote(v)}>
-                  {vehicleName(v)}
-                </CheckRow>
-              ))}
-            </MultiSelect>
+            <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+              labelOf={v => vehicleName(v)} noteOf={v => flespiNameNote(v)} />
           )}
           <div>
             <label style={LABEL}>FROM DATE</label>

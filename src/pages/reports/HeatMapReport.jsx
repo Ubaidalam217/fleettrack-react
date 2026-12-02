@@ -9,6 +9,8 @@ import PaperTable from '../../components/reports/PaperTable'
 import HeatLayer from '../../components/reports/HeatLayer'
 import { useReportTitle, fileNameOf } from '../../components/reports/useReportTitle'
 import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton, HelpTip, ReportByToggle, DriverMultiSelect } from '../../components/reports/controls'
+import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import UffizioFootnote from '../../components/reports/UffizioFootnote'
 import { isUffizioId, uffizioNotes } from '../../utils/uffizioReports'
@@ -139,11 +141,12 @@ export default function HeatMapReport(props) {
   const rangeValid = Number.isFinite(fromTs) && Number.isFinite(toTs) && fromTs < toTs
   const rangeTooLong = rangeValid && (toTs - fromTs) / 86400 > MAX_RANGE_DAYS
 
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0 ? 'Select vehicles'
       : effectiveIds.length === 1 ? (vehicles.find(v => v.id === effectiveIds[0])?.label ?? '1 vehicle')
         : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
   const allTypes = types.length === PLACED_TYPES.length
   const typesLabel = allTypes ? 'All alerts'
     : types.length === 0 ? 'None'
@@ -296,15 +299,8 @@ export default function HeatMapReport(props) {
           {reportBy === 'driver' ? (
             <DriverMultiSelect options={driverDim.options} value={driverPick} onChange={setDriverPick} />
           ) : (
-            <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-              <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All vehicles</strong></CheckRow>
-              <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-              {vehicles.map(v => (
-                <CheckRow key={v.id} checked={effectiveIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company !== NOT_ASSIGNED ? v.company : null}>
-                  {v.label}
-                </CheckRow>
-              ))}
-            </MultiSelect>
+            <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+              labelOf={v => v.label} noteOf={v => v.company !== NOT_ASSIGNED ? v.company : null} />
           )}
           {view === 'events' && (
             <MultiSelect label="EVENTS" summary={typesLabel}>

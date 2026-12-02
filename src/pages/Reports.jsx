@@ -8,6 +8,8 @@ import LocationMapModal from '../components/reports/LocationMapModal'
 // Shared with the Daywise reports — one copy of the chips, dropdowns and
 // toolbar buttons rather than one per report page.
 import { LABEL, FIELD, Chip, MultiSelect, CheckRow, ToolbarButton, ReportByToggle, DriverMultiSelect } from '../components/reports/controls'
+import VehicleScopeSelect from '../components/reports/VehicleScopeSelect'
+import { useScopedSelectionLabel } from '../hooks/useVehicleScope'
 import { useFlespiData } from '../hooks/useFlespiData'
 import { IS_REAL } from '../data/mode'
 import { driverNameForDevice, settingsProfileForImei } from '../data/settings'
@@ -170,13 +172,14 @@ export default function Reports({ isDark, toggleTheme, themeMode, setTheme }) {
 
   const requestCount = rangeValid ? Math.max(1, Math.ceil((toTs - fromTs) / 86400)) * effectiveIds.length : 0
 
-  const selectionLabel = allSelected
+  const plainSelectionLabel = allSelected
     ? `All (${vehicles.length})`
     : effectiveIds.length === 0
       ? 'Select vehicles'
       : effectiveIds.length === 1
       ? (vehicleLabel(vehicles.find(v => v.id === effectiveIds[0])) || '1 vehicle')
       : `${effectiveIds.length} vehicles`
+  const selectionLabel = useScopedSelectionLabel(plainSelectionLabel, vehicles, effectiveIds, allSelected)
 
   const statusesLabel = statuses.length === AVAILABLE_STATUS_KEYS.length
     ? 'All'
@@ -427,25 +430,8 @@ export default function Reports({ isDark, toggleTheme, themeMode, setTheme }) {
                 {reportBy === 'driver' ? (
                   <DriverMultiSelect options={driverDim.options} value={driverPick} onChange={setDriverPick} />
                 ) : (
-                  <MultiSelect label="VEHICLES" summary={selectionLabel} disabled={vehicles.length === 0}>
-                    <CheckRow
-                      checked={allSelected}
-                      onChange={() => setSelectedIds(allSelected ? [] : null)}
-                    >
-                      <strong>All vehicles</strong>
-                    </CheckRow>
-                    <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
-                    {vehicles.map(v => (
-                      <CheckRow
-                        key={v.id}
-                        checked={effectiveIds.includes(v.id)}
-                        onChange={() => toggleVehicle(v.id)}
-                        note={flespiNameNote(v)}
-                      >
-                        {vehicleLabel(v)}
-                      </CheckRow>
-                    ))}
-                  </MultiSelect>
+                  <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}
+                    labelOf={v => vehicleLabel(v)} noteOf={v => flespiNameNote(v)} />
                 )}
 
                 <div>
