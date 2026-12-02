@@ -25,3 +25,15 @@ export function saveSheetMode(mode, storage) {
     s.setItem(SHEET_MODE_KEY, mode)
   } catch { /* private mode */ }
 }
+
+// Height of the Live Map detail sheet, in vh. The upper bound is 60: at 80 the
+// sheet left only ~97 px of the map. Heights saved above 60 come back as 60.
+export const SHEET_MIN_VH = 20
+export const SHEET_MAX_VH = 60
+export const SHEET_DEFAULT_VH = 42
+
+export function clampSheetVh(n, min = SHEET_MIN_VH, max = SHEET_MAX_VH) {
+  const v = Number(n)
+  if (!Number.isFinite(v) || v <= 0) return null
+  return Math.min(max, Math.max(min, v))
+}

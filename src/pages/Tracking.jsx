@@ -54,7 +54,7 @@ import { isOwned, sharedFromText } from '../utils/vehiclePlacement'
 import SharedChip from '../components/SharedChip'
 import { FilterToggle, FilterPanel } from '../components/tracking/LiveMapFilters'
 import { EMPTY_FILTERS, vehicleAttributes, matchesAttributes, filterOptions } from '../utils/liveMapFilters'
-import { loadSheetMode, saveSheetMode } from '../utils/sheetMode'
+import { loadSheetMode, saveSheetMode, SHEET_MIN_VH, SHEET_MAX_VH, SHEET_DEFAULT_VH, clampSheetVh } from '../utils/sheetMode'
 import { popupDensity, popupPads, popupPanDelta, isSettling, POPUP_SETTLE_MS } from '../utils/popupFit'
 
 // Client, 2026-11-02: hide the details card that opens under a selected vehicle
@@ -79,9 +79,6 @@ const FIELDS_KEY  = 'ft-replay-fields.v2'
 // Height is stored in vh rather than px so a saved size still means the same
 // share of the screen on a different monitor.
 const SHEET_KEY        = 'ft-sheet-vh'
-const SHEET_MIN_VH     = 20
-const SHEET_MAX_VH     = 80
-const SHEET_DEFAULT_VH = 42
 // Minimised: the grip plus the tab strip and its borders, measured off the
 // rendered panel. Mobile has no grip, hence the two numbers.
 const SHEET_MIN_PX         = 49
@@ -95,7 +92,8 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 function loadSheetVh() {
   try {
     const n = Number(localStorage.getItem(SHEET_KEY))
-    if (Number.isFinite(n) && n > 0) return clamp(n, SHEET_MIN_VH, SHEET_MAX_VH)
+    const c = clampSheetVh(n)
+    if (c != null) return c
   } catch { /* private mode */ }
   return SHEET_DEFAULT_VH
 }

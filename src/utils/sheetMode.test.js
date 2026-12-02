@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { loadSheetMode, saveSheetMode, SHEET_MODE_KEY } from './sheetMode'
+import { loadSheetMode, saveSheetMode, SHEET_MODE_KEY, clampSheetVh } from './sheetMode'
 
 const mem = (init = {}) => {
   const d = { ...init }
@@ -27,5 +27,18 @@ describe('sheetMode', () => {
     const bad = { getItem() { throw new Error('x') }, setItem() { throw new Error('x') } }
     expect(loadSheetMode(bad)).toBe('min')
     expect(() => saveSheetMode('normal', bad)).not.toThrow()
+  })
+})
+
+describe('clampSheetVh', () => {
+  it('lowers an old 80 to 60', () => { expect(clampSheetVh(80)).toBe(60) })
+  it('keeps values in range and raises tiny ones to 20', () => {
+    expect(clampSheetVh(42)).toBe(42)
+    expect(clampSheetVh(5)).toBe(20)
+  })
+  it('rejects junk', () => {
+    expect(clampSheetVh('abc')).toBeNull()
+    expect(clampSheetVh(0)).toBeNull()
+    expect(clampSheetVh(null)).toBeNull()
   })
 })
