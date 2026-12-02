@@ -38,9 +38,11 @@ const send = (res, data, status = 200) => {
 /**
  * The connection card, the manual poll and the connection test belong to the product owner
  * only (client, 2026-12-02: nobody on the client's side may know where the data comes from).
- * OWNER_EMAILS is a comma list; it defaults to the owner account.
+ * OWNER_EMAILS is a comma list of the accounts allowed; it defaults to nobody (the client's
+ * own Super Admin account is the one the product owner also uses, so the card stays hidden
+ * until a separate owner account is named here).
  */
-const ownerEmails = () => String(process.env.OWNER_EMAILS || 'admin@fleetmax.local').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+const ownerEmails = () => String(process.env.OWNER_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 const ownerOnly = (req, _res, next) => (
   ownerEmails().includes(String(req.user?.email || '').toLowerCase()) ? next() : next(forbidden('Not available'))
 )
