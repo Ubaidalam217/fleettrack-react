@@ -16,7 +16,7 @@ import { badRequest } from './http.js'
 import {
   validateCalibration, readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort, METHOD_PORT,
 } from '../../../src/utils/fuelCalibration.js'
-import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample } from '../../../src/utils/fuelEvents.js'
+import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample, noReadingMask, NO_READING_METHODS, NO_READING_MAX_L } from '../../../src/utils/fuelEvents.js'
 import { fuelOverTrip } from '../../../src/utils/tripFuel.js'
 import { detectFaultEpisodes, faultRange, faultValueText, faultSinceText } from '../../../src/utils/fuelFaults.js'
 import { vehicleLabel as vehicleLabelOf } from './vehicleLabel.js'
@@ -156,10 +156,38 @@ export async function latestPorts(vehicleId, cal) {
   for (const p of ports) {
     const r = await prisma.fuelReading.findFirst({ where: { vehicleId, port: p.port, ts: p._max.ts } })
     if (!r) continue
-    const conv = readingLitres(r, cal)
-    out.push({ port: r.port, raw: r.raw, ts: r.ts, ign: r.ign, speed: r.speed, litres: conv.litres, flag: conv.flag })
+    out.push(await realPortReading(vehicleId, cal, r))
   }
   return out.sort((a, b) => a.port.localeCompare(b.port))
+}
+
+/**
+ * A port's newest reading as the screens show it: { port, raw, ts, ign, speed, litres, flag }.
+ * On a CAN calibration a newest reading that is "no reading" (src/utils/fuelEvents.js rule 0:
+ * a 0 while parked, a sudden 0 that comes back) is not the level: the last REAL reading is
+ * shown instead, with its own time (so its age), and `noReadingSince` the first no-reading
+ * after it. None in 7 days: litres null, flag 'no_reading'.
+ */
+export async function realPortReading(vehicleId, cal, r) {
+  const conv = readingLitres(r, cal)
+  const plain = { port: r.port, raw: r.raw, ts: r.ts, ign: r.ign ?? null, speed: r.speed ?? null, litres: conv.litres, flag: conv.flag }
+  if (!cal || !NO_READING_METHODS.includes(cal.method) || conv.litres === null || conv.litres > NO_READING_MAX_L + 1e-9) return plain
+  if (!samePort(r.port, calibrationPort(cal))) return plain
+  const rows = await prisma.fuelReading.findMany({
+    where: { vehicleId, port: r.port, ts: { gte: new Date(r.ts.getTime() - 7 * 86400_000), lte: r.ts } },
+    orderBy: { ts: 'desc' }, take: 300,
+    select: { ts: true, port: true, raw: true, ign: true, speed: true },
+  })
+  const list = rows.reverse().map(x => ({ ...x, tsDate: x.ts, ts: x.ts.getTime(), litres: readingLitres(x, cal).litres })).filter(x => x.litres !== null)
+  if (!list.length) return plain
+  const mask = noReadingMask(list, { method: cal.method })
+  if (!mask[list.length - 1]) return plain
+  let k = list.length - 1
+  while (k >= 0 && mask[k]) k--
+  const since = list[k + 1].tsDate
+  if (k < 0) return { ...plain, litres: null, flag: 'no_reading', noReadingSince: since }
+  const real = list[k]
+  return { port: real.port, raw: real.raw, ts: real.tsDate, ign: real.ign, speed: real.speed, litres: real.litres, flag: null, noReadingSince: since }
 }
 
 // ── the Fuel report ─────────────────────────────────────────────────────────
@@ -236,7 +264,8 @@ export function calibratedFigures(mine, cal, { threshold, fillThreshold, drainTh
     if (flag === 'out_of_range') outOfRange++
     return { ts: r.ts.getTime(), litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng }
   })
-  const series = cleanSeries(converted, { threshold })
+  // CAN: a 0 while parked / a sudden 0 that comes back is no reading (rule 0 of fuelEvents.js).
+  const series = cleanSeries(converted, { threshold, method: cal?.method })
   // Any fall / rise of the threshold, moving or not (client, 2026-11-25).
   const events = detectFuelEvents(series, { threshold, fillThreshold, drainThreshold, allowanceLph })
   return { series, events, outOfRange, faults: faultEpisodesOf(mine, cal) }

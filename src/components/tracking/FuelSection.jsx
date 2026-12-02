@@ -8,7 +8,7 @@ import { fetchVehicleFuel, backfillVehicleFuel } from '../../data/fuel'
 import { IS_REAL } from '../../data/mode'
 import { methodLabel, FLESPI_FUEL_METHODS } from '../../utils/fuelCalibration'
 import { handleApiError } from '../../pages/settings/pageChrome'
-import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
+import { fmtLitres, fmtRaw, flagText, lastRealText, tankShareText } from '../../utils/fuelFormat'
 import FuelLimits from '../fuel/FuelLimits'
 
 /**
@@ -162,6 +162,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
                     {p.flag === 'clamped' ? ' · at the end of the table' : ''}
                   </div>
                   <div className="vf-s">{when(p.ts)}{p.ign === true ? ' · ignition on' : p.ign === false ? ' · ignition off' : ''}</div>
+                  {p.noReadingSince && <div className="vf-s">{lastRealText(p)}</div>}
                 </div>
               ))}
             </div>

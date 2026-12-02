@@ -20,7 +20,7 @@
 import prisma from '../prisma.js'
 import { findScopedOrThrow, scopedWhere } from './scope.js'
 import { badRequest, notFound } from './http.js'
-import { activeCalibrations, calibrationPort, readingLitres, samePort } from './fuel.js'
+import { activeCalibrations, calibrationPort, realPortReading, samePort } from './fuel.js'
 
 /** The web's id for an Uffizio vehicle in the live list (never a Flespi device id). */
 export const liveIdOf = vehicleId => `uffizio:${vehicleId}`
@@ -89,16 +89,18 @@ async function latestFuel(ids) {
       where: { vehicleId: { in: ids }, ts: { gte: since } },
       distinct: ['vehicleId', 'port'],
       orderBy: [{ vehicleId: 'asc' }, { port: 'asc' }, { ts: 'desc' }],
-      select: { vehicleId: true, port: true, raw: true, ts: true },
+      select: { vehicleId: true, port: true, raw: true, ts: true, ign: true, speed: true },
     }),
   ])
   const out = new Map()
   for (const id of ids) {
     const cal = cals.get(id) ?? null
     const mine = rows.filter(r => r.vehicleId === id)
-    const pick = (cal && mine.find(r => samePort(r.port, calibrationPort(cal)))) || mine.sort((a, b) => b.ts - a.ts)[0]
-    if (!pick) continue
-    const conv = cal ? readingLitres(pick, cal) : { litres: null, flag: 'uncalibrated' }
+    const newest = (cal && mine.find(r => samePort(r.port, calibrationPort(cal)))) || mine.sort((a, b) => b.ts - a.ts)[0]
+    if (!newest) continue
+    // A CAN "no reading" (a 0 while parked) is not the level: the last real one (lib/fuel.js).
+    const pick = cal ? await realPortReading(id, cal, newest) : newest
+    const conv = cal ? pick : { litres: null, flag: 'uncalibrated' }
     out.set(id, {
       port: pick.port, raw: pick.raw, ts: sec(pick.ts),
       litres: conv.litres, flag: conv.flag ?? null, calibrated: !!cal,

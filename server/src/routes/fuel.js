@@ -25,7 +25,7 @@ import { validate } from '../middleware/validate.js'
 import { actorOf } from '../lib/vehicleMoves.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import {
-  activeCalibrations, applyCalibration, buildFuelReport, buildTripFuel, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, readingLitres, samePort, REPORT_MAX_DAYS,
+  activeCalibrations, applyCalibration, buildFuelReport, buildTripFuel, calibrationView, checkCalibrationInput, currentFaults, calibrationPort, latestPorts, realPortReading, samePort, REPORT_MAX_DAYS,
   fuelSettings, limitsView, saveFuelLimits,
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
@@ -80,7 +80,9 @@ router.get('/overview', asyncHandler(async (req, res) => {
   const out = []
   for (const id of ids) {
     const cal = cals.get(id) ?? null
-    const ports = (byVehicle.get(id) ?? []).map(r => ({ port: r.port, raw: r.raw, ts: r.ts, ign: r.ign, speed: r.speed, ...readingLitres(r, cal) }))
+    // A CAN "no reading" (a 0 while parked) is not the level: the last real reading is shown.
+    const ports = []
+    for (const r of byVehicle.get(id) ?? []) ports.push(await realPortReading(id, cal, r))
     if (!cal && !ports.length) continue
     out.push({ vehicleId: id, calibration: calibrationView(cal), ports, limits: limitsView(settings.get(id) ?? null, cal) })
   }

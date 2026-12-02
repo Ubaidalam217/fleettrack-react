@@ -19,6 +19,15 @@ describe('Fuel Monitoring from the fuel pipeline', () => {
     expect(pct).toMatchObject({ levelUnit: '%', currentLevel: 55, fillEvents: 1 })
   })
 
+  it('a CAN volume of ~0 while parked is no reading: the card keeps the last real level with its time (2026-12-02)', () => {
+    const parked = (ts, v) => ({ timestamp: ts, 'engine.ignition.status': false, 'position.speed': 0, 'can.fuel.volume': v })
+    const f = computeSensors([msg(NOW - 3600, { 'can.fuel.volume': 32 }), msg(NOW - 3540, { 'can.fuel.volume': 31.9 }), parked(NOW - 600, 1), parked(NOW - 60, 0.5)], {}, null, NOW).fuel
+    expect(f).toMatchObject({ levelUnit: 'L', currentLevel: null, lastLevel: 31.9, lastLevelAt: NOW - 3540 })
+    // A configured CAN port with only "no reading" for 7 days: no level at all, never 0.
+    const info = { calibration: { method: 'CAN_VOLUME' }, calibrated: true, latest: { raw: 0, litres: null, flag: 'no_reading', ts: new Date((NOW - 60) * 1000).toISOString() }, series: [], summary: { readings: 0 } }
+    expect(computeSensors([], {}, info, NOW).fuel).toMatchObject({ currentLevel: null, lastLevel: null })
+  })
+
   it('uses the calibrated latest reading, the fuel report events and its own used figure', () => {
     const info = {
       calibration: { method: 'CAN_VOLUME' }, calibrated: true, latest: { raw: 22, litres: 22, ts: new Date((NOW - 120) * 1000).toISOString() },

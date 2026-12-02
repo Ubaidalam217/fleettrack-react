@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cleanSeries, detectFuelEvents, fuelSummary, downsample, medianOf3, rawSummary, removeDropouts,
   readingState, contextText, isSettled, eventContext, HOLD_MS, HOLD_READINGS, MOVING_KMH,
+  noReadingMask, NO_READING_MAX_L, SUDDEN_FROM_L,
 } from './fuelEvents'
 
 // Invented series: a reading every 2 min unless a test says otherwise.
@@ -176,6 +177,62 @@ describe('rule 7: the new level must hold (client, 2026-12-02: sloshing is no fi
     expect(runAt([...Array(10).fill(200), ...Array(10).fill(190)], driving, SEC30)).toEqual([])
     expect(runAt([...Array(10).fill(200), ...Array(10).fill(190)], parked, SEC30)).toEqual([])
     expect(runAt([...Array(10).fill(200), ...Array(10).fill(214)], parked, SEC30, { threshold: 15 })).toEqual([])
+  })
+})
+
+describe('rule 0: CAN zero / near-zero is no reading (client, 2026-12-02, SMART5)', () => {
+  const D = driving, P = parked
+  /** [litres, state] pairs, a reading every minute. */
+  const can = pairs => pairs.map(([litres, st], i) => ({ ts: T0 + i * MIN, litres, ...st() }))
+  const clean = (pairs, method = 'CAN_VOLUME') => cleanSeries(can(pairs), { method })
+
+  it('the constants', () => {
+    expect([NO_READING_MAX_L, SUDDEN_FROM_L]).toEqual([1, 5])
+  })
+
+  it('0 / 1 L while parked, then the real level again: no drain, no fill, no point', () => {
+    const pairs = [[39, D], [39, D], [38.9, D], [1, P], [0, P], [0.5, P], [38, D], [38, D], [37.9, D], [37.9, D]]
+    const s = clean(pairs)
+    expect(s.every(p => p.litres > 30)).toBe(true)
+    expect(detectFuelEvents(s)).toEqual([])
+    // CAN percent: the same rule.
+    expect(clean(pairs, 'CAN').every(p => p.litres > 30)).toBe(true)
+  })
+
+  it('a parked stretch off by the limit that is back when the engine starts (32 → 10 → 38) is no reading', () => {
+    const pairs = [[32, D], [32, D], [31.9, D], [10, P], [10, P], [10, P], [10, P], [38, D], [38, D], [37.9, D], [37.9, D]]
+    const s = clean(pairs)
+    expect(s.map(p => p.litres)).not.toContain(10)
+    expect(detectFuelEvents(s)).toEqual([])
+  })
+
+  it('a real drain while parked on the CAN stays one (the level does not come back)', () => {
+    const pairs = [[40, D], [40, D], [40, D], [20, P], [20, P], [20, P], [20, D], [20, D], [20, D], [20, D]]
+    expect(detectFuelEvents(clean(pairs))).toEqual([expect.objectContaining({ kind: 'drain', litres: 20 })])
+  })
+
+  it('a sudden 0 while driving that comes back within 3 minutes is no reading; at the very end it waits', () => {
+    const mask = noReadingMask(can([[30, D], [30, D], [0, D], [0, D], [30, D], [29.9, D]]), { method: 'CAN_VOLUME' })
+    expect(mask).toEqual([false, false, true, true, false, false])
+    // Newest readings, the window not over yet: not shown as a level.
+    expect(noReadingMask(can([[30, D], [30, D], [0, D]]), { method: 'CAN_VOLUME' })).toEqual([false, false, true])
+    // 0 for longer than the window while driving, from 30 L: real (a drain, kept).
+    const long = can([[30, D], [30, D], ...Array(6).fill([0, D])])
+    expect(noReadingMask(long, { method: 'CAN_VOLUME' }).some(Boolean)).toBe(false)
+  })
+
+  it('a real empty tank after a gradual fall while driving is kept', () => {
+    const pairs = Array.from({ length: 12 }, (_, i) => [Math.max(0, 5.5 - i * 0.5), D])
+    const s = clean(pairs)
+    expect(s[s.length - 1].litres).toBe(0)
+    expect(detectFuelEvents(s)).toEqual([])
+  })
+
+  it('only the CAN methods: a table method keeps its readings as they are', () => {
+    const list = can([[39, D], [1, P], [0, P], [38, D]])
+    expect(noReadingMask(list, { method: 'PORT' })).toEqual([false, false, false, false])
+    expect(noReadingMask(list, { method: null })).toEqual([false, false, false, false])
+    expect(noReadingMask(list, { method: 'CAN_VOLUME' })).toEqual([false, true, true, false])
   })
 })
 

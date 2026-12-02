@@ -47,6 +47,22 @@
  *      least the limit. Tune HOLD_MS / HOLD_READINGS / MOVING_KMH below, or
  *      per call (`holdMs`, `holdReadings`, `movingKmh`).
  *
+ * 0. No reading (client, 2026-12-02, SMART5 on CAN litres: "when it stops all
+ *    readings go 0"): for the CAN methods ('CAN_VOLUME' litres, 'CAN' percent)
+ *    `cleanSeries(…, { method })` first leaves out (noReadingMask):
+ *      - a reading of NO_READING_MAX_L (1 L) or less while the vehicle is
+ *        stopped (ignition off; ignition unknown and not moving);
+ *      - a reading of 1 L or less that comes SUDDENLY (the level before it was
+ *        above SUDDEN_FROM_L, 5 L) and goes back above 5 L within HOLD_MS, or
+ *        is the newest and HOLD_MS has not passed yet;
+ *      - an ignition-off stretch whose level is off by the limit or more from
+ *        the level before the stop, when the first reading after the stop is
+ *        back within the limit of it (32 → 10 parked, 38 on restart): the CAN
+ *        sleeps with the engine off.
+ *    A zero after a gradual fall while moving (the level before it 5 L or
+ *    less) is a real empty tank and stays. Left-out readings make no fill, no
+ *    drain, no point of the graph (a gap) and no part of any litres figure.
+ *
  * Each event records its context: 'moving' | 'idle' | 'stopped' |
  * 'between_trips' | 'gap' | 'unknown', plus gapMin when readings in it are
  * more than GAP_MS apart.
@@ -127,14 +143,75 @@ export function removeDropouts(list, threshold = DEFAULT_THRESHOLD_L) {
   return list.filter((_, i) => keep[i])
 }
 
+/** Rule 0: a reading at or under this many litres may be "no reading" on the CAN. */
+export const NO_READING_MAX_L = 1
+/** Rule 0: a near-zero reading is sudden when the level before it was above this. */
+export const SUDDEN_FROM_L = 5
+/** The methods rule 0 applies to (src/utils/fuelCalibration.js METHODS). */
+export const NO_READING_METHODS = Object.freeze(['CAN', 'CAN_VOLUME'])
+
+const stoppedForZero = (r, kmh) => r.ign === false || (r.ign !== true && !(fin(r.speed) && r.speed > kmh))
+
 /**
- * The cleaned series: readings with litres, in time order, dropouts out,
- * median of 3.
- * @param {{ts:number, litres:number|null, ign?:boolean|null, speed?:number|null}[]} readings
- * @param {{ threshold?: number }} [opts] the smaller of the drain / fill thresholds
+ * Rule 0: which readings of a CAN series are no reading. `list`: litres set, in time order.
+ * @returns {boolean[]}  true = no reading
  */
-export function cleanSeries(readings, { threshold = DEFAULT_THRESHOLD_L } = {}) {
-  const list = (readings ?? []).filter(r => fin(r?.ts) && fin(r?.litres)).sort((a, b) => a.ts - b.ts)
+export function noReadingMask(list, { method, threshold = DEFAULT_THRESHOLD_L, holdMs = HOLD_MS, movingKmh = MOVING_KMH } = {}) {
+  const n = list.length
+  const drop = new Array(n).fill(false)
+  if (!NO_READING_METHODS.includes(method)) return drop
+  const th = fin(threshold) && threshold > 0 ? threshold : DEFAULT_THRESHOLD_L
+  const low = i => list[i].litres <= NO_READING_MAX_L + EPS
+  const keptBefore = i => { for (let k = i - 1; k >= 0; k--) if (!drop[k]) return list[k]; return null }
+  for (let i = 0; i < n; i++) {
+    if (!low(i)) continue
+    if (stoppedForZero(list[i], movingKmh)) { drop[i] = true; continue }
+    const prev = keptBefore(i)
+    if (!prev || prev.litres <= SUDDEN_FROM_L + EPS) continue // after a gradual fall: a real empty tank
+    let j = i
+    while (j + 1 < n && low(j + 1)) j++
+    const until = list[i].ts + holdMs
+    if (list[j].ts > until) { i = j; continue } // stayed near 0 longer than the window: real
+    let back = false, pending = true
+    for (let k = j + 1; k < n; k++) {
+      if (list[k].ts > until) { pending = false; break }
+      if (list[k].litres > SUDDEN_FROM_L) { back = true; break }
+    }
+    if (back || pending) for (let k = i; k <= j; k++) drop[k] = true
+    i = j
+  }
+  // An engine-off stretch that is off by the limit and back when the engine comes on.
+  for (let i = 0; i < n;) {
+    if (drop[i] || list[i].ign !== false) { i++; continue }
+    let j = i
+    while (j + 1 < n && (drop[j + 1] || list[j + 1].ign === false)) j++
+    const prev = keptBefore(i)
+    let next = null
+    for (let k = j + 1; k < n && !next; k++) if (!drop[k]) next = list[k]
+    if (prev && next && Math.abs(next.litres - prev.litres) < th - EPS) {
+      for (let k = i; k <= j; k++) if (!drop[k] && Math.abs(list[k].litres - prev.litres) >= th - EPS) drop[k] = true
+    }
+    i = j + 1
+  }
+  return drop
+}
+
+/** Rule 0: the readings that are real ones. */
+export function dropNoReadings(list, opts) {
+  const mask = noReadingMask(list, opts)
+  return list.filter((_, i) => !mask[i])
+}
+
+/**
+ * The cleaned series: readings with litres, in time order, no-readings out (rule 0, CAN
+ * methods only), dropouts out, median of 3.
+ * @param {{ts:number, litres:number|null, ign?:boolean|null, speed?:number|null}[]} readings
+ * @param {{ threshold?: number, method?: string }} [opts] threshold: the smaller of the drain / fill
+ *   thresholds; method: the calibration's (rule 0 for 'CAN' / 'CAN_VOLUME')
+ */
+export function cleanSeries(readings, { threshold = DEFAULT_THRESHOLD_L, method = null } = {}) {
+  let list = (readings ?? []).filter(r => fin(r?.ts) && fin(r?.litres)).sort((a, b) => a.ts - b.ts)
+  if (NO_READING_METHODS.includes(method)) list = dropNoReadings(list, { method, threshold })
   return medianOf3(removeDropouts(list, threshold))
 }
 

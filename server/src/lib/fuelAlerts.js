@@ -210,7 +210,7 @@ async function seriesOf(vehicleId, cal, fromMs, toMs, threshold, clean = thresho
     }),
   ])
   rows.unshift(...before.reverse())
-  return cleanSeries(rows.map(r => ({ ts: r.ts.getTime(), litres: readingLitres(r, cal).litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng })), { threshold: clean ?? undefined })
+  return cleanSeries(rows.map(r => ({ ts: r.ts.getTime(), litres: readingLitres(r, cal).litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng })), { threshold: clean ?? undefined, method: cal.method })
 }
 
 const VEHICLE_SELECT = { id: true, bgId: true, mutedAlerts: true, imei: true, plateNo: true, fleetNo: true, driver: { select: { id: true, name: true } } }

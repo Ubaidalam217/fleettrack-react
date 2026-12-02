@@ -160,6 +160,38 @@ describe('CAN litres with a 45 L tank, end to end (SMART5-like, invented)', () =
     expect(badWin.status).toBe(400)
   })
 
+  it('CAN litres going to 0 / ~0 while parked is no reading: no drain, no fill, no graph point; the last real reading is shown (client, 2026-12-02)', async () => {
+    const { v1, v2 } = fx.vehicles
+    for (const v of [v1, v2]) await prisma.fuelCalibration.create({ data: { vehicleId: v.id, method: 'CAN_VOLUME', port: 'can.fuel.volume', tankCapacityL: 45, points: [] } })
+    const rows = (vehicleId, list) => prisma.fuelReading.createMany({
+      data: list.map(([litres, on], i) => ({
+        vehicleId, port: 'can.fuel.volume', raw: litres, litres, ts: new Date(NOW - 60 * 60_000 + i * 120_000),
+        ign: on, speed: on ? 40 : 0, lat: 25.1, lng: 55.2,
+      })),
+    })
+    // Driving at 32 L, parked: 1, 0.5, 10, 10 (the CAN sleeps), driving again at 38 L.
+    const D = true, P = false
+    await rows(v1.id, [[32, D], [32, D], [31.8, D], [1, P], [0.5, P], [10, P], [10, P], [38, D], [38, D], [37.9, D], [37.8, D], [0.5, P]])
+    // A real drain while parked stays one: 40 L, parked at 20 L, driving on at 20 L.
+    await rows(v2.id, [[40, D], [40, D], [40, D], [20, P], [20, P], [20, P], [20, D], [20, D], [20, D], [20, D]])
+    const q = id => ({ vehicleId: id, from: new Date(NOW - 2 * 3600_000).toISOString(), to: new Date(NOW).toISOString() })
+    const s1 = (await request(app).get('/api/fuel/series').query(q(v1.id)).set(auth(fx.tokens.bgUserA1a))).body.data
+    expect(s1.events).toEqual([])
+    expect(s1.faults).toEqual([])
+    expect(s1.series.every(p => p.v > 30)).toBe(true)
+    // The newest reading (0.5 L, parked) is no reading: the card shows the last real one with its time.
+    expect(s1.latest).toMatchObject({ port: 'can.fuel.volume', litres: 37.8, flag: null, noReadingSince: expect.any(String) })
+    expect(new Date(s1.latest.ts).getTime()).toBe(NOW - 60 * 60_000 + 10 * 120_000)
+    const ov = (await request(app).get('/api/fuel/overview').set(auth(fx.tokens.bgUserA1a))).body.data
+    expect(ov.find(o => o.vehicleId === v1.id).ports[0]).toMatchObject({ litres: 37.8, noReadingSince: expect.any(String) })
+    const s2 = (await request(app).get('/api/fuel/series').query(q(v2.id)).set(auth(fx.tokens.bgUserA1a))).body.data
+    expect(s2.events).toEqual([expect.objectContaining({ kind: 'drain', litres: 20, context: 'stopped' })])
+    // Trip fuel leaves the no-readings out too: 32 -> 37.8 over the whole hour, nothing drained.
+    const w = `${sec(NOW - 60 * 60_000)}-${sec(NOW)}`
+    const trips = (await request(app).get('/api/fuel/trips').query({ vehicleId: v1.id, windows: w }).set(auth(fx.tokens.bgUserA1a))).body.data
+    expect(trips.windows[0]).toMatchObject({ drains: 0, fills: 0, startL: 32, endL: 37.8 })
+  })
+
   it('a vehicle without a calibration gets null windows', async () => {
     const v = fx.vehicles.v1
     const r = await request(app).get('/api/fuel/trips').query({ vehicleId: v.id, windows: `${sec(NOW) - 600}-${sec(NOW)}` }).set(auth(fx.tokens.bgUserA1a))

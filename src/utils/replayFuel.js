@@ -33,7 +33,8 @@ export function fuelFromPoints(points, { threshold = DEFAULT_THRESHOLD_L } = {})
   const rows = (points ?? []).filter(p => fin(p?.fuelL) && p.fuelL > 0 && fin(p.ts))
     .map(p => ({ ts: p.ts * 1000, litres: p.fuelL, ign: typeof p.ignition === 'boolean' ? p.ignition : null, speed: fin(p.speed) ? p.speed : null, lat: p.lat, lng: p.lng }))
   if (rows.length < 2) return null
-  const series = cleanSeries(rows, { threshold })
+  // CAN litres: a 0 while parked / a sudden 0 that comes back is no reading (fuelEvents.js rule 0).
+  const series = cleanSeries(rows, { threshold, method: 'CAN_VOLUME' })
   if (series.length < 2) return null
   return {
     source: 'can',

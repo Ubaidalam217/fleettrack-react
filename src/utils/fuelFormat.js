@@ -19,6 +19,25 @@ export function flagText(flag) {
     case 'no_tank': return 'Tank capacity missing'
     case 'other_port': return 'Not the calibrated port'
     case 'clamped': return 'At the end of the table'
+    case 'no_reading': return 'No reading (the sensor sends 0)'
     default: return ''
   }
 }
+
+/** How old a time is: "just now", "12 min ago", "3 h ago", "2 days ago"; '' without a time. */
+export function ageText(ts, nowMs = Date.now()) {
+  const t = ts ? new Date(ts).getTime() : NaN
+  if (!Number.isFinite(t)) return ''
+  const min = Math.max(0, Math.round((nowMs - t) / 60_000))
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  const h = Math.round(min / 60)
+  if (h < 48) return `${h} h ago`
+  return `${Math.round(h / 24)} days ago`
+}
+
+/**
+ * A CAN port whose newest value is "no reading" (a 0 while parked, src/utils/fuelEvents.js rule 0)
+ * shows its last real reading instead: "Last real reading, 25 min ago · no reading since then".
+ */
+export const lastRealText = p => (p?.noReadingSince ? `Last real reading, ${ageText(p.ts)} · no reading since then (0 is not shown as a level)` : '')

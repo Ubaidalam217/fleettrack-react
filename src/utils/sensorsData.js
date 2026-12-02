@@ -21,7 +21,7 @@
 import { messageTemperature } from './sensorReadings'
 import { deriveTrips } from './usageReports'
 import { currentAndLastTrip, SOURCE_TEXT } from './tripFuel'
-import { cleanSeries, detectFuelEvents } from './fuelEvents'
+import { cleanSeries, detectFuelEvents, dropNoReadings } from './fuelEvents'
 
 const FUEL_LEVEL_FIELD = 'fuel.sensor.value'
 const FUEL_CONSUMED_FIELD = 'can.fuel.consumed.high.resolution'
@@ -64,7 +64,9 @@ function configuredFuel(messages, info, nowSec) {
   const faulty = calibrated && latest && latest.litres == null && latest.flag === 'out_of_range'
   const fault = (info.faults ?? []).filter(f => f.ongoing).pop() ?? null
   const lastGood = faulty ? info.series?.[info.series.length - 1] ?? null : null
-  const value = faulty ? (lastGood ? lastGood.v : null) : litres ?? (latest ? latest.raw : null)
+  // A CAN port that sent only "no reading" (0 while parked) for 7 days: no level at all, never 0.
+  const noReading = calibrated && latest?.flag === 'no_reading'
+  const value = faulty ? (lastGood ? lastGood.v : null) : noReading ? null : litres ?? (latest ? latest.raw : null)
   const valueTs = faulty ? lastGood?.ts ?? null : latest?.ts ?? null
   const fresh = !faulty && latest?.ts ? nowSec - Math.floor(new Date(latest.ts).getTime() / 1000) <= FRESH_LEVEL_SEC : false
   const fromCounter = counterConsumed(messages)
@@ -101,22 +103,25 @@ function counterConsumed(messages) {
  * anyone configures it). Null when the device sends none above 0.
  */
 function canVolumeFuel(messages, nowSec) {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const v = num(messages[i][CAN_VOLUME_FIELD])
-    if (v != null && v > 0) {
-      const ts = messages[i].timestamp ?? null
-      const fresh = ts != null && nowSec - ts <= FRESH_LEVEL_SEC
-      return {
-        levelUnit: 'L', note: 'from the vehicle’s CAN, not set up in Fuel',
-        currentLevel: fresh ? v : null, lastLevel: fresh ? null : v, lastLevelAt: fresh ? null : ts,
-        // When the value was read: the card says so next to a level nobody configured.
-        levelAt: ts,
-        consumedToday: counterConsumed(messages), fillEvents: null, theftEvents: null,
-        tankL: null,
-      }
-    }
+  // The last REAL reading: a near-0 while parked, or a sudden one that comes back, is no reading
+  // (utils/fuelEvents.js rule 0, client 2026-12-02: "when it stops all readings go 0").
+  const readings = messages
+    .map(m => ({ ts: (m.timestamp ?? 0) * 1000, litres: num(m[CAN_VOLUME_FIELD]), ign: m['engine.ignition.status'] ?? null, speed: num(m['position.speed']), sec: m.timestamp ?? null }))
+    .filter(r => r.litres != null && r.litres > 0)
+  const real = dropNoReadings(readings, { method: 'CAN_VOLUME' })
+  const lastReal = real[real.length - 1]
+  if (!lastReal) return null
+  const v = lastReal.litres
+  const ts = lastReal.sec
+  const fresh = ts != null && nowSec - ts <= FRESH_LEVEL_SEC
+  return {
+    levelUnit: 'L', note: 'from the vehicle’s CAN, not set up in Fuel',
+    currentLevel: fresh ? v : null, lastLevel: fresh ? null : v, lastLevelAt: fresh ? null : ts,
+    // When the value was read: the card says so next to a level nobody configured.
+    levelAt: ts,
+    consumedToday: counterConsumed(messages), fillEvents: null, theftEvents: null,
+    tankL: null,
   }
-  return null
 }
 
 function computeFuel(messages, liveSnapshot, fuelInfo, nowSec = Math.floor(Date.now() / 1000)) {
@@ -196,7 +201,7 @@ function tripEntry(messages, fuel, fuelInfo) {
   const readings = messages
     .map(m => ({ ts: (m.timestamp ?? 0) * 1000, litres: num(m[CAN_VOLUME_FIELD]), ign: m['engine.ignition.status'] ?? null, speed: num(m['position.speed']) }))
     .filter(r => r.litres != null && r.litres > 0)
-  const series = cleanSeries(readings)
+  const series = cleanSeries(readings, { method: 'CAN_VOLUME' })
   if (!series.length) return null
   return { calibrated: true, series: series.map(p => ({ ts: p.ts, v: p.litres })), events: detectFuelEvents(series), faults: [] }
 }

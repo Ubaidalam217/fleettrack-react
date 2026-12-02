@@ -10,7 +10,7 @@ import { usePageAccess, handleApiError } from './pageChrome'
 import { useVehicles, useCompanies } from '../../data/settings'
 import { vehicleLabel } from '../../utils/vehicleLabel'
 import { fetchFuelOverview, removeFuelCalibration } from '../../data/fuel'
-import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
+import { fmtLitres, fmtRaw, flagText, lastRealText, tankShareText } from '../../utils/fuelFormat'
 import { thresholdText } from '../../utils/fuelLimits'
 import UffizioCard from './UffizioCard'
 import FuelCalibrationDialog from './FuelCalibrationDialog'
@@ -164,6 +164,7 @@ export default function Fuel(props) {
                                 <>
                                   <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{p.litres !== null ? fmtLitres(p.litres) : `raw ${fmtRaw(p.raw)}`}</div>
                                   <div className="fu-sub">{p.litres !== null ? `raw ${fmtRaw(p.raw)} · ${p.port}${v.calibration?.tankCapacityL ? ` · ${tankShareText(p.litres, v.calibration.tankCapacityL)}` : ''}` : `${flagText(p.flag)} · ${p.port}`}{v.ports.length > 1 ? ` · +${v.ports.length - 1} port` : ''}</div>
+                                  {p.noReadingSince && <div className="fu-sub">{lastRealText(p)}</div>}
                                   {v.fault && <div className="fu-fault" role="alert"><AlertTriangle size={12} aria-hidden="true" />{v.fault.text}</div>}
                                 </>
                               ) : <span className="fu-sub">No reading in 7 days</span>}
