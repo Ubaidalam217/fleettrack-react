@@ -5,7 +5,7 @@ import { estimatedUffizioIds, hasUffizio, uffizioNotes } from '../../utils/uffiz
 
 /**
  * The footnote of a report that has Uffizio vehicles in it (client,
- * 2026-11-26): their positions come every ~2 minutes and their distance from
+ * 2026-11-26): their distance comes from
  * the odometer — said once, under the report, and printed with it. Nothing
  * when no Uffizio vehicle is in the report.
  */

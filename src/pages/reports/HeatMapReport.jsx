@@ -84,7 +84,7 @@ function FitTo({ points, mapRef }) {
 
 /** A device id from a string: an Uffizio id stays as it is, a Flespi one is a number. */
 const idOf = x => (isUffizioId(x) ? x : Number(x))
-const HEAT_UFFIZIO_NOTE = 'Vehicles reporting about every 2 minutes: their time is placed from positions about 2 minutes apart; their events are the fuel alerts only.'
+const HEAT_UFFIZIO_NOTE = 'For some vehicles, time is placed from recorded positions; their events are the fuel alerts only.'
 
 export default function HeatMapReport(props) {
   const title = useReportTitle('Heat Map')

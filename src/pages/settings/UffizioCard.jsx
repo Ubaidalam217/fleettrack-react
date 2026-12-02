@@ -133,7 +133,7 @@ export default function UffizioCard({ push }) {
             {status && <span className="uf-chip" style={tint(tone.color)}><tone.icon size={12} aria-hidden="true" />{tone.label}</span>}
           </div>
           <div className="uf-sub">
-            Fuel vehicles report about every 2 minutes, with their fuel readings.
+            Fuel vehicles report with their fuel readings.
           </div>
         </div>
         <div className="uf-acts">
@@ -141,7 +141,7 @@ export default function UffizioCard({ push }) {
             <PlugZap size={14} aria-hidden="true" />{busy === 'test' ? 'Testing…' : 'Test connection'}
           </button>
           <button type="button" className="uf-btn primary" onClick={poll} disabled={!!busy || !status?.configured || waitSec > 0}
-            title={waitSec > 0 ? 'One call every 2 minutes is allowed' : undefined}>
+            title={waitSec > 0 ? 'Polling is limited to one call at a time' : undefined}>
             <RefreshCw size={14} aria-hidden="true" className={busy === 'poll' ? 'animate-spin' : undefined} />
             {busy === 'poll' ? 'Polling…' : waitSec > 0 ? `Poll now (${waitSec} s)` : 'Poll now'}
           </button>

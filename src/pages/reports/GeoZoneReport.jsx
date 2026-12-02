@@ -41,7 +41,7 @@ import { applyGeoZoneDrivers } from '../../utils/geoZoneDriver'
 import UffizioFootnote, { useUffizioNotes } from '../../components/reports/UffizioFootnote'
 
 // Said with the footnote when an Uffizio vehicle is in the report.
-const GEO_ZONE_UFFIZIO_NOTE = 'Geofence entry and exit for vehicles reporting about every 2 minutes are taken from their ~2-minute positions: times are within about 2 minutes, and a zone crossed between two positions may be missed.'
+const GEO_ZONE_UFFIZIO_NOTE = 'For some vehicles, geofence entry and exit are taken from their recorded positions, so a zone crossed between two positions may be missed.'
 
 // Hard cap the user explicitly asked for: a long range across many vehicles
 // can hammer Flespi (each day of range is one request per vehicle), so the

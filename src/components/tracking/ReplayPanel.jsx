@@ -602,7 +602,7 @@ export default function ReplayPanel({ replay, vehicleName }) {
         )}
         {isUffizioId(vehicleId) && (
           <div style={{ padding: '8px 14px 12px', fontSize: 11.5, color: 'var(--c-text3)', lineHeight: 1.5 }}>
-            This vehicle reports one position about every 2 minutes, so the route is drawn between those points.
+            The route is drawn between this vehicle's recorded positions.
           </div>
         )}
       </div>

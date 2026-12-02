@@ -43,7 +43,7 @@ const COLUMNS = [
 ]
 
 const NOT_REGISTERED = '__unregistered'
-const UFFIZIO_LIST_NOTE = 'Vehicles reporting about every 2 minutes: status, last update and last location are updated about every 2 minutes.'
+const UFFIZIO_LIST_NOTE = 'Status, last update and last location are as of the latest report of each vehicle.'
 
 export default function VehicleListReport(props) {
   const title = useReportTitle('List of Vehicles')
