@@ -42,7 +42,7 @@ export async function fuelSettings(vehicleIds) {
 
 /**
  * What the API sends for a vehicle's limits: the values as set (null = empty), what applies
- * now (AUTO etc., src/utils/fuelLimits.js) and who changed them last.
+ * now (the default 15 L etc., src/utils/fuelLimits.js) and who changed them last.
  */
 export function limitsView(s, cal) {
   return {
@@ -200,7 +200,7 @@ export async function buildFuelReport(vehicles, { from, to, threshold, allowance
     const base = {
       vehicleId: v.id, label: vehicleLabelOf(v), company: v.bg?.name ?? null, port,
       ports: [...counts.keys()], calibration: calibrationView(cal),
-      // `threshold` given = "Threshold for all vehicles"; else each vehicle's own, else AUTO.
+      // `threshold` given = "Threshold for all vehicles"; else each vehicle's own, else the default 15 L.
       thresholds: resolveThresholds(setting, cal, { override: threshold }),
       limits: limitsView(setting, cal),
     }

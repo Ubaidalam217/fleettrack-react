@@ -129,7 +129,7 @@ function cleanParams(body) {
       if (!positive(num('thresholdMs2'), 1.5, 9)) throw badRequest('Set the threshold between 1.5 and 9 m/s²', { thresholdMs2: '1.5–9 m/s²' })
       return { thresholdMs2: num('thresholdMs2') }
     case 'fuel_theft': {
-      // Optional since 2026-11-30: empty = each vehicle's own threshold, else AUTO (src/utils/fuelLimits.js).
+      // Optional since 2026-11-30: empty = each vehicle's own threshold, else the default 15 L (src/utils/fuelLimits.js).
       const litres = Number.isNaN(num('litres')) ? null : num('litres')
       if (litres !== null && !positive(litres, 1, 1000)) throw badRequest('Set the litres between 1 and 1000, or leave it empty', { litres: '1–1000 L' })
       // Optional: litres per hour the engine may use, taken off a fall (0 = none).

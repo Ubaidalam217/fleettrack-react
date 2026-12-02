@@ -1,6 +1,6 @@
 /**
  * Per-vehicle fuel limits (2026-11-30, routes/fuel.js PUT /limits, src/utils/fuelLimits.js):
- * AUTO, the vehicle's own value, a drain value different from the fill one, the Fuel report
+ * the default 15 L, the vehicle's own value, a drain value different from the fill one, the Fuel report
  * and the series using each vehicle's own value, the alerts using it, validation, rights and
  * the history of changes. Every value here is invented.
  */
@@ -37,11 +37,11 @@ beforeEach(async () => {
 })
 
 describe('saving the limits', () => {
-  it('saves, reads back with AUTO and keeps who changed what', async () => {
+  it('saves, reads back with the default 15 L and keeps who changed what', async () => {
     const { v1 } = fx.vehicles
     await calibrate(v1.id, 500)
     const before = await request(app).get(`/api/fuel/vehicles/${v1.id}`).set(auth(fx.tokens.bgUserA1a))
-    expect(before.body.data.limits).toMatchObject({ fillThresholdL: null, autoL: 10, thresholds: { fillL: 10, drainL: 10, source: 'auto' }, expected: null })
+    expect(before.body.data.limits).toMatchObject({ fillThresholdL: null, autoL: 15, thresholds: { fillL: 15, drainL: 15, source: 'auto' }, expected: null })
 
     const res = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], fillThresholdL: 8, drainThresholdL: 6, expectedLPer100Km: 30, tolerancePct: null })
     expect(res.status).toBe(200)
@@ -62,7 +62,7 @@ describe('saving the limits', () => {
     await prisma.fuelCalibration.updateMany({ where: { vehicleId: v1.id }, data: { active: false } })
     await calibrate(v1.id, 100)
     const ov = await request(app).get('/api/fuel/overview').set(auth(fx.tokens.bgUserA1a))
-    expect(ov.body.data.find(o => o.vehicleId === v1.id).limits).toMatchObject({ fillThresholdL: 8, autoL: 5 })
+    expect(ov.body.data.find(o => o.vehicleId === v1.id).limits).toMatchObject({ fillThresholdL: 8, autoL: 15 })
   })
 
   it('validates each field; a blank stays null, never 0', async () => {
@@ -90,11 +90,11 @@ describe('saving the limits', () => {
 })
 
 describe('the Fuel report uses each vehicle’s own threshold', () => {
-  // Both vehicles lose 8 L while parked; the tank is 1000 L, so AUTO is 20 L.
+  // Both vehicles lose 8 L while parked; the default is 15 L whatever the tank (2026-12-02).
   const levels = [500, 500, 500, 492, 492, 492, 492]
   const q = `from=${new Date(NOW - 3600_000).toISOString()}&to=${new Date(NOW).toISOString()}`
 
-  it('own 6 L sees the drain, AUTO (20 L) does not, "for all vehicles" overrides both', async () => {
+  it('own 6 L sees the drain, the default (15 L) does not, "for all vehicles" overrides both', async () => {
     const { v1, v2 } = fx.vehicles
     await calibrate(v1.id, 1000)
     await calibrate(v2.id, 1000)
@@ -107,7 +107,7 @@ describe('the Fuel report uses each vehicle’s own threshold', () => {
     const byId = new Map(res.body.data.vehicles.map(v => [v.vehicleId, v]))
     expect(byId.get(v1.id).thresholds).toMatchObject({ fillL: 6, drainL: 6, source: 'own' })
     expect(byId.get(v1.id).events.map(e => [e.kind, e.litres])).toEqual([['drain', 8]])
-    expect(byId.get(v2.id).thresholds).toMatchObject({ fillL: 20, drainL: 20, source: 'auto' })
+    expect(byId.get(v2.id).thresholds).toMatchObject({ fillL: 15, drainL: 15, source: 'auto' })
     expect(byId.get(v2.id).events).toEqual([])
 
     const all = await request(app).get(`/api/fuel/report?${q}&vehicleIds=${v1.id},${v2.id}&threshold=7`).set(auth(fx.tokens.bgUserA1a))
@@ -139,7 +139,7 @@ describe('the Fuel report uses each vehicle’s own threshold', () => {
 })
 
 describe('the alerts use each vehicle’s own threshold', () => {
-  it('a rule without litres: own value, else AUTO; a rule with litres still yields to the own value', async () => {
+  it('a rule without litres: own value, else the default; a rule with litres still yields to the own value', async () => {
     const { v1, v2 } = fx.vehicles
     await calibrate(v1.id, 1000)
     await calibrate(v2.id, 1000)
@@ -150,7 +150,7 @@ describe('the alerts use each vehicle’s own threshold', () => {
     await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], drainThresholdL: 6 })
     await rule('fuel_theft', { litres: null, allowanceLph: 0 })
     const ev = await runFuelAlertPass(NOW + MIN)
-    // v1: own drain 6 L -> raised. v2: AUTO 20 L -> nothing.
+    // v1: own drain 6 L -> raised. v2: the default 15 L -> nothing.
     expect(ev.map(e => [e.vehicleId, e.value])).toEqual([[v1.id, 8]])
 
     // A rule saved with 15 L (as before 2026-11-30): v1 keeps its own 6 L, v2 uses the rule's 15 L.
@@ -163,7 +163,7 @@ describe('the alerts use each vehicle’s own threshold', () => {
 
   it('the fill rule reads the fill threshold, not the drain one', async () => {
     const { v1 } = fx.vehicles
-    await calibrate(v1.id, 100) // AUTO 5 L
+    await calibrate(v1.id, 100) // default 15 L
     await readings(v1.id, [40, 40, 40, 47, 47, 47, 47])
     await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], fillThresholdL: 10, drainThresholdL: 3 })
     await rule('fuel_fill', { litres: null })

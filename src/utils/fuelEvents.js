@@ -41,7 +41,10 @@
  * detected drains and fills.
  */
 
-export const DEFAULT_THRESHOLD_L = 15
+import { DEFAULT_FILL_DRAIN_L } from './fuelLimits.js'
+
+/** The fill / drain limit when none is given: the one default of src/utils/fuelLimits.js (15 L). */
+export const DEFAULT_THRESHOLD_L = DEFAULT_FILL_DRAIN_L
 /** Readings further apart than this are "a gap in the data". */
 export const GAP_MS = 15 * 60_000
 /** A dropout is at most this many readings long. */

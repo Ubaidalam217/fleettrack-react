@@ -97,7 +97,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
  * GET /api/fuel/report?from&to&vehicleIds=a,b&threshold=15&allowance=0 — the Fuel report
  * (lib/fuel.js buildFuelReport). No vehicleIds: every visible vehicle with a
  * calibration or a reading in the period. `threshold` is "for all vehicles"; without it each
- * vehicle uses its own (else AUTO = max(5 L, 2 % of the tank), src/utils/fuelLimits.js).
+ * vehicle uses its own (else the default 15 L, src/utils/fuelLimits.js).
  */
 const reportQuery = z.object({
   from: z.coerce.date({ message: 'Choose the From date' }),
@@ -235,7 +235,7 @@ router.post('/vehicles/:id/backfill', asyncHandler(async (req, res) => {
 
 /**
  * PUT /api/fuel/limits — some vehicles' own fuel limits (2026-11-30). A field left out is not
- * changed; null clears it (fill / drain empty = AUTO, expected empty = no check, tolerance
+ * changed; null clears it (fill / drain empty = the default 15 L, expected empty = no check, tolerance
  * empty = 20 %). The same rights as a calibration: the Fuel screen at Edit (app.js) and the
  * vehicle as the caller's own. Each real change is kept with who and when.
  */

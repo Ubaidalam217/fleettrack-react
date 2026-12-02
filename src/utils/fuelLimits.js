@@ -5,7 +5,8 @@
  *
  *   Fill threshold (L)      a rise of at least this is a FILL. Optional per vehicle.
  *   Drain threshold (L)     a fall of at least this is a DRAIN. Optional: empty = the fill value.
- *   AUTO (both empty)       max(5 L, 2 % of the tank capacity); 5 L when the tank is not known.
+ *   Default (both empty)    15 L for every vehicle (client, 2026-12-02; was max(5 L, 2 % of the
+ *                           tank)). The source key stays 'auto' for the API; the text says "default".
  *
  *   Expected consumption    L/100 km the vehicle should use (Ai Revofleet's "Predefined Mileage").
  *   Tolerance (%)           how far above expected is still normal; empty = 20 %.
@@ -15,11 +16,11 @@
  *   1. the Fuel Report's "Threshold for all vehicles" when it is typed (one run, all vehicles);
  *   2. the vehicle's own value;
  *   3. the alert rule's litres, when the rule has one (rules saved before 2026-11-30 have 15 L);
- *   4. AUTO.
+ *   4. the default, DEFAULT_FILL_DRAIN_L (15 L).
  */
 
-export const AUTO_MIN_L = 5
-export const AUTO_TANK_PCT = 2
+/** The fill / drain limit of a vehicle with no own value (client, 2026-12-02). One number, client and server. */
+export const DEFAULT_FILL_DRAIN_L = 15
 export const DEFAULT_TOLERANCE_PCT = 20
 
 /** The allowed range of each field (inclusive). */
@@ -35,17 +36,20 @@ const fin = v => typeof v === 'number' && Number.isFinite(v)
 const pos = v => (fin(v) && v > 0 ? v : null)
 const r1 = v => Math.round(v * 10) / 10
 
-/** AUTO: max(5 L, 2 % of the tank), 5 L when the tank is not known. */
-export function autoThresholdL(tankCapacityL) {
-  const tank = pos(Number(tankCapacityL))
-  return tank ? r1(Math.max(AUTO_MIN_L, (tank * AUTO_TANK_PCT) / 100)) : AUTO_MIN_L
+/**
+ * The default limit: 15 L whatever the tank (client, 2026-12-02: "15 L"). The tank argument is
+ * kept so callers need not change; it no longer moves the figure.
+ */
+export function autoThresholdL() {
+  return DEFAULT_FILL_DRAIN_L
 }
 
-/** "Auto = 5 L or 2 % of the tank = 10 L" (the hint under the fields). */
+/** "Default = 15 L" (the hint under the fields); notes when 15 L is a large share of a small tank. */
 export function autoHint(tankCapacityL) {
   const tank = pos(Number(tankCapacityL))
-  if (!tank) return `Auto = ${AUTO_MIN_L} L (no tank capacity is set, so 2 % of the tank cannot be worked out)`
-  return `Auto = ${AUTO_MIN_L} L or ${AUTO_TANK_PCT} % of the tank = ${autoThresholdL(tank)} L`
+  const base = `Default = ${DEFAULT_FILL_DRAIN_L} L`
+  if (tank && DEFAULT_FILL_DRAIN_L > tank * 0.25) return `${base} (${r1((DEFAULT_FILL_DRAIN_L / tank) * 100)} % of this ${tank} L tank: set an own value for a smaller limit)`
+  return base
 }
 
 /**
@@ -80,9 +84,9 @@ export function resolveThresholds(setting, cal, { override = null, ruleL = null 
   return { fillL, drainL, cleanL: Math.min(fillL, drainL), autoL, source }
 }
 
-export const THRESHOLD_SOURCE_TEXT = Object.freeze({ report: 'for all vehicles', own: 'own', rule: 'alert rule', auto: 'auto' })
+export const THRESHOLD_SOURCE_TEXT = Object.freeze({ report: 'for all vehicles', own: 'own', rule: 'alert rule', auto: 'default' })
 
-/** "8 L (own)", "Fill 10 L / drain 6 L (own)", "5 L (auto)". */
+/** "8 L (own)", "Fill 10 L / drain 6 L (own)", "15 L (default)". */
 export function thresholdText(t) {
   if (!t) return '—'
   const src = THRESHOLD_SOURCE_TEXT[t.source] ?? t.source

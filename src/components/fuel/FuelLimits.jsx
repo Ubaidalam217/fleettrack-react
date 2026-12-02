@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Gauge, History } from 'lucide-react'
 import { saveFuelLimits } from '../../data/fuel'
 import { handleApiError } from '../../pages/settings/pageChrome'
-import { autoHint, checkLimits, DEFAULT_TOLERANCE_PCT, LIMIT_RANGES, thresholdText } from '../../utils/fuelLimits'
+import { autoHint, checkLimits, DEFAULT_FILL_DRAIN_L, DEFAULT_TOLERANCE_PCT, LIMIT_RANGES, thresholdText } from '../../utils/fuelLimits'
 
 /**
  * A vehicle's own fuel limits (client / lead, 2026-11-30): the fill / drain threshold (empty =
- * Auto: 5 L or 2 % of the tank) and the expected consumption with its tolerance (empty = no
+ * the default 15 L, DEFAULT_FILL_DRAIN_L) and the expected consumption with its tolerance (empty = no
  * check). `FuelLimitsFields` is the four inputs, used by the calibration dialog; `FuelLimits`
  * is the block with its own Save, used in the vehicle's Fuel section (Vehicle information and
  * the Settings › Master › Fuel row). The rules are src/utils/fuelLimits.js.
@@ -31,7 +31,7 @@ const CSS = `
 `
 
 const FIELDS = [
-  { key: 'fillThresholdL', label: 'Fill/Drain threshold (L)', placeholder: 'Auto', unit: 'L' },
+  { key: 'fillThresholdL', label: 'Fill/Drain threshold (L)', placeholder: `${DEFAULT_FILL_DRAIN_L} (default)`, unit: 'L' },
   { key: 'drainThresholdL', label: 'Drain threshold (L)', placeholder: 'Same as fill', unit: 'L' },
   { key: 'expectedLPer100Km', label: 'Expected (L/100 km)', placeholder: 'No check', unit: 'L/100 km' },
   { key: 'tolerancePct', label: 'Tolerance (%)', placeholder: String(DEFAULT_TOLERANCE_PCT), unit: '%' },

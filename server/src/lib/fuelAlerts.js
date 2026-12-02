@@ -12,8 +12,8 @@
  *   fuel_fill   a fill: the level rises by at least the vehicle's fill threshold
  *
  *   The threshold (2026-11-30, src/utils/fuelLimits.js): the vehicle's own value, else the
- *   rule's `litres` when the rule has one (rules saved before then have 15 L), else AUTO =
- *   max(5 L, 2 % of the tank). The series is cleaned with the same threshold as the Fuel
+ *   rule's `litres` when the rule has one (rules saved before then have 15 L), else the
+ *   default 15 L (DEFAULT_FILL_DRAIN_L, 2026-12-02). The series is cleaned with the same threshold as the Fuel
  *   Report, so the report and the alerts agree.
  *   low_fuel    the level is under `litres`, or under `percent` of the tank
  *   fuel_fault  readings outside the vehicle's calibration (client, 2026-11-27):
@@ -264,7 +264,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
       const base = { alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, vehicleId: v.id, driverId: v.driver?.id ?? null }
       let next
 
-      // The vehicle's own thresholds (else the rule's litres, else AUTO); the series is cleaned with
+      // The vehicle's own thresholds (else the rule's litres, else the default 15 L); the series is cleaned with
       // the smaller of fill / drain, as in the Fuel Report.
       const floorTs = floors.get(v.id) ?? null
       const th = resolveThresholds(settings.get(v.id) ?? null, cal, { ruleL: alert.type === 'low_fuel' ? null : Number(p.litres) || null })

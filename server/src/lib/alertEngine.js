@@ -115,7 +115,7 @@ export const TYPES = Object.freeze({
   panic:          { label: 'Panic (SOS)',    defaults: {}, severity: 'Critical' },
   // Client, 2026-11-24: fuel, from the stored fuel readings and each vehicle's
   // calibration (lib/fuelAlerts.js runs these, after each Uffizio poll).
-  // litres null (2026-11-30): each vehicle's own threshold, else AUTO = max(5 L, 2 % of the tank).
+  // litres null (2026-11-30): each vehicle's own threshold, else the default 15 L (src/utils/fuelLimits.js).
   fuel_theft:     { label: 'Fuel Drain / Theft', defaults: { litres: null, allowanceLph: 0 }, severity: 'High' },
   fuel_fill:      { label: 'Fuel Fill',      defaults: { litres: null }, severity: 'Low' },
   low_fuel:       { label: 'Low Fuel',       defaults: { litres: null, percent: 15 } },

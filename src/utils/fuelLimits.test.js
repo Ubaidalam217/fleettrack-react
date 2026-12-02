@@ -1,37 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import {
-  autoThresholdL, autoHint, resolveThresholds, thresholdText, expectedOf, diffPct, isAbnormal, checkLimits,
+  autoThresholdL, autoHint, resolveThresholds, DEFAULT_FILL_DRAIN_L, thresholdText, expectedOf, diffPct, isAbnormal, checkLimits,
 } from './fuelLimits'
 
-describe('AUTO threshold: max(5 L, 2 % of the tank)', () => {
-  it('5 L for a small or unknown tank, 2 % for a big one', () => {
-    expect(autoThresholdL(null)).toBe(5)
-    expect(autoThresholdL(0)).toBe(5)
-    expect(autoThresholdL(100)).toBe(5)
-    expect(autoThresholdL(250)).toBe(5)
-    expect(autoThresholdL(500)).toBe(10)
-    expect(autoThresholdL(1200)).toBe(24)
+describe('default threshold: 15 L for every vehicle (client, 2026-12-02)', () => {
+  it('15 L whatever the tank', () => {
+    for (const tank of [null, 0, 45, 100, 500, 1200]) expect(autoThresholdL(tank)).toBe(15)
+    expect(DEFAULT_FILL_DRAIN_L).toBe(15)
   })
-  it('the hint names the figure', () => {
-    expect(autoHint(500)).toBe('Auto = 5 L or 2 % of the tank = 10 L')
-    expect(autoHint(null)).toMatch(/^Auto = 5 L \(no tank capacity/)
+  it('the hint names the figure, and says when it is a big share of a small tank', () => {
+    expect(autoHint(500)).toBe('Default = 15 L')
+    expect(autoHint(null)).toBe('Default = 15 L')
+    expect(autoHint(45)).toBe('Default = 15 L (33.3 % of this 45 L tank: set an own value for a smaller limit)')
   })
 })
 
 describe('resolveThresholds', () => {
-  const cal = { tankCapacityL: 600 } // AUTO 12 L
-  it('no setting: AUTO', () => {
-    expect(resolveThresholds(null, cal)).toEqual({ fillL: 12, drainL: 12, cleanL: 12, autoL: 12, source: 'auto' })
-    expect(resolveThresholds({ fillThresholdL: null }, null)).toMatchObject({ fillL: 5, drainL: 5, source: 'auto' })
+  const cal = { tankCapacityL: 600 } // default 15 L
+  it('no setting: the default', () => {
+    expect(resolveThresholds(null, cal)).toEqual({ fillL: 15, drainL: 15, cleanL: 15, autoL: 15, source: 'auto' })
+    expect(resolveThresholds({ fillThresholdL: null }, null)).toMatchObject({ fillL: 15, drainL: 15, source: 'auto' })
   })
   it('own value for both; drain empty = fill', () => {
     expect(resolveThresholds({ fillThresholdL: 8 }, cal)).toMatchObject({ fillL: 8, drainL: 8, cleanL: 8, source: 'own' })
   })
   it('a drain different from the fill; cleaning uses the smaller', () => {
     expect(resolveThresholds({ fillThresholdL: 10, drainThresholdL: 4 }, cal)).toMatchObject({ fillL: 10, drainL: 4, cleanL: 4, source: 'own' })
-    // Only a drain value: the fill falls back to the rule, else AUTO.
-    expect(resolveThresholds({ drainThresholdL: 4 }, cal)).toMatchObject({ fillL: 12, drainL: 4 })
-    expect(resolveThresholds({ drainThresholdL: 4 }, cal, { ruleL: 15 })).toMatchObject({ fillL: 15, drainL: 4 })
+    // Only a drain value: the fill falls back to the rule, else the default.
+    expect(resolveThresholds({ drainThresholdL: 4 }, cal)).toMatchObject({ fillL: 15, drainL: 4 })
+    expect(resolveThresholds({ drainThresholdL: 4 }, cal, { ruleL: 20 })).toMatchObject({ fillL: 20, drainL: 4 })
   })
   it('the rule’s litres only when the vehicle has none; the report’s value overrides all', () => {
     expect(resolveThresholds(null, cal, { ruleL: 15 })).toMatchObject({ fillL: 15, drainL: 15, source: 'rule' })
@@ -41,7 +38,7 @@ describe('resolveThresholds', () => {
   it('text', () => {
     expect(thresholdText(resolveThresholds({ fillThresholdL: 8 }, cal))).toBe('8 L (own)')
     expect(thresholdText(resolveThresholds({ fillThresholdL: 10, drainThresholdL: 4 }, cal))).toBe('Fill 10 L / drain 4 L (own)')
-    expect(thresholdText(resolveThresholds(null, cal))).toBe('12 L (auto)')
+    expect(thresholdText(resolveThresholds(null, cal))).toBe('15 L (default)')
   })
 })
 

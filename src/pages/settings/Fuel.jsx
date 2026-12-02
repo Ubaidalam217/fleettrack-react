@@ -11,6 +11,7 @@ import { useVehicles, useCompanies } from '../../data/settings'
 import { vehicleLabel } from '../../utils/vehicleLabel'
 import { fetchFuelOverview, removeFuelCalibration } from '../../data/fuel'
 import { fmtLitres, fmtRaw, flagText, tankShareText } from '../../utils/fuelFormat'
+import { thresholdText } from '../../utils/fuelLimits'
 import UffizioCard from './UffizioCard'
 import FuelCalibrationDialog from './FuelCalibrationDialog'
 import FuelSection, { calibrationText } from '../../components/tracking/FuelSection'
@@ -169,7 +170,8 @@ export default function Fuel(props) {
                             </td>
                             <td>
                               {v.calibration
-                                ? <><div>{calibrationText(v.calibration)}</div><div className="fu-sub">{v.calibration.fileName || 'typed in'}{v.calibration.createdByName ? ` · ${v.calibration.createdByName}` : ''}</div></>
+                                ? <><div>{calibrationText(v.calibration)}</div><div className="fu-sub">{v.calibration.fileName || 'typed in'}{v.calibration.createdByName ? ` · ${v.calibration.createdByName}` : ''}</div>
+                                  {v.limits?.thresholds && <div className="fu-sub">Fill / drain at {thresholdText(v.limits.thresholds)}</div>}</>
                                 : pill('#d97706', 'Not calibrated')}
                             </td>
                             <td style={{ whiteSpace: 'nowrap' }}>

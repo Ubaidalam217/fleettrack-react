@@ -13,7 +13,7 @@ import { useFuelReport } from '../../hooks/useFuelReport'
 import { IS_REAL } from '../../data/mode'
 import { fmtLitres } from '../../utils/fuelFormat'
 import { locationUrl } from '../../utils/mapLink'
-import { AUTO_MIN_L, AUTO_TANK_PCT } from '../../utils/fuelLimits'
+import { DEFAULT_FILL_DRAIN_L } from '../../utils/fuelLimits'
 import { ReportSkeleton } from '../../components/Skeleton'
 import {
   FD_SUMMARY_COLUMNS, EVENT_COLUMNS, EVENT_FILTERS, fillDrainSummaryRows, eventRows, eventTotals, fmtTime, fmtDay, plain, plainRow, pdfColumns,
@@ -51,7 +51,7 @@ export default function FuelFillDrainReport(props) {
     ['Vehicles', f.allSelected ? 'All fuel vehicles' : f.selectionLabel],
     ['From', fmtDay(report.range.from)],
     ['To', fmtDay(report.range.to)],
-    ['Fill / drain threshold', report.thresholdL ? `${report.thresholdL} L (for all vehicles)` : `Each vehicle's own (Auto = ${AUTO_MIN_L} L or ${AUTO_TANK_PCT} % of the tank)`],
+    ['Fill / drain threshold', report.thresholdL ? `${report.thresholdL} L (for all vehicles)` : `Each vehicle's own (default ${DEFAULT_FILL_DRAIN_L} L)`],
     ['Events', kindLabel],
     ...(report.allowanceLph ? [['Consumption allowance', `${report.allowanceLph} L/h`]] : []),
   ] : []
@@ -79,10 +79,10 @@ export default function FuelFillDrainReport(props) {
         <>
           <FuelFilterBar
             f={f} idp="fd"
-            footnote={`Any fall or rise of the threshold between two readings counts: while moving, at idle, stopped, between trips or after a gap in the data. Threshold empty = each vehicle’s own (Settings › Master › Fuel › Limits), else Auto = ${AUTO_MIN_L} L or ${AUTO_TANK_PCT} % of the tank.`}
+            footnote={`Any fall or rise of the threshold between two readings counts: while moving, at idle, stopped, between trips or after a gap in the data. Threshold empty = each vehicle’s own (Settings › Master › Fuel › Limits), else the default ${DEFAULT_FILL_DRAIN_L} L.`}
           >
             <div>
-              <label style={LABEL} htmlFor="fd-th" title="Empty: each vehicle uses its own fill / drain threshold (Settings › Master › Fuel › Limits), else Auto = 5 L or 2 % of the tank. A number here is used for every vehicle in this run.">THRESHOLD FOR ALL VEHICLES (L)</label>
+              <label style={LABEL} htmlFor="fd-th" title={`Empty: each vehicle uses its own fill / drain threshold (Settings › Master › Fuel › Limits), else the default ${DEFAULT_FILL_DRAIN_L} L. A number here is used for every vehicle in this run.`}>THRESHOLD FOR ALL VEHICLES (L)</label>
               <input id="fd-th" type="number" min="1" max="1000" step="1" style={FIELD} value={f.threshold} placeholder="Empty = each vehicle’s own" onChange={e => f.setThreshold(e.target.value)} />
             </div>
             <div>
