@@ -96,3 +96,19 @@ describe('locationUrl', () => {
     expect(locationUrl({ lat: null, lng: 1 })).toBeNull()
   })
 })
+
+describe('buildEventReport: end, duration and distance (client, 2026-12-02)', () => {
+  const iso = i => new Date((t0 + i * 60) * 1000).toISOString()
+  const rowOf = r => r.vehicles[0].dates[0].rows[0]
+  it('a lasting event gets its end, duration and km off the messages; the stored ones win', () => {
+    const over = rowOf(buildEventReport([event({ type: 'overspeed', occurredAt: iso(5), endedAt: iso(15) })], trip(), { vehicles }))
+    expect(over).toMatchObject({ lasting: true, toTs: t0 + 15 * 60, durationSec: 600, endLat: 24.4 + 14 * 0.005 })
+    expect(over.distanceKm).toBeGreaterThan(5)
+    const stored = rowOf(buildEventReport([event({ type: 'overspeed', occurredAt: iso(5), endedAt: iso(15), durationSec: 600, endLat: 25, endLng: 55, distanceKm: 4.2 })], trip(), { vehicles }))
+    expect(stored).toMatchObject({ endLat: 25, endLng: 55, distanceKm: 4.2 })
+  })
+  it('one still going on, and a single-point event, have none', () => {
+    expect(rowOf(buildEventReport([event({ type: 'overspeed', occurredAt: iso(5) })], trip(), { vehicles }))).toMatchObject({ lasting: true, toTs: null, distanceKm: null, endLat: null })
+    expect(rowOf(buildEventReport([event()], trip(), { vehicles }))).toMatchObject({ lasting: false, toTs: null, distanceKm: null })
+  })
+})

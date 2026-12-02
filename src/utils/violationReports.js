@@ -147,6 +147,9 @@ export function buildViolations(events, byDevice, opts = {}) {
       speed: ep.speed,
       lat: ep.lat,
       lng: ep.lng,
+      endLat: ep.endLat ?? null,
+      endLng: ep.endLng ?? null,
+      distanceKm: ep.distanceKm ?? null,
       source: ep.source,
       asset,
       site,
@@ -179,13 +182,15 @@ const entityOf = (v, by) => (by === 'driver' ? v.driver : v.asset)
 export function violationTotals(violations) {
   let durationSec = 0
   let maxSpeed = null
+  let distanceKm = null // null until a violation has a known distance
   const events = new Set()
   for (const v of violations) {
     durationSec += v.durationSec || 0
+    if (typeof v.distanceKm === 'number' && Number.isFinite(v.distanceKm)) distanceKm = (distanceKm ?? 0) + v.distanceKm
     if (v.speed != null && (maxSpeed === null || v.speed > maxSpeed)) maxSpeed = v.speed
     events.add(v.event)
   }
-  return { count: violations.length, durationSec, maxSpeed, events: events.size }
+  return { count: violations.length, durationSec, maxSpeed, distanceKm, events: events.size }
 }
 
 /**
@@ -212,11 +217,12 @@ export function summaryDays(violations) {
       const k = `${v.driverKey}\u0000${v.deviceId}\u0000${v.event}`
       let l = lines.get(k)
       if (!l) {
-        l = { key: `${d.dayKey}-${k}`, driver: v.driver, driverKey: v.driverKey, site: v.site, asset: v.asset, event: v.event, durationSec: 0, count: 0, maxSpeed: null }
+        l = { key: `${d.dayKey}-${k}`, driver: v.driver, driverKey: v.driverKey, site: v.site, asset: v.asset, event: v.event, durationSec: 0, count: 0, maxSpeed: null, distanceKm: null }
         lines.set(k, l)
       }
       l.durationSec += v.durationSec || 0
       l.count += 1
+      if (typeof v.distanceKm === 'number' && Number.isFinite(v.distanceKm)) l.distanceKm = (l.distanceKm ?? 0) + v.distanceKm
       if (v.speed != null && (l.maxSpeed === null || v.speed > l.maxSpeed)) l.maxSpeed = v.speed
     }
     const rows = [...lines.values()].sort((a, b) =>
@@ -224,7 +230,10 @@ export function summaryDays(violations) {
     return {
       ...d,
       lines: rows,
-      totals: { lines: rows.length, durationSec: rows.reduce((s, l) => s + l.durationSec, 0), count: d.rows.length },
+      totals: {
+        lines: rows.length, durationSec: rows.reduce((s, l) => s + l.durationSec, 0), count: d.rows.length,
+        distanceKm: rows.some(l => l.distanceKm !== null) ? rows.reduce((s, l) => s + (l.distanceKm ?? 0), 0) : null,
+      },
     }
   })
 }

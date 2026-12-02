@@ -15,9 +15,11 @@ import { ALERT_TYPES, ALERT_SEVERITIES, alertTypeLabel, driverNameForDevice } fr
 import { fetchAlertEventsInRange } from '../../data/alertEvents'
 import { IS_REAL } from '../../data/mode'
 import {
-  fetchMovementMessages, resolveReportLocations, rowLocation, formatDateTime, formatPrintDate, isAbortError,
+  fetchMovementMessages, resolveReportLocations, rowLocation, formatDateTime, formatTime, formatPrintDate, isAbortError,
 } from '../../utils/movementReport'
 import { buildEventReport } from '../../utils/eventOccurrence'
+import { resolveRowLocations } from '../../utils/reportLocations'
+import { hhmmss } from '../../utils/violationReports'
 import { locationUrl } from '../../utils/mapLink'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import { ReportSkeleton } from '../../components/Skeleton'
@@ -76,24 +78,34 @@ function presetRange(key, now = new Date()) {
 
 const SEVERITY_COLOR = { Low: '#64748b', Medium: '#d97706', High: '#ea580c', Critical: '#dc2626' }
 
+// Client, 2026-12-02: a lasting event shows its end (To), Duration and the km
+// driven during it; End Location is in the column picker, off until chosen
+// (the page is already wide).
 const COLUMNS = [
-  { key: 'time',     label: 'Time',                width: '7%',  pdf: 5 },
-  { key: 'alert',    label: 'Alert',               width: '10%', pdf: 8 },
+  { key: 'time',     label: 'Time',                width: '6%',  pdf: 5 },
+  { key: 'to',       label: 'To',                  width: '6%',  pdf: 5 },
+  { key: 'alert',    label: 'Alert',               width: '9%',  pdf: 8 },
   { key: 'severity', label: 'Severity',            width: '6%',  pdf: 5 },
-  { key: 'message',  label: 'Details',             width: '16%', pdf: 13 },
-  { key: 'status',   label: 'Status',              width: '9%',  pdf: 8 },
-  { key: 'speed',    label: 'Speed (km/h)',        width: '6%',  pdf: 5, align: 'right' },
-  { key: 'odo',      label: 'Cumulative Odo (km)', width: '7%',  pdf: 6, align: 'right' },
-  { key: 'driverId', label: 'Driver ID',           width: '9%',  pdf: 7 },
-  { key: 'location', label: 'Location',            width: '30%', pdf: 22, locate: true },
+  { key: 'message',  label: 'Details',             width: '13%', pdf: 12 },
+  { key: 'status',   label: 'Status',              width: '8%',  pdf: 7 },
+  { key: 'speed',    label: 'Speed (km/h)',        width: '5%',  pdf: 5, align: 'right' },
+  { key: 'duration', label: 'Duration',            width: '7%',  pdf: 5, align: 'right' },
+  { key: 'distance', label: 'Distance (km)',       width: '6%',  pdf: 5, align: 'right' },
+  { key: 'odo',      label: 'Cumulative Odo (km)', width: '6%',  pdf: 6, align: 'right' },
+  { key: 'driverId', label: 'Driver ID',           width: '8%',  pdf: 7 },
+  { key: 'location', label: 'Location',            width: '20%', pdf: 18, locate: true },
+  { key: 'endLocation', label: 'End Location',     width: '18%', pdf: 16 },
 ]
+const DEFAULT_HIDDEN = ['endLocation']
+const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString()
 
 /** Which events an Uffizio vehicle can have (client, 2026-11-26). */
 const EVENT_UFFIZIO_NOTE = 'Events of vehicles reporting about every 2 minutes: the fuel alerts FleetmaxX raises from their readings (fill, drain, low fuel, faulty sensor reading). No other events are received for them; speed and idle alerts are not raised from 2-minute samples, and SOS shows on the Live Map only.'
 
 export default function EventOccurrenceReport(props) {
   const title = useReportTitle('Event Occurrence Report')
-  const [hiddenCols, setHiddenCols] = useHiddenColumns('event-occurrence')
+  const [hiddenCols, setHiddenCols] = useHiddenColumns('event-occurrence', DEFAULT_HIDDEN)
+  const showEnd = !hiddenCols.has('endLocation')
   const shownCols = useVisibleColumns(COLUMNS, hiddenCols)
   // With the Uffizio vehicles (client, 2026-11-26): their fuel alerts, by vehicle.
   const { data } = useFlespiData({ withUffizio: true })
@@ -211,6 +223,27 @@ export default function EventOccurrenceReport(props) {
     return () => { live = false }
   }, [report])
 
+  // End Location, only while that column is shown: the end points, filled in place.
+  useEffect(() => {
+    if (!report?.totalRows || !showEnd) return
+    // Stand-ins holding only the end point, so the start points are not looked up twice.
+    const ends = report.vehicles.flatMap(v => v.dates.flatMap(d => d.rows))
+      .filter(r => r.endLat != null && r.endLng != null)
+      .map(r => ({ row: r, endLat: r.endLat, endLng: r.endLng }))
+    if (!ends.length) return
+    const controller = new AbortController()
+    resolveRowLocations([{ rows: ends }], {
+      limit: IS_REAL ? 2000 : 200,
+      signal: controller.signal,
+      onChunk: () => {
+        if (controller.signal.aborted) return
+        for (const e of ends) if (e.endLocationText) e.row.endLocationText = e.endLocationText
+        setGeoTick(t => t + 1)
+      },
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [report, showEnd])
+
   const groups = useMemo(() => {
     if (!report) return []
     return report.vehicles.map(v => ({
@@ -227,6 +260,13 @@ export default function EventOccurrenceReport(props) {
             deviceId: v.deviceId,
             location,
             odo: r.odoKm != null ? r.odoKm.toFixed(3) : '—',
+            // A single-point event leaves these empty; a lasting one still going on shows '—'.
+            to: r.toTs != null ? (sameDay(r.ts, r.toTs) ? formatTime(r.toTs) : formatDateTime(r.toTs)) : r.lasting ? '—' : '',
+            duration: r.toTs != null && r.durationSec != null ? hhmmss(r.durationSec) : r.lasting ? '—' : '',
+            distance: r.distanceKm != null ? r.distanceKm.toFixed(1) : r.lasting ? '—' : '',
+            endLocation: !r.lasting ? ''
+              : r.endLocationText ? r.endLocationText.replace(/;\s*$/, '')
+                : r.endLat != null && r.endLng != null ? `${r.endLat.toFixed(5)}, ${r.endLng.toFixed(5)}` : '—',
             dateTime: formatDateTime(r.ts),
             mapUrl: locationUrl({ lat: r.lat, lng: r.lng, vehicle: v.vehicleId, time: formatDateTime(r.ts), address: location }),
             cellStyle: { severity: { color: SEVERITY_COLOR[r.severity], fontWeight: 700 }, alert: { fontWeight: 700 } },
@@ -405,7 +445,7 @@ export default function EventOccurrenceReport(props) {
             // Client, 2026-11-10: the violation on the map from where it began to where it ended.
             onLocate={r => setLocated({
               deviceId: r.deviceId, vehicle: r.vehicle, type: r.alertType, ts: r.ts, message: r.message, severity: r.severity, lat: r.lat, lng: r.lng,
-              endedAt: r.endedAt, durationSec: r.durationSec, peakValue: r.peakValue, value: r.value,
+              endedAt: r.endedAt, durationSec: r.durationSec, peakValue: r.peakValue, value: r.value, distanceKm: r.distanceKm,
             })}
             emptyText="No alerts were raised for this selection."
           />

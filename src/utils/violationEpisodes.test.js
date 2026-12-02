@@ -8,7 +8,7 @@ const m = (s, speed, o = {}) => ({ timestamp: T0 + s, 'position.speed': speed, '
 describe('violationEpisode', () => {
   it('takes the end, duration and peak the engine stored', () => {
     const e = { type: 'overspeed', occurredAt: iso(10), endedAt: iso(40), durationSec: 30, peakValue: 131.4, value: 125, lat: 24.1, lng: 54.1 }
-    expect(violationEpisode(e, [])).toEqual({ fromTs: T0 + 10, toTs: T0 + 40, durationSec: 30, speed: 131.4, lat: 24.1, lng: 54.1, source: 'stored' })
+    expect(violationEpisode(e, [])).toEqual({ fromTs: T0 + 10, toTs: T0 + 40, durationSec: 30, speed: 131.4, lat: 24.1, lng: 54.1, endLat: null, endLng: null, distanceKm: null, source: 'stored' })
   })
 
   it('reads an older over speed back from the messages, with the 5 km/h hysteresis', () => {
@@ -47,7 +47,7 @@ describe('violationEpisode', () => {
   it('gives an instant event its moment and the speed then', () => {
     const msgs = [m(0, 50), m(100, 64)]
     const ep = violationEpisode({ type: 'custom', occurredAt: iso(110) }, msgs)
-    expect(ep).toEqual({ fromTs: T0 + 110, toTs: T0 + 110, durationSec: 0, speed: 64, lat: 24.4, lng: 54.5, source: 'moment' })
+    expect(ep).toEqual({ fromTs: T0 + 110, toTs: T0 + 110, durationSec: 0, speed: 64, lat: 24.4, lng: 54.5, endLat: null, endLng: null, distanceKm: null, source: 'moment' })
     // No tracking at all: the moment, and no speed.
     expect(violationEpisode({ type: 'temperature', occurredAt: iso(5) }, [])).toMatchObject({ durationSec: 0, speed: null, source: 'moment' })
     // An over speed with no matching reading keeps its own value.
@@ -96,5 +96,25 @@ describe('message helpers', () => {
     expect(messageAt(msgs, T0 + 2500)).toBe(null)
     expect(maxSpeedBetween(msgs, T0, T0 + 100)).toBe(20)
     expect(maxSpeedBetween(msgs, T0 + 1, T0 + 99)).toBe(null)
+  })
+})
+
+describe('violationEpisode: end place and distance (client, 2026-12-02)', () => {
+  const pos = (s, speed, lat, mileage) => m(s, speed, { 'position.latitude': lat, 'vehicle.mileage': mileage })
+  it('takes the stored end place and km first', () => {
+    const e = { type: 'overspeed', occurredAt: iso(10), endedAt: iso(40), peakValue: 131, lat: 24.1, lng: 54.1, endLat: 24.2, endLng: 54.2, distanceKm: 3.4 }
+    expect(violationEpisode(e, [pos(10, 130, 24.3, 100), pos(40, 100, 24.31, 109)])).toMatchObject({ endLat: 24.2, endLng: 54.2, distanceKm: 3.4 })
+  })
+  it('else reads them off the messages with the odometer-first stepper', () => {
+    const e = { type: 'overspeed', occurredAt: iso(30), endedAt: iso(150) }
+    const msgs = [pos(0, 100, 24.40, 1000), pos(30, 125, 24.41, 1001), pos(90, 140, 24.42, 1002.2), pos(150, 110, 24.43, 1003.5), pos(200, 90, 24.5, 1010)]
+    const ep = violationEpisode(e, msgs)
+    expect(ep.endLat).toBe(24.43)
+    expect(ep.distanceKm).toBeCloseTo(2.5, 5)
+  })
+  it('a track-read idle is 0 km; a moment has none', () => {
+    const msgs = [m(0, 30), m(60, 1, { 'position.latitude': 24.401 }), m(120, 1, { 'position.latitude': 24.402 }), m(180, 30)]
+    expect(violationEpisode({ type: 'idle', occurredAt: iso(100) }, msgs)).toMatchObject({ source: 'track', distanceKm: 0, endLat: 24.4 })
+    expect(violationEpisode({ type: 'custom', occurredAt: iso(110) }, msgs)).toMatchObject({ endLat: null, distanceKm: null })
   })
 })

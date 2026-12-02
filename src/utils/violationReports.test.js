@@ -95,7 +95,7 @@ describe('violationReports', () => {
     const days = detailDays(buildViolations(events, null, opts), { by: 'driver' })
     expect(days.map(d => d.label)).toEqual(['01 Nov, 2026', '02 Nov, 2026'])
     expect(days[0].rows.map(r => r.key)).toEqual(['c', 'a', 'b']) // "No driver" < "Werede"
-    expect(days[0].totals).toEqual({ count: 3, durationSec: 49, maxSpeed: 94, events: 2 })
+    expect(days[0].totals).toMatchObject({ count: 3, durationSec: 49, maxSpeed: 94, events: 2 })
     const byAsset = detailDays(buildViolations(events, null, opts), { by: 'vehicle' })
     expect(byAsset[0].rows.map(r => r.key)).toEqual(['c', 'a', 'b']) // Actros < Kenworth
   })
@@ -108,7 +108,7 @@ describe('violationReports', () => {
       ['Kenworth-9072', 'Adnoc-over-speed', 'Werede', 1, 34, 94],
       ['Kenworth-9072', 'Adnoc-over-speed-alarm', 'Werede', 2, 26, 90],
     ])
-    expect(days[0].totals).toEqual({ lines: 3, durationSec: 69, count: 4 })
+    expect(days[0].totals).toMatchObject({ lines: 3, durationSec: 69, count: 4 })
     expect(violationTotals(buildViolations(more, null, opts))).toMatchObject({ count: 5, events: 2 })
   })
 
@@ -120,5 +120,20 @@ describe('violationReports', () => {
     ])
     const bySite = statisticsDays(buildViolations(events, null, opts), { by: 'vehicle' })
     expect(bySite[0].categories.map(c => c.category)).toEqual(['Yard 1', UNCATEGORIZED])
+  })
+})
+
+describe('violation distance totals (client, 2026-12-02)', () => {
+  it('sums the known km per day and per summary line; none known stays null', () => {
+    const withKm = [
+      ev('k1', { occurredAt: iso('03', '08:00:00'), endedAt: iso('03', '08:01:00'), distanceKm: 1.2, driver: { id: 'd1', name: 'Werede' } }),
+      ev('k2', { occurredAt: iso('03', '09:00:00'), endedAt: iso('03', '09:02:00'), distanceKm: 2.3, driver: { id: 'd1', name: 'Werede' } }),
+      ev('k3', { occurredAt: iso('03', '10:00:00'), endedAt: iso('03', '10:01:00'), driver: { id: 'd1', name: 'Werede' } }),
+    ]
+    const built = buildViolations(withKm, null, opts)
+    expect(built.map(v => v.distanceKm)).toEqual([1.2, 2.3, null])
+    expect(violationTotals(built).distanceKm).toBeCloseTo(3.5, 5)
+    expect(summaryDays(built)[0].lines[0].distanceKm).toBeCloseTo(3.5, 5)
+    expect(violationTotals(buildViolations(events, null, opts)).distanceKm).toBeNull()
   })
 })

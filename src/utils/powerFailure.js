@@ -40,6 +40,7 @@
  */
 
 import { vehicleLabel } from './vehicleLabel.js'
+import { createSpanIndex } from './eventSpan.js'
 
 export const DEFAULT_POWER_OPTS = Object.freeze({
   cutBelowV: 6,
@@ -55,6 +56,10 @@ export const POWER_FIELDS = [
   'engine.ignition.status',
   'position.latitude',
   'position.longitude',
+  // The km driven while the power was off (utils/eventSpan.js, the Daywise rule).
+  'position.speed',
+  'position.valid',
+  'vehicle.mileage',
 ].join(',')
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -85,7 +90,9 @@ export const hasPowerReading = m => voltOf(m) !== null || statusOf(m) !== null
  * @param {object[]} messages
  * @param {object} [opts]  { cutBelowV, periodEndTs }
  * @returns {object[]} cuts: { startTs, endTs, open, beforePeriod, durationSec,
- *          minVoltage, batteryV, ignition, lat, lng }
+ *          minVoltage, batteryV, ignition, lat, lng, endLat, endLng, distanceKm }
+ *          endLat / endLng / distanceKm: where the power came back and the km
+ *          driven while it was off; null while the cut is still open.
  */
 export function derivePowerCuts(messages, opts = {}) {
   const cutBelowV = num(opts.cutBelowV) ?? DEFAULT_POWER_OPTS.cutBelowV
@@ -140,6 +147,13 @@ export function derivePowerCuts(messages, opts = {}) {
     cut.open = true
     cut.durationSec = end - cut.startTs
     cuts.push(cut)
+  }
+  const span = cuts.length ? createSpanIndex(msgs) : null
+  for (const c of cuts) {
+    const s = c.open ? null : span(c.startTs, c.endTs)
+    c.endLat = s?.endLat ?? null
+    c.endLng = s?.endLng ?? null
+    c.distanceKm = s?.distanceKm ?? null
   }
   return cuts
 }

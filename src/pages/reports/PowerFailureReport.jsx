@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { vehicleLabel, flespiNameNote } from '../../utils/vehicleLabel'
 import { FileDown, FileSpreadsheet, Printer, X, AlertTriangle } from 'lucide-react'
 import ReportFrame from '../../components/reports/ReportFrame'
@@ -14,6 +14,8 @@ import { useReportTitle, fileNameOf } from '../../components/reports/useReportTi
 import { hms } from '../../utils/usageReports'
 import { localDay } from '../../utils/violationOverview'
 import { DEFAULT_POWER_OPTS, POWER_FIELDS, powerCutsByVehicle, cutsByDay } from '../../utils/powerFailure'
+import { resolveRowLocations } from '../../utils/reportLocations'
+import { IS_REAL } from '../../data/mode'
 
 /**
  * Power Failure Report, in the layout of the client's Ctrack sample
@@ -35,7 +37,7 @@ import { DEFAULT_POWER_OPTS, POWER_FIELDS, powerCutsByVehicle, cutsByDay } from 
 
 const TITLE = 'Power Failure Report'
 const FILE = 'Power_Failure_Report'
-const DESC = 'Each time a tracker lost its external power: from when, until when and for how long.'
+const DESC = 'Each time a tracker lost its external power: from when, until when, for how long, where it began and the distance driven without power.'
 const MAX_RANGE_DAYS = 31
 // The sample's page (7 x 11 in) and where its tables sit.
 const PAGE = { w: 504, h: 792 }
@@ -59,12 +61,17 @@ const toCell = (startTs, endTs) => {
   return day === localDay(startTs) ? clock(endTs) : `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)} ${clock(endTs)}`
 }
 
+// Client, 2026-12-02: where the cut began and the km driven while the power
+// was off, after the sample's four columns.
 const DAY_COLS = [
-  { key: 'asset',    label: 'Asset',    w: 172 },
-  { key: 'from',     label: 'From',     w: 82, align: 'right' },
-  { key: 'to',       label: 'To',       w: 140, align: 'right' },
-  { key: 'duration', label: 'Duration', w: 58, align: 'right' },
+  { key: 'asset',    label: 'Asset',    w: 96 },
+  { key: 'from',     label: 'From',     w: 56, align: 'right' },
+  { key: 'to',       label: 'To',       w: 82, align: 'right' },
+  { key: 'duration', label: 'Duration', w: 50, align: 'right' },
+  { key: 'location', label: 'Location', w: 128 },
+  { key: 'distance', label: 'Distance (km)', w: 40, align: 'right' },
 ]
+const coords = (lat, lng) => (lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '')
 const SUMMARY_COLS = [
   { key: 'asset',    label: 'Asset',              w: 180 },
   { key: 'count',    label: 'No. of Occurrences', w: 104, align: 'right' },
@@ -108,6 +115,7 @@ export default function PowerFailureReport(props) {
   const [raw, setRaw] = useState(null)        // { byDevice, applied }
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState(null)
+  const [geoTick, setGeoTick] = useState(0)
   const abortRef = useRef(null)
   const busy = progress !== null
 
@@ -186,7 +194,7 @@ export default function PowerFailureReport(props) {
       headingColor: [0, 0, 0],
       headingSize: 9.8,
       ...DAY_TABLE,
-      minWidth: 560,
+      minWidth: 700,
       columns: DAY_COLS,
       rows: [
         ...d.cuts.map(c => ({
@@ -195,6 +203,8 @@ export default function PowerFailureReport(props) {
           from: c.beforePeriod ? `${clock(c.startTs)} (already off)` : clock(c.startTs),
           to: c.open ? '(still off)' : toCell(c.startTs, c.endTs),
           duration: hms(c.durationSec),
+          location: c.locationText ? c.locationText.replace(/;\s*$/, '') : coords(c.lat, c.lng) || '—',
+          distance: Number.isFinite(c.distanceKm) ? c.distanceKm.toFixed(1) : '—',
         })),
         { key: `${d.day}-total`, strong: true, asset: '', from: 'No. of Occurrences:', to: String(d.count), duration: hms(d.durationSec) },
       ],
@@ -217,7 +227,25 @@ export default function PowerFailureReport(props) {
       noReading: vehiclePower.filter(v => v.hasData && !v.reports).map(v => v.vehicleId),
       noData: vehiclePower.filter(v => !v.hasData).map(v => v.vehicleId),
     }
-  }, [vehiclePower, minNum])
+  // geoTick: the start addresses fill in behind the sheet (resolveRowLocations, in place).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehiclePower, minNum, geoTick])
+
+  // Location: the place each cut began, looked up a chunk at a time.
+  const cutRows = useMemo(() => {
+    if (!vehiclePower) return []
+    return vehiclePower.flatMap(v => v.cuts).filter(c => c.lat != null && c.lng != null)
+  }, [vehiclePower])
+  useEffect(() => {
+    if (!cutRows.length) return
+    const controller = new AbortController()
+    resolveRowLocations([{ rows: cutRows }], {
+      limit: IS_REAL ? 2000 : 200,
+      signal: controller.signal,
+      onChunk: () => { if (!controller.signal.aborted) setGeoTick(t => t + 1) },
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [cutRows])
 
   const applied = raw?.applied
   const pairs = applied ? [['From', ctrackDateTime(applied.fromTs)], ['To', ctrackDateTime(applied.toTs)]] : []

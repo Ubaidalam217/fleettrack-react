@@ -3,7 +3,7 @@ import { reverseGeocodeMany, geocodeKey, shortenAddress } from './geocode'
 const GEOCODE_CHUNK = 10
 
 /**
- * Start and stop addresses for the rows, filled in place a chunk at a time in
+ * Start and stop addresses for the rows (lat/lng, startLat/startLng, endLat/endLng), filled in place a chunk at a time in
  * render order, so the table shows words as they arrive instead of waiting for
  * the last one. Coordinates stand in until a row's address lands (or when the
  * lookup budget runs out).
@@ -17,7 +17,7 @@ export async function resolveRowLocations(groups, { limit, signal, onChunk }) {
     const k = geocodeKey(lat, lng)
     if (!seen.has(k)) { seen.add(k); points.push({ lat, lng }) }
   }
-  for (const r of rows) { add(r.lat, r.lng); add(r.startLat, r.startLng) }
+  for (const r of rows) { add(r.lat, r.lng); add(r.startLat, r.startLng); add(r.endLat, r.endLng) }
 
   const found = new Map()
   const text = (lat, lng) => {
@@ -34,6 +34,7 @@ export async function resolveRowLocations(groups, { limit, signal, onChunk }) {
     for (const r of rows) {
       r.locationText = text(r.lat, r.lng)
       r.startLocationText = text(r.startLat, r.startLng)
+      if (r.endLat != null) r.endLocationText = text(r.endLat, r.endLng)
     }
     onChunk?.(Math.min(i + GEOCODE_CHUNK, points.length), points.length)
   }

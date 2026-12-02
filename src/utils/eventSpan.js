@@ -30,6 +30,9 @@ export const SPAN_EVENT_TYPES = Object.freeze(new Set([
   'fuel_theft', 'fuel_fill', 'low_fuel', 'fuel_fault', 'fuel_abnormal',
 ]))
 
+/** The screens show an end place and a distance for these; SOS (panic) shows its start only. */
+export const showsSpan = type => SPAN_EVENT_TYPES.has(type) && type !== 'panic'
+
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /** A message carries a usable position (not 0,0 and not flagged invalid). */
@@ -77,16 +80,66 @@ export function eventSpan(msgs, startTs, endTs, { stationary = false } = {}) {
 }
 
 /**
+ * eventSpan for many windows over one device's messages: the stepper runs
+ * once, each window is then two binary searches. Same results as eventSpan.
+ *
+ * @returns {(startTs: number, endTs: number, opts?: { stationary?: boolean }) => ReturnType<typeof eventSpan>}
+ */
+export function createSpanIndex(msgs) {
+  const list = (Array.isArray(msgs) ? msgs : []).filter(m => num(m?.timestamp) !== null).sort((a, b) => a.timestamp - b.timestamp)
+  const step = createDistanceStepper()
+  const cum = new Array(list.length)
+  let km = 0
+  for (let i = 0; i < list.length; i++) { km += step(list[i]).km; cum[i] = km }
+  // First index with timestamp >= t / > t.
+  const lower = t => { let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].timestamp < t) lo = mid + 1; else hi = mid } return lo }
+  const upper = t => { let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].timestamp <= t) lo = mid + 1; else hi = mid } return lo }
+  return (startTs, endTs, { stationary = false } = {}) => {
+    if (num(startTs) === null || num(endTs) === null || endTs < startTs) return null
+    const a = lower(startTs), b = upper(endTs) - 1
+    if (a > b) return null
+    // The step of message i covers (i-1, i]; the ones ending inside (startTs, endTs].
+    const first = list[a].timestamp > startTs ? a : a + 1
+    const dist = first <= b ? cum[b] - (first > 0 ? cum[first - 1] : 0) : 0
+    let s = null, e = null
+    for (let i = a; i <= b && !s; i++) s = fixOf(list[i])
+    for (let i = b; i >= a && !e; i--) e = fixOf(list[i])
+    return {
+      startLat: s?.lat ?? null, startLng: s?.lng ?? null,
+      endLat: e?.lat ?? null, endLng: e?.lng ?? null,
+      distanceKm: stationary ? 0 : round2(Math.max(0, dist)),
+    }
+  }
+}
+
+/**
  * The distance of an event for a screen: the stored value wins; else worked
  * out from the messages at hand; null while it is still going on or when
  * nothing can be measured.
  */
 export function eventDistanceKm(ev, msgs) {
-  if (num(ev?.distanceKm) !== null) return ev.distanceKm
+  return resolveEventSpan(ev, msgs).distanceKm
+}
+
+/**
+ * An event's end place and distance for a screen (API shape: occurredAt,
+ * endedAt, endLat, endLng, distanceKm, type): what the server stored, else
+ * worked out from the messages at hand. All null for an event still going on
+ * (no endedAt) or a single-point one.
+ */
+export function resolveEventSpan(ev, msgs) {
+  const none = { endLat: null, endLng: null, distanceKm: null }
   const start = toSec(ev?.occurredAt ?? ev?.startTs), end = toSec(ev?.endedAt ?? ev?.endTs)
-  if (start === null || end === null) return null
-  if (STATIONARY_EVENT_TYPES.has(ev?.type)) return 0
-  return eventSpan(msgs, start, end)?.distanceKm ?? null
+  if (start === null || end === null) return none
+  const storedEnd = num(ev.endLat) !== null && num(ev.endLng) !== null
+  const storedKm = num(ev.distanceKm)
+  const stationary = STATIONARY_EVENT_TYPES.has(ev.type)
+  const span = storedEnd && storedKm !== null ? null : eventSpan(msgs, start, end, { stationary })
+  return {
+    endLat: storedEnd ? ev.endLat : span?.endLat ?? null,
+    endLng: storedEnd ? ev.endLng : span?.endLng ?? null,
+    distanceKm: storedKm ?? span?.distanceKm ?? (stationary ? 0 : null),
+  }
 }
 
 /** unix seconds from seconds, milliseconds, an ISO string or a Date. */

@@ -19,6 +19,7 @@
 
 import { harshEpisodes } from './harshEvents'
 import { limitIn } from './violationSpan'
+import { eventSpan as spanOver, STATIONARY_EVENT_TYPES } from './eventSpan'
 
 /** Mirrors SPEED_HYSTERESIS_KMH and STILL_KMH in server/src/lib/alertEngine.js. */
 export const SPEED_HYSTERESIS_KMH = 5
@@ -112,7 +113,11 @@ function endOf(messages, b) {
  * @param {(msg) => boolean} [opts.inZone]  zone speed: whether a reading is inside the zone
  * @param {number} [opts.harshMs2]  the harsh rule's threshold
  * @returns {{ fromTs: number, toTs: number, durationSec: number, speed: number|null,
- *   lat: number|null, lng: number|null, source: 'stored'|'track'|'moment' }}
+ *   lat: number|null, lng: number|null, endLat: number|null, endLng: number|null,
+ *   distanceKm: number|null, source: 'stored'|'track'|'moment' }}
+ *   endLat / endLng / distanceKm: where it ended and the km driven during it
+ *   (utils/eventSpan.js) — the stored values first, else from the messages;
+ *   null for a moment (a single-point event) or when nothing shows it.
  */
 export function violationEpisode(event, messages = [], opts = {}) {
   const ts = tsOf(event.occurredAt)
@@ -128,6 +133,19 @@ export function violationEpisode(event, messages = [], opts = {}) {
     return { lat: m?.lat ?? null, lng: m?.lng ?? null }
   }
 
+  // The end place and the distance: stored by the engine, else off the track.
+  const ending = (fromTs, toTs) => {
+    const stationary = STATIONARY_EVENT_TYPES.has(event.type)
+    const storedEnd = num(event.endLat) !== null && num(event.endLng) !== null
+    const storedKm = num(event.distanceKm)
+    const span = storedEnd && storedKm !== null ? null : spanOver(list, fromTs, toTs, { stationary })
+    return {
+      endLat: storedEnd ? event.endLat : span?.endLat ?? null,
+      endLng: storedEnd ? event.endLng : span?.endLng ?? null,
+      distanceKm: storedKm ?? span?.distanceKm ?? (stationary ? 0 : null),
+    }
+  }
+
   // Stored by the engine: the end and the worst reading are facts, not estimates.
   const ended = tsOf(event.endedAt)
   if (ts !== null && ended !== null) {
@@ -135,14 +153,15 @@ export function violationEpisode(event, messages = [], opts = {}) {
     const speed = peakType
       ? num(event.peakValue) ?? maxSpeedBetween(list, ts, ended) ?? num(event.value)
       : at(ts)?.speed ?? null
-    return { fromTs: ts, toTs: ended, durationSec, speed, ...where(ts), source: 'stored' }
+    return { fromTs: ts, toTs: ended, durationSec, speed, ...where(ts), ...ending(ts, ended), source: 'stored' }
   }
 
+  const POINT = { endLat: null, endLng: null, distanceKm: null }
   const moment = () => {
     const speed = event.type === 'overspeed' || event.type === 'geofence_speed'
       ? num(event.value) ?? at(ts)?.speed ?? null
       : at(ts)?.speed ?? null
-    return { fromTs: ts, toTs: ts, durationSec: 0, speed, ...where(ts), source: 'moment' }
+    return { fromTs: ts, toTs: ts, durationSec: 0, speed, ...where(ts), ...POINT, source: 'moment' }
   }
   if (ts === null || !list.length) return moment()
 
@@ -190,7 +209,7 @@ export function violationEpisode(event, messages = [], opts = {}) {
       if (hit && Math.abs(hit.startTs - ts) <= 30) {
         return {
           fromTs: hit.startTs, toTs: hit.endTs, durationSec: Math.max(0, hit.endTs - hit.startTs),
-          speed: at(hit.startTs)?.speed ?? null, ...where(hit.startTs), source: 'track',
+          speed: at(hit.startTs)?.speed ?? null, ...where(hit.startTs), ...POINT, source: 'track',
         }
       }
       break
@@ -206,7 +225,7 @@ export function violationEpisode(event, messages = [], opts = {}) {
   const speed = peakType
     ? Math.max(maxSpeedBetween(list, fromTs, list[b].timestamp) ?? 0, num(event.value) ?? 0) || null
     : at(fromTs)?.speed ?? null
-  return { fromTs, toTs, durationSec: Math.max(0, toTs - fromTs), speed, ...where(fromTs), source: 'track' }
+  return { fromTs, toTs, durationSec: Math.max(0, toTs - fromTs), speed, ...where(fromTs), ...ending(fromTs, toTs), source: 'track' }
 }
 
 /**

@@ -66,3 +66,18 @@ describe('formatting', () => {
     expect(toSec(null)).toBeNull()
   })
 })
+
+describe('createSpanIndex', () => {
+  it('gives the same span as eventSpan for any window', async () => {
+    const { createSpanIndex } = await import('./eventSpan.js')
+    const msgs = Array.from({ length: 40 }, (_, i) => m(i * 30, {
+      'position.latitude': 24.4 + i * 0.002, 'position.speed': i % 7 === 0 ? 0 : 50,
+      ...(i % 3 ? { 'vehicle.mileage': 1000 + i * 0.23 } : {}),
+    }))
+    const idx = createSpanIndex(msgs)
+    for (const [a, b] of [[0, 1170], [45, 600], [300, 300], [610, 1000], [2000, 3000]]) {
+      expect(idx(a, b)).toEqual(eventSpan(msgs, a, b))
+    }
+    expect(idx(0, 60, { stationary: true }).distanceKm).toBe(0)
+  })
+})

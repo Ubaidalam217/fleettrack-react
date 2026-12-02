@@ -15,6 +15,7 @@
 import { deriveMovementReport, AVAILABLE_STATUS_KEYS, formatTime, formatDateLabel, flattenRows } from './movementReport'
 import { vehicleLabel } from './vehicleLabel.js'
 import { driverIdentity, driverPasses, NO_DRIVER } from './driverAtTime.js'
+import { resolveEventSpan, showsSpan, toSec } from './eventSpan.js'
 
 /** How far from the alert a message may be and still describe that moment. */
 export const TRACK_WINDOW_SEC = 15 * 60
@@ -96,6 +97,11 @@ export function buildEventReport(events, byDevice, opts = {}) {
     if (!Number.isFinite(ts)) continue
 
     const track = trackAt(trackByDevice.get(e.deviceId), ts)
+    // A lasting event's end, place and km (stored, else from the messages);
+    // a single-point one (harsh braking, SOS, ignition, geofence) has none.
+    const lasting = showsSpan(e.type)
+    const toTs = lasting ? toSec(e.endedAt) : null
+    const span = lasting ? resolveEventSpan(e, byDevice?.get(e.deviceId)?.messages) : { endLat: null, endLng: null, distanceKm: null }
     if (!track) untracked += 1
     const meta = metaById.get(e.deviceId)
     const vehicleId = (e.vehicle && vehicleLabel(e.vehicle)) || (meta && vehicleLabel(meta)) || `Device ${e.deviceId}`
@@ -113,7 +119,12 @@ export function buildEventReport(events, byDevice, opts = {}) {
       message: e.message || e.title || '',
       // A lasting violation's end, as the engine stored it, for the map dialog.
       endedAt: e.endedAt ?? null,
-      durationSec: e.durationSec ?? null,
+      durationSec: e.durationSec ?? (toTs !== null ? Math.max(0, toTs - ts) : null),
+      lasting,
+      toTs,
+      endLat: span.endLat,
+      endLng: span.endLng,
+      distanceKm: span.distanceKm,
       peakValue: e.peakValue ?? null,
       value: e.value ?? null,
       // Tracking at that moment. An over-speed alert's own reading wins over

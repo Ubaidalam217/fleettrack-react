@@ -5,7 +5,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { X, ExternalLink, Route, Loader2 } from 'lucide-react'
 import { fetchFleetMessages, isAbortError } from '../../utils/replay'
-import { haversineMeters } from '../../utils/distance'
+import { eventSpan as spanOver, formatKm, STATIONARY_EVENT_TYPES } from '../../utils/eventSpan'
 import { spanWindow } from '../../utils/violationSpan'
 import { eventSpan, messageAt, maxSpeedBetween, PEAK_SPEED_TYPES } from '../../utils/violationEpisodes'
 import { isOneTimeViolation } from '../../utils/oilGasViolations'
@@ -25,11 +25,15 @@ import { alertTypeLabel } from '../../data/settings'
  * One-time events — SOS, harsh braking / acceleration (utils/oilGasViolations.js)
  * — are one point with their time and speed: no route, no duration.
  *
+ * The distance is the reports' (utils/eventSpan.js: odometer first, GPS
+ * fallback, as Daywise), the stored / passed one first, so the subline says
+ * what the report's Distance column says.
+ *
  * event: { deviceId, vehicle, type, ts, name?, span?: { startTs, endTs, speed? },
- *   endedAt?, durationSec?, peakValue?, value?, message?, severity?, lat?, lng? }
+ *   endedAt?, durationSec?, peakValue?, value?, message?, severity?, lat?, lng?, distanceKm? }
  */
 
-const FIELDS = 'timestamp,position.speed,position.latitude,position.longitude,engine.ignition.status'
+const FIELDS = 'timestamp,position.speed,position.latitude,position.longitude,position.valid,vehicle.mileage,engine.ignition.status'
 /** Grey track shown before the start and after the end. */
 const CONTEXT_SEC = 30
 /** How far past a known span the track is read; also the farthest a lone lead-in / out reading may be. */
@@ -143,8 +147,9 @@ export default function EventTrackModal({ event, onClose }) {
     const red = messages.filter(m => m.timestamp >= startTs && m.timestamp <= endTs).map(pos).filter(Boolean)
     const leadIn = red.length ? [...lead(messages, startTs, endTs, 'in').map(pos).filter(Boolean), red[0]] : []
     const leadOut = red.length ? [red[red.length - 1], ...lead(messages, startTs, endTs, 'out').map(pos).filter(Boolean)] : []
-    let km = 0
-    for (let i = 1; i < red.length; i++) km += haversineMeters(red[i - 1][0], red[i - 1][1], red[i][0], red[i][1]) / 1000
+    const km = Number.isFinite(event.distanceKm)
+      ? event.distanceKm
+      : spanOver(messages, startTs, endTs, { stationary: STATIONARY_EVENT_TYPES.has(event.type) })?.distanceKm ?? null
     // The over-speed types' Speed column is the episode's worst; the others' the worst on the track.
     const speed = PEAK_SPEED_TYPES.has(event.type) && span.speed !== null
       ? span.speed
@@ -168,7 +173,7 @@ export default function EventTrackModal({ event, onClose }) {
   const headline = instant
     ? [name, fmt(startTs), kmh(view.speed)]
     : [name, `${fmt(startTs)} → ${sameDay(startTs, endTs) ? fmtTime(endTs) : fmt(endTs)}`, hms(endTs - startTs), `Max ${kmh(view.speed)}`]
-  const subline = [event.vehicle, oneTime ? 'One-time event' : red.length > 1 ? `${view.km.toFixed(2)} km` : null, event.severity].filter(Boolean)
+  const subline = [event.vehicle, oneTime ? 'One-time event' : !instant && view.km !== null ? formatKm(view.km) : null, event.severity].filter(Boolean)
 
   return createPortal(
     <div

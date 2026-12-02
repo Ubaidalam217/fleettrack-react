@@ -22,6 +22,7 @@ import { pointInGeofence } from '../../utils/geoZoneEngine'
 import { exportCtrackPdf, exportCtrackExcel } from '../../utils/ctrackExport'
 import { driverFilterLabel } from '../../utils/driverAtTime'
 import { isOilGasViolation } from '../../utils/oilGasViolations'
+import { showsSpan } from '../../utils/eventSpan'
 import {
   buildViolations, violationNames, detailDays, summaryDays, statisticsDays, violationTotals,
   ctrackTime, ctrackDateTime, hhmmss,
@@ -90,7 +91,9 @@ const COLS = {
   event:    { key: 'event',    label: 'Event',              pdf: 16 },
   from:     { key: 'from',     label: 'From',               pdf: 7 },
   to:       { key: 'to',       label: 'To',                 pdf: 7 },
-  location: { key: 'location', label: 'Location',           pdf: 17 },
+  location: { key: 'location', label: 'Start Location',     pdf: 15 },
+  endLocation: { key: 'endLocation', label: 'End Location', pdf: 15 },
+  distance: { key: 'distance', label: 'Distance (km)',      pdf: 7, align: 'right' },
   duration: { key: 'duration', label: 'Duration',           pdf: 7, align: 'right' },
   speed:    { key: 'speed',    label: 'Speed (Kph)',        pdf: 7, align: 'right' },
   asset:    { key: 'asset',    label: 'Asset',              pdf: 17 },
@@ -105,30 +108,30 @@ const COLS = {
 const VARIANTS = {
   details: {
     title: 'Violation Details',
-    desc: 'Every violation of each day: driver, site, event, from, to, duration, speed and asset.',
+    desc: 'Every violation of each day: driver, site, event, from, to, duration, distance, speed and asset.',
     orientation: 'landscape',
     columns: by => (by === 'driver'
-      ? ['driver', 'site', 'event', 'from', 'to', 'duration', 'speed', 'asset']
-      : ['asset', 'site', 'event', 'from', 'to', 'duration', 'speed', 'driver']),
+      ? ['driver', 'site', 'event', 'from', 'to', 'duration', 'distance', 'speed', 'asset']
+      : ['asset', 'site', 'event', 'from', 'to', 'duration', 'distance', 'speed', 'driver']),
     map: true,
   },
   locations: {
     title: 'Violation Locations',
-    desc: 'Every violation of each day with where it happened, and the day’s total.',
+    desc: 'Every violation of each day with where it started and ended, the distance driven during it, and the day’s total.',
     orientation: 'landscape',
     columns: by => (by === 'driver'
-      ? ['driver', 'site', 'event', 'from', 'to', 'location', 'duration', 'speed', 'asset']
-      : ['asset', 'site', 'event', 'from', 'to', 'location', 'duration', 'speed', 'driver']),
+      ? ['driver', 'site', 'event', 'from', 'to', 'location', 'endLocation', 'duration', 'distance', 'speed', 'asset']
+      : ['asset', 'site', 'event', 'from', 'to', 'location', 'endLocation', 'duration', 'distance', 'speed', 'driver']),
     map: true,
     locations: true,
   },
   summary: {
     title: 'Violations Summary',
-    desc: 'Each day, one line per driver, asset and event: how long, how many and the top speed.',
+    desc: 'Each day, one line per driver, asset and event: how long, how far, how many and the top speed.',
     orientation: 'portrait',
     columns: by => (by === 'driver'
-      ? ['driver', 'site', 'asset', 'event', 'eventDuration', 'count', 'maxSpeed']
-      : ['asset', 'site', 'driver', 'event', 'eventDuration', 'count', 'maxSpeed']),
+      ? ['driver', 'site', 'asset', 'event', 'eventDuration', 'distance', 'count', 'maxSpeed']
+      : ['asset', 'site', 'driver', 'event', 'eventDuration', 'distance', 'count', 'maxSpeed']),
   },
   statistics: {
     title: 'Violation Statistics',
@@ -146,19 +149,29 @@ function columnsFor(V, by) {
 
 const speedText = v => (v == null ? '' : String(Math.round(v)))
 const coords = (lat, lng) => (lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '')
+/** "3.4"; '—' when a lasting violation's distance is unknown (still going on, too long to read). */
+const kmText = (km, lasting = true) => (typeof km === 'number' && Number.isFinite(km) ? km.toFixed(1) : lasting ? '—' : '')
 
-/** One violation as a Details / Locations row. */
+/**
+ * One violation as a Details / Locations row. A single-point event (harsh
+ * braking, SOS…) has no end place and no distance: those cells stay empty.
+ */
 function detailRow(v) {
   const location = v.locationText ? v.locationText.replace(/;\s*$/, '') : coords(v.lat, v.lng) || 'N/A'
+  const lasting = showsSpan(v.type)
+  const endLocation = !lasting ? ''
+    : v.endLocationText ? v.endLocationText.replace(/;\s*$/, '') : coords(v.endLat, v.endLng) || '—'
   return {
     key: v.key,
     driver: v.driver, site: v.site, event: v.event, asset: v.asset,
     from: ctrackTime(v.fromTs), to: ctrackTime(v.toTs), duration: hhmmss(v.durationSec), speed: speedText(v.speed),
-    location,
+    location, endLocation,
+    distance: kmText(v.distanceKm, lasting),
     lat: v.lat, lng: v.lng,
     mapUrl: locationUrl({ lat: v.lat, lng: v.lng, vehicle: v.asset, time: ctrackDateTime(v.fromTs), address: location }),
     // For the map dialog (EventTrackModal).
     deviceId: v.deviceId, type: v.type, ts: v.fromTs, toTs: v.toTs, speedKph: v.speed, value: v.value, message: v.message, severity: v.severity,
+    distanceKm: v.distanceKm,
   }
 }
 
@@ -175,7 +188,7 @@ function buildTables(variantKey, built, by) {
         // Violation Locations closes each day with a Total line; Details has its summary page.
         ...(variantKey === 'locations' ? [{
           key: `total-${d.dayKey}`, strong: true, event: 'Total:', from: String(d.totals.count),
-          duration: hhmmss(d.totals.durationSec), speed: speedText(d.totals.maxSpeed), cellAlign: { from: 'center' },
+          duration: hhmmss(d.totals.durationSec), distance: kmText(d.totals.distanceKm, false), speed: speedText(d.totals.maxSpeed), cellAlign: { from: 'center' },
         }] : []),
       ],
     }))
@@ -183,6 +196,7 @@ function buildTables(variantKey, built, by) {
     const summary = variantKey === 'details' ? [
       { label: 'Total Events Count', value: String(t.count) },
       { label: 'Total Events Duration', value: hhmmss(t.durationSec) },
+      { label: 'Total Distance (km)', value: kmText(t.distanceKm, false) || '0.0' },
       { label: 'Max Speed (Kph)', value: speedText(t.maxSpeed) || '0' },
     ] : []
     return { tables, summary, rows: t.count }
@@ -195,11 +209,11 @@ function buildTables(variantKey, built, by) {
       rows: [
         ...d.lines.map(l => ({
           key: l.key, driver: l.driver, site: l.site, asset: l.asset, event: l.event,
-          eventDuration: hhmmss(l.durationSec), count: String(l.count), maxSpeed: speedText(l.maxSpeed) || '0',
+          eventDuration: hhmmss(l.durationSec), distance: kmText(l.distanceKm, false), count: String(l.count), maxSpeed: speedText(l.maxSpeed) || '0',
         })),
         {
           key: `total-${d.dayKey}`, strong: true, event: String(d.totals.lines),
-          eventDuration: hhmmss(d.totals.durationSec), count: String(d.totals.count), cellAlign: { event: 'center' },
+          eventDuration: hhmmss(d.totals.durationSec), distance: kmText(d.totals.distanceKm, false), count: String(d.totals.count), cellAlign: { event: 'center' },
         },
       ],
     }))
@@ -207,7 +221,7 @@ function buildTables(variantKey, built, by) {
     if (tables.length) {
       tables[tables.length - 1].rows.push({
         key: 'report-summary', strong: true, [firstCol]: 'Report Summary:', event: String(t.events),
-        eventDuration: hhmmss(t.durationSec), count: String(t.count), cellAlign: { event: 'center' },
+        eventDuration: hhmmss(t.durationSec), distance: kmText(t.distanceKm, false), count: String(t.count), cellAlign: { event: 'center' },
       })
     }
     return { tables, summary: [], rows: t.count }
@@ -565,6 +579,7 @@ export default function ViolationReportPage({ variant = 'details', ...props }) {
               deviceId: r.deviceId, vehicle: r.asset, name: r.event, type: r.type, ts: r.ts, value: r.value, message: r.message, severity: r.severity, lat: r.lat, lng: r.lng,
               // The span and speed this report shows, so the dialog says the same.
               span: { startTs: r.ts, endTs: r.toTs, speed: r.speedKph },
+              distanceKm: r.distanceKm,
             }) : undefined}
             emptyText="No violations in this period for this selection."
           />

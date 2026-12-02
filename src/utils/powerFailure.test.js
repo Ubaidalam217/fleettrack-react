@@ -215,6 +215,7 @@ describe('formatting', () => {
     expect(POWER_FIELDS.split(',')).toEqual([
       'timestamp', 'external.powersource.voltage', 'external.powersource.status', 'battery.voltage',
       'engine.ignition.status', 'position.latitude', 'position.longitude',
+      'position.speed', 'position.valid', 'vehicle.mileage',
     ])
   })
 })
@@ -263,5 +264,16 @@ describe('cutsByDay', () => {
     const long = cutsByDay(vehicles, { dayOf: day, minCutMin: 5 })
     expect(long.hidden).toBe(2)
     expect(long.days.map(d => d.day)).toEqual(['2026-11-10'])
+  })
+})
+
+describe('power cut end place and distance (client, 2026-12-02)', () => {
+  const pm = (s, volt, lat, speed, mileage) => ({ timestamp: T0 + s, 'external.powersource.voltage': volt, 'position.latitude': lat, 'position.longitude': 54.4, 'position.speed': speed, 'vehicle.mileage': mileage })
+  it('a closed cut gets where the power came back and the odometer km while off; an open one nulls', () => {
+    const msgs = [pm(0, 12, 24.40, 50, 500), pm(60, 0, 24.41, 50, 501), pm(120, 0, 24.42, 50, 502.5), pm(180, 12.4, 24.43, 50, 503), pm(240, 0, 24.44, 50, 504)]
+    const [closed, open] = derivePowerCuts(msgs, { periodEndTs: T0 + 300 })
+    expect(closed).toMatchObject({ startTs: T0 + 60, endTs: T0 + 180, endLat: 24.43, endLng: 54.4 })
+    expect(closed.distanceKm).toBeCloseTo(2, 5)
+    expect(open).toMatchObject({ open: true, endLat: null, distanceKm: null })
   })
 })
