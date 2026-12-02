@@ -189,7 +189,7 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
               <select id="fc-method" className="fc-in" value={method} onChange={e => setMethod(e.target.value)}>
                 {METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
-              <div className="fc-hint">Where the fuel sensor is wired: Input 1 / Input 2 need the voltage table; CAN litres and CAN percent need none. Input 1 / 2 and CAN read the tracker; Port reads vehicles that report about every 2 minutes.</div>
+              <div className="fc-hint">Where the fuel sensor is wired: Input 1 / Input 2 need the voltage table; CAN litres and CAN percent need none.</div>
             </div>
             {method === 'PORT' && (
               <div className="fc-field">

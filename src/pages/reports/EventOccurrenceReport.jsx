@@ -100,7 +100,7 @@ const DEFAULT_HIDDEN = ['endLocation']
 const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString()
 
 /** Which events an Uffizio vehicle can have (client, 2026-11-26). */
-const EVENT_UFFIZIO_NOTE = 'Events of vehicles reporting about every 2 minutes: the fuel alerts FleetmaxX raises from their readings (fill, drain, low fuel, faulty sensor reading). No other events are received for them; speed and idle alerts are not raised from 2-minute samples, and SOS shows on the Live Map only.'
+const EVENT_UFFIZIO_NOTE = 'Some vehicles send their positions periodically: for them the report shows the fuel alerts raised from their readings (fill, drain, low fuel, faulty sensor reading). Speed and idle alerts are not raised for them, and SOS shows on the Live Map only.'
 
 export default function EventOccurrenceReport(props) {
   const title = useReportTitle('Event Occurrence Report')

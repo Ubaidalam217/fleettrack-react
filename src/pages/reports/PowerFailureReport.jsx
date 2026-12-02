@@ -84,7 +84,7 @@ const onScreen = cols => {
 const forPdf = cols => cols.map(c => ({ ...c, width: c.w }))
 const names = list => list.join(', ')
 
-const POWER_UFFIZIO_NOTE = 'Vehicles reporting about every 2 minutes: power is read from the external voltage in their ~2-minute positions, so a cut shorter than that may not show and times are within about 2 minutes.'
+const POWER_UFFIZIO_NOTE = 'Some vehicles send their positions periodically: power is read from the external voltage in those positions, so a very short cut may not show and times are approximate.'
 
 export default function PowerFailureReport(props) {
   const title = useReportTitle(TITLE) // Oil & Gas opens it as "Power Failure"
