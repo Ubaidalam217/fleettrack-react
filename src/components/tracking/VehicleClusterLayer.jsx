@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet.markercluster'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
+import { clustersAreStuck } from '../../utils/clusterGuard'
 import { LeafletContext, extendContext, useLeafletContext } from '@react-leaflet/core'
 
 /**
@@ -83,21 +84,50 @@ function clusterIcon(cluster) {
   })
 }
 
+const DISABLE_AT_ZOOM = 16
+
 export default function VehicleClusterLayer({ version, children }) {
   const ctx = useLeafletContext()
   const [group] = useState(() => L.markerClusterGroup({
     iconCreateFunction: clusterIcon,
     showCoverageOnHover: false,
     // Street level and closer: every vehicle on its own.
-    disableClusteringAtZoom: 16,
+    disableClusteringAtZoom: DISABLE_AT_ZOOM,
     maxClusterRadius: 60,
     spiderfyOnMaxZoom: true,
     chunkedLoading: true,
   }))
 
   useEffect(() => {
-    ctx.map.addLayer(group)
-    return () => { ctx.map.removeLayer(group) }
+    const map = ctx.map
+    map.addLayer(group)
+
+    // Stuck-bubble guard. markercluster queues marker moves/removals that
+    // arrive during a zoom animation, and live updates arrive all the time, so
+    // a bubble can survive after its vehicles are free again. Once the zoom has
+    // settled, look at what is really on the map and rebuild if it is wrong.
+    let timer = null
+    const check = () => {
+      timer = null
+      if (!group._map || group._inZoomAnimation) return
+      const counts = []
+      group._featureGroup?.eachLayer(l => {
+        if (typeof l.getChildCount === 'function') counts.push(l.getChildCount())
+      })
+      if (!clustersAreStuck({ zoom: map.getZoom(), disableAtZoom: DISABLE_AT_ZOOM, clusterCounts: counts })) return
+      const markers = group.getLayers()
+      group.clearLayers()
+      group.addLayers(markers)
+      group.refreshClusters()
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(check, 400) }
+    map.on('zoomend moveend', later)
+
+    return () => {
+      clearTimeout(timer)
+      map.off('zoomend moveend', later)
+      map.removeLayer(group)
+    }
   }, [ctx.map, group])
 
   useEffect(() => {
