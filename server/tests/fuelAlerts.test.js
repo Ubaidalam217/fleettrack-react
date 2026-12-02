@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import prisma from '../src/prisma.js'
-import { runFuelAlertPass, evaluateLowFuel, lowFuelLimit } from '../src/lib/fuelAlerts.js'
+import { runFuelAlertPass, evaluateLowFuel, lowFuelLimit, fuelSpan } from '../src/lib/fuelAlerts.js'
 import { runAlertPass } from '../src/lib/alertEngine.js'
 import { auth, resetDb, seedFixture } from './factories.js'
 
@@ -230,5 +230,21 @@ describe('the rules', () => {
     await prisma.alert.deleteMany({})
     await rule('fuel_theft', { litres: 15 })
     expect(await runAlertPass(Math.floor(NOW / 1000), { telemetry: new Map(), deviceByImei: new Map() })).toEqual([])
+  })
+})
+
+describe('fuelSpan (end place and distance of a fuel episode)', () => {
+  const T = Date.UTC(2026, 10, 1, 8, 0, 0)
+  const r = (min, lat, speed) => ({ ts: T + min * 60_000, lat, lng: 55.3, speed })
+  it('ends at the last reading with a fix inside it; GPS km while moving', () => {
+    const out = fuelSpan([r(-5, 25.2, 0), r(0, 25.2, 30), r(1, 25.21, 30), r(2, 25.22, 0), r(9, 25.3, 0)], T, T + 2 * 60_000)
+    expect(out.endLat).toBe(25.22)
+    expect(out.distanceKm).toBeGreaterThan(2)
+    expect(out.distanceKm).toBeLessThan(2.4)
+  })
+  it('without distance, and empty when the readings do not cover it', () => {
+    expect(fuelSpan([r(0, 25.2, 0), r(1, 25.21, 0)], T, T + 60_000, { distance: false })).toEqual({ endLat: 25.21, endLng: 55.3 })
+    expect(fuelSpan([r(-9, 25.2, 0)], T, T + 60_000)).toEqual({})
+    expect(fuelSpan([], T, T + 60_000)).toEqual({})
   })
 })

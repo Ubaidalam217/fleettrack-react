@@ -901,6 +901,14 @@ model AlertEvent {
   durationSec Int?
   /// The worst reading during it: peak speed (km/h) for the speed types.
   peakValue   Float?
+  /// Where it ended (the last known position inside the episode); lat/lng
+  /// above stay its start. Null while it goes on, for instant events and for
+  /// episodes too long to read back (see lib/eventSpan.js).
+  endLat      Float?
+  endLng      Float?
+  /// km driven during it (odometer first, GPS fallback: src/utils/distance.js);
+  /// 0 for a stationary event (idle), null when it could not be measured.
+  distanceKm  Float?
 
   occurredAt DateTime  @default(now())
   /// Shared, not per user: "read" means someone in the BG has seen it.

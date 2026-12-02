@@ -145,6 +145,7 @@ export async function runAbnormalPass(nowMs = Date.now()) {
           value: lPer100, peakValue: diffPct(lPer100, expected.lPer100),
           occurredAt: new Date(trip.startTs * 1000), endedAt: new Date(trip.endTs * 1000), durationSec: Math.max(0, trip.endTs - trip.startTs),
           lat: trip.startLat ?? null, lng: trip.startLng ?? null,
+          endLat: trip.endLat ?? null, endLng: trip.endLng ?? null, distanceKm: Number.isFinite(trip.distanceKm) ? Math.round(trip.distanceKm * 100) / 100 : null,
         })
       }
       const next = { ...(prev ?? {}), lastEndMs: Math.max(prev?.lastEndMs ?? 0, lastEndMs), checkedAt: nowMs }

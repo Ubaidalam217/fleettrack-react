@@ -35,6 +35,7 @@ import * as flespi from './flespi.js'
 import { sendAlertEmail } from './mailer.js'
 import { pushEvents } from './push.js'
 import { haversineMeters } from '../../../src/utils/distance.js'
+import { eventSpan, STATIONARY_EVENT_TYPES } from '../../../src/utils/eventSpan.js'
 import { telemetryResponse, isServing, coverageStart, messagesBetween } from './telemetry.js'
 import { harshEpisodes, describeHarsh, HARSH_MS2 } from '../../../src/utils/harshEvents.js'
 import { runReminderPass } from './reminders.js'
@@ -653,10 +654,18 @@ export async function fetchRecent(deviceIds, fromTs, toTs, fields = HARSH_FIELDS
 
 // ── closing episodes ────────────────────────────────────────────────────────
 
-/** Fields the exact start / end of an episode is read from. */
-const EPISODE_FIELDS = 'device.id,timestamp,position.speed,engine.ignition.status,device.tamper.status,external.powersource.status,sos.alarm'
-/** An episode longer than this is closed from the passes alone, not re-read. */
-const REFINE_MAX_SEC = 24 * 3600
+/**
+ * Fields the exact start / end of an episode is read from, and the ones its
+ * place and distance are (src/utils/eventSpan.js) when our own history does
+ * not hold the stretch.
+ */
+const EPISODE_FIELDS = 'device.id,timestamp,position.speed,engine.ignition.status,device.tamper.status,external.powersource.status,sos.alarm,position.latitude,position.longitude,position.valid,vehicle.mileage'
+/**
+ * An episode longer than this is closed from the passes alone, not re-read:
+ * its start / end time stay the passes', and it gets no end place and no
+ * distance (null, shown '—').
+ */
+export const REFINE_MAX_SEC = 24 * 3600
 /** How far before the pass that noticed it an episode may really have begun. */
 const REFINE_LOOKBACK_SEC = 10 * 60
 
@@ -735,7 +744,8 @@ export function refineEpisode(msgs, rule, { since, endTs }) {
  */
 export async function closeEpisodes(closes, now) {
   if (!closes.length) return
-  const refinable = closes.filter(c => c.deviceId != null && episodeRule(c.alert) && c.endTs - c.since <= REFINE_MAX_SEC)
+  const inCap = c => c.deviceId != null && c.endTs - c.since <= REFINE_MAX_SEC
+  const refinable = closes.filter(c => !c.recorded && inCap(c) && episodeRule(c.alert))
   let msgs = new Map()
   if (refinable.length) {
     const from = Math.min(...refinable.map(c => c.since)) - REFINE_LOOKBACK_SEC
@@ -745,11 +755,30 @@ export async function closeEpisodes(closes, now) {
       console.error(`[fleetmax] episode messages read failed: ${err.message}`)
     }
   }
+  // Place and distance: our own history first (never a tracker-platform call).
+  const own = await ownEpisodeMessages(closes.filter(inCap), now)
   for (const c of closes) {
     const exact = refinable.includes(c) ? refineEpisode(msgs.get(c.deviceId), episodeRule(c.alert), c) : null
     const startTs = exact?.startTs ?? c.since
     const endTs = Math.max(startTs, exact?.endTs ?? c.endTs)
     const peak = exact?.peak ?? num(c.peak)
+    const span = inCap(c) && endTs - startTs <= REFINE_MAX_SEC ? episodeSpan(c, startTs, endTs, own, msgs) : null
+    const spanData = span
+      ? {
+        ...(span.startLat !== null ? { lat: span.startLat, lng: span.startLng } : {}),
+        endLat: span.endLat, endLng: span.endLng, distanceKm: span.distanceKm,
+      }
+      : {}
+    if (c.recorded) {
+      // A within-grace record was stored whole already: only its place and distance.
+      if (span) {
+        await prisma.alertEvent.updateMany({
+          where: { alertId: c.alert.id, deviceId: c.deviceId, occurredAt: new Date(c.at * 1000), endedAt: new Date(c.endTs * 1000), distanceKm: null },
+          data: spanData,
+        })
+      }
+      continue
+    }
     await prisma.alertEvent.updateMany({
       where: { alertId: c.alert.id, deviceId: c.deviceId, occurredAt: new Date(c.at * 1000), endedAt: null },
       data: {
@@ -757,9 +786,38 @@ export async function closeEpisodes(closes, now) {
         endedAt: new Date(endTs * 1000),
         durationSec: Math.round(endTs - startTs),
         peakValue: peak === null ? null : Math.round(peak * 10) / 10,
+        ...spanData,
       },
     })
   }
+}
+
+/** One own-history read per device, from its oldest episode start. Never throws. */
+async function ownEpisodeMessages(closes, now) {
+  const fromOf = new Map()
+  for (const c of closes) fromOf.set(c.deviceId, Math.min(fromOf.get(c.deviceId) ?? Infinity, c.since - REFINE_LOOKBACK_SEC))
+  const out = new Map()
+  for (const [deviceId, from] of fromOf) {
+    try {
+      out.set(deviceId, await messagesBetween([deviceId], from, now, { limit: 50_000 }))
+    } catch (err) {
+      console.error(`[fleetmax] episode history read failed: ${err.message}`)
+    }
+  }
+  return out
+}
+
+/**
+ * The episode's start / end place and distance (src/utils/eventSpan.js), from
+ * our own history, else from the messages read to refine it. A stationary type
+ * (idle) is 0 km even when no message is at hand.
+ */
+function episodeSpan(c, startTs, endTs, own, msgs) {
+  const stationary = STATIONARY_EVENT_TYPES.has(c.alert.type)
+  const span = eventSpan(own.get(c.deviceId), startTs, endTs, { stationary })
+    ?? eventSpan(msgs.get(c.deviceId), startTs, endTs, { stationary })
+  if (span) return span
+  return stationary ? { startLat: null, startLng: null, endLat: null, endLng: null, distanceKm: 0 } : null
 }
 
 const FLEET_VEHICLE_SELECT = { id: true, bgId: true, mutedAlerts: true, imei: true, plateNo: true, fleetNo: true, driver: { select: { id: true, name: true } } }
@@ -879,6 +937,8 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
         occurredAt: new Date((ep?.startTs ?? now) * 1000), readAt: new Date(now * 1000),
         ...(ep ? { endedAt: new Date(ep.endTs * 1000), durationSec: Math.round(ep.endTs - ep.startTs), peakValue: num(ep.peak) } : {}),
       })
+      // Its end place and distance are filled with the closing episodes, after it is stored.
+      if (ep && event.deviceId != null) closes.push({ alert, deviceId: event.deviceId, at: ep.startTs, since: ep.startTs, endTs: ep.endTs, peak: ep.peak, recorded: true })
     } else if (result.fire && now - last >= COOLDOWN_SEC) {
       next = { ...next, lastFiredAt: now }
       events.push({ ...event, alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, message: result.fire.message, value: result.fire.value ?? null, occurredAt: new Date(now * 1000) })

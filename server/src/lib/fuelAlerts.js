@@ -50,6 +50,7 @@ import { backfillFloors } from './fuelBackfill.js'
 import { maybeRunAbnormalPass } from './fuelAbnormal.js'
 import { cleanSeries, detectFuelEvents, isSettled, contextText } from '../../../src/utils/fuelEvents.js'
 import { faultMessage } from '../../../src/utils/fuelFaults.js'
+import { eventSpan } from '../../../src/utils/eventSpan.js'
 
 /** How far back the first pass of a rule reads, and at most after a pause. */
 const FIRST_LOOKBACK_MS = 2 * 3600_000
@@ -63,6 +64,22 @@ const PRIOR_MAX_MS = 7 * 86400_000
 const LEVEL_WINDOW_MS = 6 * 3600_000
 
 const round1 = v => Math.round(v * 10) / 10
+
+/**
+ * A fuel episode's end place and distance (src/utils/eventSpan.js) from the
+ * readings already loaded (ms timestamps, GPS only: the readings carry no
+ * odometer). Empty when they do not cover it, so nothing is overwritten.
+ */
+export function fuelSpan(readings, startMs, endMs, { distance = true } = {}) {
+  if (!Array.isArray(readings) || !readings.length || !(endMs >= startMs)) return {}
+  const msgs = readings.map(r => ({
+    timestamp: (r.ts instanceof Date ? r.ts.getTime() : r.ts) / 1000,
+    'position.latitude': r.lat ?? undefined, 'position.longitude': r.lng ?? undefined, 'position.speed': r.speed ?? undefined,
+  }))
+  const span = eventSpan(msgs, startMs / 1000, endMs / 1000)
+  if (!span || span.endLat === null) return {}
+  return { endLat: span.endLat, endLng: span.endLng, ...(distance ? { distanceKm: span.distanceKm } : {}) }
+}
 const paramsOf = alert => ({ ...(TYPES[alert.type]?.defaults ?? {}), ...(alert.params ?? {}) })
 const isMuted = (v, alert) => Array.isArray(v.mutedAlerts) && v.mutedAlerts.includes(alert.type)
 
@@ -263,7 +280,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
           const at = s[s.length - 1]
           events.push({ ...base, message: `${label}: Low fuel, ${round1(r.fire.level)} L (${why})${driver}`, value: round1(r.fire.level), peakValue: round1(r.fire.level), occurredAt: new Date(r.fire.ts), lat: at.lat ?? null, lng: at.lng ?? null })
         }
-        if (r.end) updates.push({ alertId: alert.id, vehicleId: v.id, at: r.end.at, data: { endedAt: new Date(r.end.endTs), durationSec: Math.round((r.end.endTs - r.end.at) / 1000), peakValue: round1(r.end.lowest) } })
+        if (r.end) updates.push({ alertId: alert.id, vehicleId: v.id, at: r.end.at, data: { endedAt: new Date(r.end.endTs), durationSec: Math.round((r.end.endTs - r.end.at) / 1000), peakValue: round1(r.end.lowest), ...fuelSpan(s, r.end.at, r.end.endTs) } })
       } else if (alert.type === 'fuel_fault') {
         // Readings outside the calibration (client, 2026-11-27). Raw values: they have no litres.
         const open = prev?.ep && !prev.ep.closed ? prev.ep.at - 60_000 : null
@@ -281,7 +298,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
           events.push({
             ...base, message: faultMessage(label, e, cal, { driver }), value: e.worstRaw, peakValue: e.worstRaw, lat: e.lat, lng: e.lng,
             occurredAt: new Date(e.startTs),
-            ...(e.ongoing ? {} : { endedAt: new Date(e.endTs), durationSec: Math.round((e.endTs - e.startTs) / 1000) }),
+            ...(e.ongoing ? {} : { endedAt: new Date(e.endTs), durationSec: Math.round((e.endTs - e.startTs) / 1000), ...fuelSpan(rows, e.startTs, e.endTs, { distance: false }) }),
           })
         }
         for (const u of r.update) {
@@ -289,7 +306,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
             alertId: alert.id, vehicleId: v.id, at: u.at,
             data: {
               message: faultMessage(label, u, cal, { driver }), value: u.worstRaw, peakValue: u.worstRaw,
-              ...(u.ongoing ? {} : { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000) }),
+              ...(u.ongoing ? {} : { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000), ...fuelSpan(rows, u.startTs, u.endTs, { distance: false }) }),
             },
           })
         }
@@ -305,12 +322,13 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
           events.push({
             ...base, message: text(e), value: e.litres, peakValue: e.litres, lat: e.lat, lng: e.lng,
             occurredAt: new Date(e.startTs), endedAt: new Date(e.endTs), durationSec: Math.round((e.endTs - e.startTs) / 1000),
+            ...fuelSpan(s, e.startTs, e.endTs),
           })
         }
         for (const u of r.update) {
           updates.push({
             alertId: alert.id, vehicleId: v.id, at: u.at,
-            data: { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000), value: u.litres, peakValue: u.litres, message: text(u) },
+            data: { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000), value: u.litres, peakValue: u.litres, message: text(u), ...fuelSpan(s, u.startTs, u.endTs) },
           })
         }
       }

@@ -23,7 +23,8 @@ vi.mock('../src/env.js', async importOriginal => {
 
 const { createApp } = await import('../src/app.js')
 const { default: prisma } = await import('../src/prisma.js')
-const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass } = await import('../src/lib/alertEngine.js')
+const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass, closeEpisodes } = await import('../src/lib/alertEngine.js')
+const { haversineMeters } = await import('../../src/utils/distance.js')
 import { auth, resetDb, seedFixture } from './factories.js'
 import { clearDeviceCache } from '../src/lib/flespi.js'
 
@@ -621,5 +622,80 @@ describe('violation episodes', () => {
     expect(bad.status).toBe(400)
     const get = await request(app).get(`/api/vehicles/${v.id}/muted-alerts`).set(auth(fx.tokens.bgUserA1a))
     expect(get.body.data.muted).toEqual(['battery_tamper', 'tamper'])
+  })
+})
+
+// ── event span: where it started / ended and the km driven (client, 2026-12-02) ──
+
+describe('event span: end place and distance', () => {
+  it('an Over Speed episode stores its start / end place and the odometer km over the limit', async () => {
+    const rule = await overspeedRule(fx.bgA1a.id)
+    telemetry = { 101: { 'position.speed': 142, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: NOW - 20 } }
+    const [opened] = await runAlertPass(NOW)
+    // Read back from the tracker messages (our own history holds nothing here).
+    const m = (ts, speed, lat, mileage) => ({ 'device.id': 101, timestamp: ts, 'position.speed': speed, 'position.latitude': lat, 'position.longitude': 54.4, 'vehicle.mileage': mileage })
+    flespiMessages = [m(NOW - 40, 100, 24.4, 5000.0), m(NOW - 25, 125, 24.401, 5000.2), m(NOW + 40, 150, 24.404, 5002.6), m(NOW + 95, 60, 24.406, 5004.3)]
+    telemetry = { 101: { 'position.speed': 60, 'position.latitude': 24.406, 'position.longitude': 54.4, timestamp: NOW + 100 } }
+    await runAlertPass(NOW + 120)
+    const row = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(row.occurredAt.getTime()).toBe((NOW - 25) * 1000)
+    expect(row).toMatchObject({ lat: 24.401, lng: 54.4, endLat: 24.406, endLng: 54.4, durationSec: 120, peakValue: 150 })
+    expect(row.distanceKm).toBeCloseTo(4.1, 5)
+
+    // The API returns them.
+    const res = await request(app).get('/api/alert-events').set(auth(fx.tokens.bgUserA1a))
+    expect(res.body.data.find(e => e.id === opened.id)).toMatchObject({ endLat: 24.406, endLng: 54.4 })
+
+    // Closing it again changes nothing (matched on endedAt: null).
+    await closeEpisodes([{ alert: rule, deviceId: 101, at: NOW, since: NOW - 20, endTs: NOW + 300, peak: 200 }], NOW + 400)
+    const again = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(again).toEqual(row)
+  })
+
+  it('a Geo Zone speed episode reads its track from our own history (GPS, no odometer)', async () => {
+    await prisma.geofence.create({ data: { bgId: fx.bgA1a.id, name: 'Yard', kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 5000, speedLimitKmh: 40, speedGraceSec: 0 } })
+    await prisma.alert.create({ data: { name: 'Zone speed', type: 'geofence_speed', bgId: fx.bgA1a.id, severity: 'High', params: { geofenceIds: [] }, allVehicles: true } })
+    const row = (ts, lat, speed) => ({ deviceId: 101, ts, lat, lng: 54.4, speed })
+    await prisma.telemetryMessage.createMany({ data: [row(NOW - 20, 24.4, 50), row(NOW + 40, 24.405, 55), row(NOW + 100, 24.409, 20)] })
+    const at = (speed, lat, ts) => ({ 101: { 'position.speed': speed, 'position.latitude': lat, 'position.longitude': 54.4, timestamp: ts } })
+    telemetry = at(50, 24.4, NOW - 20)
+    const [fired] = await runAlertPass(NOW)
+    expect(fired).toMatchObject({ type: 'geofence_speed', distanceKm: null, endLat: null })
+    telemetry = at(20, 24.409, NOW + 100)
+    await runAlertPass(NOW + 120)
+    const e = await prisma.alertEvent.findUnique({ where: { id: fired.id } })
+    const km = (haversineMeters(24.4, 54.4, 24.405, 54.4) + haversineMeters(24.405, 54.4, 24.409, 54.4)) / 1000
+    expect(e).toMatchObject({ lat: 24.4, endLat: 24.409, endLng: 54.4, durationSec: 120 })
+    expect(e.distanceKm).toBeCloseTo(km, 2)
+  })
+
+  it('an idle episode is 0 km however far the fix drifted, and ends where it stood', async () => {
+    await prisma.alert.create({ data: { name: 'Idle', type: 'idle', bgId: fx.bgA1a.id, severity: 'Low', params: { minutes: 5 }, allVehicles: true } })
+    const t = (ts, ign, lat) => ({ 101: { 'position.speed': 0, 'engine.ignition.status': ign, 'position.latitude': lat, 'position.longitude': 54.4, timestamp: ts } })
+    telemetry = t(NOW - 20, true, 24.4)
+    expect((await runAlertPass(NOW)).filter(e => e.type === 'idle')).toHaveLength(0)
+    telemetry = t(NOW + 380, true, 24.4)
+    const [idle] = (await runAlertPass(NOW + 400)).filter(e => e.type === 'idle')
+    const m = (ts, ign, speed, lat) => ({ 'device.id': 101, timestamp: ts, 'engine.ignition.status': ign, 'position.speed': speed, 'position.latitude': lat, 'position.longitude': 54.4 })
+    // 2.5 km/h of drift would count as GPS km on its own.
+    flespiMessages = [m(NOW - 20, true, 0, 24.4), m(NOW + 200, true, 2.5, 24.401), m(NOW + 580, false, 0, 24.401)]
+    telemetry = t(NOW + 580, false, 24.401)
+    await runAlertPass(NOW + 600)
+    const e = await prisma.alertEvent.findUnique({ where: { id: idle.id } })
+    expect(e).toMatchObject({ distanceKm: 0, lat: 24.4, endLat: 24.401, durationSec: 600 })
+  })
+
+  it('an episode longer than the 24 h cap closes with no end place and no distance', async () => {
+    await prisma.alert.create({ data: { name: 'Silent', type: 'offline', bgId: fx.bgA1a.id, severity: 'Medium', params: { minutes: 30 }, allVehicles: true } })
+    await prisma.telemetryMessage.createMany({ data: [{ deviceId: 101, ts: NOW - 20, lat: 24.4, lng: 54.4, speed: 0 }] })
+    telemetry = { 101: { 'position.speed': 0, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: NOW - 20 } }
+    await runAlertPass(NOW)
+    const [off] = (await runAlertPass(NOW + 3600)).filter(e => e.type === 'offline')
+    expect(off).toBeTruthy()
+    telemetry = { 101: { 'position.speed': 0, 'position.latitude': 24.5, 'position.longitude': 54.4, timestamp: NOW + 2 * 86400 } }
+    await runAlertPass(NOW + 2 * 86400 + 10)
+    const e = await prisma.alertEvent.findUnique({ where: { id: off.id } })
+    expect(e.endedAt).not.toBeNull()
+    expect(e).toMatchObject({ distanceKm: null, endLat: null, endLng: null })
   })
 })
