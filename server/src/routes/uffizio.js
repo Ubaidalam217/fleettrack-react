@@ -35,9 +35,19 @@ const send = (res, data, status = 200) => {
   res.status(status).json({ data })
 }
 
-router.get('/status', asyncHandler(async (_req, res) => send(res, await statusView())))
+/**
+ * The connection card, the manual poll and the connection test belong to the product owner
+ * only (client, 2026-12-02: nobody on the client's side may know where the data comes from).
+ * OWNER_EMAILS is a comma list; it defaults to the owner account.
+ */
+const ownerEmails = () => String(process.env.OWNER_EMAILS || 'admin@fleetmax.local').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+const ownerOnly = (req, _res, next) => (
+  ownerEmails().includes(String(req.user?.email || '').toLowerCase()) ? next() : next(forbidden('Not available'))
+)
 
-router.post('/poll', asyncHandler(async (_req, res) => {
+router.get('/status', ownerOnly, asyncHandler(async (_req, res) => send(res, await statusView())))
+
+router.post('/poll', ownerOnly, asyncHandler(async (_req, res) => {
   const next = nextAllowedAt()
   if (Date.now() < next) {
     const waitSec = Math.ceil((next - Date.now()) / 1000)
@@ -48,7 +58,7 @@ router.post('/poll', asyncHandler(async (_req, res) => {
   send(res, { result, status: await statusView() })
 }))
 
-router.post('/test', asyncHandler(async (_req, res) => {
+router.post('/test', ownerOnly, asyncHandler(async (_req, res) => {
   const result = await testConnection()
   send(res, result)
 }))

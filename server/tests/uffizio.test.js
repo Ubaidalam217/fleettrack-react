@@ -203,6 +203,20 @@ describe('polling', () => {
     expect(st.body.data.renamed).toEqual([expect.objectContaining({ id: v2.id, plateNo: 'ZZ 1002 Q1', uffizioName: 'ZZ 2002 Q9' })])
   })
 
+  it('the connection card, the manual poll and the test are for the product owner only', async () => {
+    const owner = process.env.OWNER_EMAILS
+    try {
+      process.env.OWNER_EMAILS = 'someone.else@fleetmax.test'
+      expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.superAdmin))).status).toBe(403)
+      expect((await request(app).post('/api/uffizio/poll').set(auth(fx.tokens.superAdmin))).status).toBe(403)
+      expect((await request(app).post('/api/uffizio/test').set(auth(fx.tokens.superAdmin))).status).toBe(403)
+      process.env.OWNER_EMAILS = 'SUPER@fleetmax.test, other@x.test'
+      expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.superAdmin))).status).toBe(200)
+    } finally {
+      process.env.OWNER_EMAILS = owner
+    }
+  })
+
   it('edits made in FleetmaxX survive every poll', async () => {
     await U.pollOnce({ now })
     const v1 = await prisma.vehicle.findUnique({ where: { imei: '350000000000001' } })
@@ -374,9 +388,9 @@ describe('retention', () => {
 })
 
 describe('who may see it', () => {
-  it('a Super Admin and the fuel BG’s own accounts; nobody else', async () => {
+  it('the product owner only (the fuel BG’s own accounts no longer see it)', async () => {
     expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.superAdmin))).status).toBe(200)
-    expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.ggbAdminA))).status).toBe(200) // bgA2 is in GGB A
+    expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.ggbAdminA))).status).toBe(403) // bgA2 is in GGB A, but the card is the owner's
     expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.groupAdminA1))).status).toBe(403) // A2 is not in group A1
     expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.bgUserA1a))).status).toBe(403)
     expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.subUserA1a))).status).toBe(403)

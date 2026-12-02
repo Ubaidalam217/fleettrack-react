@@ -11,6 +11,8 @@ beforeAll(() => {
   // This is the second check, on the value actually handed to Prisma — the one
   // that would do the damage if the two ever came apart.
   if (!env.isTest) throw new Error(`Tests must run with NODE_ENV=test (got ${env.NODE_ENV})`)
+  // The fuel connection card is for the product owner only (routes/uffizio.js); in tests that is the fixture's super admin.
+  process.env.OWNER_EMAILS = 'super@fleetmax.test'
   if (env.databaseUrl !== env.TEST_DATABASE_URL) {
     throw new Error('Prisma is not pointed at TEST_DATABASE_URL. Refusing to run.')
   }
