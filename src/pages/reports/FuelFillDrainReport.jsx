@@ -79,7 +79,7 @@ export default function FuelFillDrainReport(props) {
         <>
           <FuelFilterBar
             f={f} idp="fd"
-            footnote={`Any fall or rise of the threshold between two readings counts: while moving, at idle, stopped, between trips or after a gap in the data. Threshold empty = each vehicle’s own (Settings › Master › Fuel › Limits), else the default ${DEFAULT_FILL_DRAIN_L} L.`}
+            footnote={`Any fall or rise of the threshold counts: while moving, at idle, stopped, between trips or after a gap in the data. With the engine on the new level must hold for 3 minutes (3 readings); a swing that comes back, such as fuel sloshing, is ignored. Threshold empty = each vehicle’s own (Settings › Master › Fuel › Limits), else the default ${DEFAULT_FILL_DRAIN_L} L.`}
           >
             <div>
               <label style={LABEL} htmlFor="fd-th" title={`Empty: each vehicle uses its own fill / drain threshold (Settings › Master › Fuel › Limits), else the default ${DEFAULT_FILL_DRAIN_L} L. A number here is used for every vehicle in this run.`}>THRESHOLD FOR ALL VEHICLES (L)</label>

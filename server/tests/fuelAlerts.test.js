@@ -70,8 +70,9 @@ describe('fuel theft', () => {
     await rule('fuel_theft', { litres: 15 })
     await readings(v.id, [90, 89.5, 89, 70, 69.5, 69, 68.5], { parked: false })
     const [e] = await runFuelAlertPass(NOW)
-    expect(e).toMatchObject({ type: 'fuel_theft', value: 19 })
-    expect(e.message).toMatch(/Fuel drained, 19 L \(89 → 70 L\) · While moving/)
+    // Before / after are the median of 3 readings each side (2026-12-02, sloshing filter).
+    expect(e).toMatchObject({ type: 'fuel_theft', value: 20 })
+    expect(e.message).toMatch(/Fuel drained, 20 L \(89.5 → 69.5 L\) · While moving/)
   })
 
   it('a drain between trips: the last reading of the old trip against the first of the new one', async () => {
@@ -82,8 +83,8 @@ describe('fuel theft', () => {
     await readings(v.id, [72, 71, 70], { endMinAgo: 300, parked: i => i === 2 })
     await readings(v.id, [45, 44.5, 44, 43.5], { parked: false })
     const [e] = await runFuelAlertPass(NOW)
-    expect(e).toMatchObject({ type: 'fuel_theft', value: 25 })
-    expect(e.message).toMatch(/25 L \(70 → 45 L\) · Between trips \(no data for 4 h 54 min\)/)
+    expect(e).toMatchObject({ type: 'fuel_theft', value: 26.5 })
+    expect(e.message).toMatch(/26.5 L \(71 → 44.5 L\) · Between trips \(no data for 4 h 54 min\)/)
   })
 
   it('fuel used while driving is no theft, and a muted vehicle raises nothing', async () => {

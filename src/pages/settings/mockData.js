@@ -201,7 +201,7 @@ export const ALERT_TYPES = [
   {
     value: 'fuel_theft',
     label: 'Fuel Drain / Theft',
-    hint: 'Raised when the fuel level drops by at least the vehicle’s drain threshold (its own, else the litres set here, else the default 15 L) between two readings, whatever the vehicle is doing: moving, at idle, stopped, between trips or after a gap in the data. One event per drain, with its start, end, litres and where it happened.',
+    hint: 'Raised when the fuel level drops by at least the vehicle’s drain threshold (its own, else the litres set here, else the default 15 L) whatever the vehicle is doing: moving, at idle, stopped, between trips or after a gap in the data. With the engine on the new level must hold for 3 minutes; a swing that comes back (fuel sloshing) is ignored. One event per drain, with its start, end, litres and where it happened.',
     defaults: () => ({ litres: '', allowanceLph: '' }),
     severity: 'High',
   },

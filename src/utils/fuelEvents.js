@@ -32,6 +32,20 @@
  *      client asked for): litres per hour the engine may use, taken off a
  *      fall for the time the engine may have run (not between two engine-off
  *      readings). Raise it if long data gaps while driving read as drains.
+ *   7. The new level must HOLD (client, 2026-12-02: AD 46623 G1 showed ~22
+ *      fills and 18 drains a day, almost all "while moving": fuel sloshing.
+ *      "All small changes should be ignored"). Before / after are medians of
+ *      LEVEL_READINGS readings, not single readings, and:
+ *        - engine on (ignition on, or speed above MOVING_KMH) anywhere in the
+ *          change: the new level must stay for HOLD_MS (3 min) AND at least
+ *          HOLD_READINGS (3) readings before it is an event; until then it is
+ *          not one (yet);
+ *        - engine off / stopped: an event at once, as before;
+ *      either way a change that comes back within HOLD_MS — a reading back
+ *      within the limit of the old level — is noise and no event.
+ *      The litres = median after − median before (− allowance), still at
+ *      least the limit. Tune HOLD_MS / HOLD_READINGS / MOVING_KMH below, or
+ *      per call (`holdMs`, `holdReadings`, `movingKmh`).
  *
  * Each event records its context: 'moving' | 'idle' | 'stopped' |
  * 'between_trips' | 'gap' | 'unknown', plus gapMin when readings in it are
@@ -52,6 +66,14 @@ export const DROPOUT_MAX_READINGS = 3
 /** An alert waits for this many readings after an event's end (a dropout could still come back). */
 export const SETTLE_READINGS = DROPOUT_MAX_READINGS
 const STILL_KMH = 2
+/** Rule 7: how long a new level must hold while the engine is on, and the window a reversal is looked for in. */
+export const HOLD_MS = 3 * 60_000
+/** Rule 7: how many readings at the new level (the first one included) make it hold while the engine is on. */
+export const HOLD_READINGS = 3
+/** Rule 7: above this speed (km/h) the vehicle is moving, so the new level must hold. Ignition on counts too. */
+export const MOVING_KMH = 3
+/** Rule 7: the before / after levels are the median of this many readings. */
+export const LEVEL_READINGS = 3
 const ENGINE_OFF_STEP_L = 1
 const EPS = 1e-9
 
@@ -209,6 +231,38 @@ function episodes(pts, dir, th, lph) {
     .filter(r => r.litres >= th - EPS)
 }
 
+const medianOf = vals => {
+  const s = [...vals].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+const engineOn = (p, kmh) => p?.ign === true || (fin(p?.speed) && p.speed > kmh)
+
+/**
+ * Rule 7 for one candidate episode: { noise, rev } when it comes back (rev: the index of the
+ * reading that is back), { pending } when it has not held long enough yet, else the stable
+ * levels { before, after } around it.
+ */
+function holdCheck(pts, r, dir, th, { holdMs, holdReadings, movingKmh }) {
+  const s = r.start, e = r.end
+  const before = medianOf(pts.slice(Math.max(0, s - LEVEL_READINGS + 1), s + 1).map(p => p.litres))
+  const needsHold = pts.slice(s + 1, e + 1).some(p => engineOn(p, movingKmh))
+  const t0 = pts[e].ts
+  const after = []
+  let held = false
+  for (let k = e; k < pts.length; k++) {
+    const p = pts[k]
+    if (!needsHold && p.ts - t0 > holdMs) { held = true; break } // stopped: the window passed without a reversal
+    // Back within the limit of the old level (or never really away from it): a swing, not a change.
+    if (dir * (p.litres - before) < th - EPS) return { noise: true, rev: k }
+    after.push(p.litres)
+    if (needsHold && after.length >= holdReadings && p.ts - t0 >= holdMs) { held = true; break }
+  }
+  // Engine on and not held long enough yet: not an event (yet). Stopped: counts at once.
+  if (needsHold && !held) return { pending: true }
+  return { before, after: medianOf(after.slice(0, LEVEL_READINGS)) }
+}
+
 /**
  * Fills and drains in a cleaned series.
  * @param {object} [opts]
@@ -216,28 +270,48 @@ function episodes(pts, dir, th, lph) {
  * @param {number} [opts.fillThreshold]   litres (default `threshold`, else 15)
  * @param {number} [opts.threshold]       both, when the two are not given
  * @param {number} [opts.allowanceLph]    litres per hour taken off a fall (default 0)
+ * @param {number} [opts.holdMs]          rule 7 (default HOLD_MS)
+ * @param {number} [opts.holdReadings]    rule 7 (default HOLD_READINGS)
+ * @param {number} [opts.movingKmh]       rule 7 (default MOVING_KMH)
  * @returns {{ kind:'fill'|'drain', startTs, endTs, before, after, litres, lat, lng, context, gapMin, readings }[]}
  */
-export function detectFuelEvents(series, { threshold, drainThreshold, fillThreshold, allowanceLph = 0 } = {}) {
+export function detectFuelEvents(series, { threshold, drainThreshold, fillThreshold, allowanceLph = 0, holdMs, holdReadings, movingKmh } = {}) {
   const pts = series ?? []
   const pick = v => (fin(v) && v > 0 ? v : null)
   const base = pick(threshold) ?? DEFAULT_THRESHOLD_L
   const thDrain = pick(drainThreshold) ?? base
   const thFill = pick(fillThreshold) ?? base
   const lph = fin(allowanceLph) && allowanceLph > 0 ? allowanceLph : 0
-  const make = kind => r => {
+  const hold = {
+    holdMs: fin(holdMs) && holdMs >= 0 ? holdMs : HOLD_MS,
+    holdReadings: fin(holdReadings) && holdReadings >= 1 ? holdReadings : HOLD_READINGS,
+    movingKmh: fin(movingKmh) && movingKmh >= 0 ? movingKmh : MOVING_KMH,
+  }
+  const found = []
+  const swings = [] // rule 7: excursions that came back, { dir, from, to } (indexes)
+  for (const [kind, dir, th, allowLph] of [['fill', 1, thFill, 0], ['drain', -1, thDrain, lph]]) {
+    for (const r of episodes(pts, dir, th, allowLph)) {
+      const lv = holdCheck(pts, r, dir, th, hold)
+      if (lv.noise) { swings.push({ dir, from: r.start, to: lv.rev }); continue }
+      if (lv.pending) continue
+      const litres = dir * (lv.after - lv.before) - r.allow
+      if (litres < th - EPS) continue
+      found.push({ kind, dir, r, lv, litres })
+    }
+  }
+  // The way back of a swing (the fall after a rise that did not hold, and the other way round) is
+  // part of the swing, not an event of its own.
+  const wayBack = f => swings.some(w => w.dir === -f.dir && f.r.start >= w.from && f.r.start < w.to)
+  return found.filter(f => !wayBack(f)).map(({ kind, r, lv, litres }) => {
     const a = pts[r.start], b = pts[r.end]
     return {
-      kind, startTs: a.ts, endTs: b.ts, before: round1(a.litres), after: round1(b.litres),
-      litres: round1(r.litres),
+      kind, startTs: a.ts, endTs: b.ts, before: round1(lv.before), after: round1(lv.after),
+      litres: round1(litres),
       lat: b.lat ?? a.lat ?? null, lng: b.lng ?? a.lng ?? null,
       ...eventContext(pts, r.start, r.end),
       readings: r.end - r.start + 1,
     }
-  }
-  const fills = episodes(pts, 1, thFill, 0).map(make('fill'))
-  const drains = episodes(pts, -1, thDrain, lph).map(make('drain'))
-  return [...fills, ...drains].sort((x, y) => x.startTs - y.startTs)
+  }).sort((x, y) => x.startTs - y.startTs)
 }
 
 /** Has at least SETTLE_READINGS readings after its end, so a dropout cannot still undo it? */

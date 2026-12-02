@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanSeries, detectFuelEvents, fuelSummary, downsample, medianOf3, rawSummary, removeDropouts,
-  readingState, contextText, isSettled, eventContext,
+  readingState, contextText, isSettled, eventContext, HOLD_MS, HOLD_READINGS, MOVING_KMH,
 } from './fuelEvents'
 
 // Invented series: a reading every 2 min unless a test says otherwise.
@@ -43,16 +43,17 @@ describe('detectFuelEvents — any fall or rise that reaches the threshold', () 
     const levels = [200, 199.6, 199.2, 175, 150, 149.6, 149.2, 148.8]
     const [e, ...rest] = run(levels, driving)
     expect(rest).toEqual([])
-    expect(e).toMatchObject({ kind: 'drain', before: 199.2, after: 150, litres: 49.2, context: 'moving', gapMin: null })
+    // Before / after: the median of 3 readings each side (rule 7).
+    expect(e).toMatchObject({ kind: 'drain', before: 199.6, after: 149.6, litres: 50, context: 'moving', gapMin: null })
   })
 
   it('a drain at idle', () => {
-    const ev = run([150, 150, 130, 110, 100, 100], idling)
+    const ev = run([150, 150, 130, 110, 100, 100, 100, 100], idling)
     expect(ev).toEqual([expect.objectContaining({ kind: 'drain', before: 150, after: 100, litres: 50, context: 'idle' })])
   })
 
   it('a drain while parked, including a slow one (engine off uses no fuel)', () => {
-    expect(run([150, 150, 149.8, 140, 125, 110, 100, 100, 99.9], parked)).toEqual([expect.objectContaining({ kind: 'drain', before: 149.8, after: 100, litres: 49.8, context: 'stopped' })])
+    expect(run([150, 150, 149.8, 140, 125, 110, 100, 100, 99.9], parked)).toEqual([expect.objectContaining({ kind: 'drain', before: 150, after: 100, litres: 50, context: 'stopped' })])
     const slow = Array.from({ length: 20 }, (_, i) => 150 - i * 1.5) // 1.5 L per reading, 28.5 L
     expect(run(slow, parked)).toEqual([expect.objectContaining({ kind: 'drain', litres: 28.5, context: 'stopped' })])
   })
@@ -63,7 +64,7 @@ describe('detectFuelEvents — any fall or rise that reaches the threshold', () 
     const state = i => (i < 3 ? driving() : i === 3 ? parked() : driving())
     const pts = cleanSeries(series([180, 179.6, 179.2, 179.2, 139, 138.6, 138.2, 137.8], state, at))
     const ev = detectFuelEvents(pts)
-    expect(ev).toEqual([expect.objectContaining({ kind: 'drain', before: 179.2, after: 139, litres: 40.2, context: 'between_trips' })])
+    expect(ev).toEqual([expect.objectContaining({ kind: 'drain', before: 179.2, after: 138.6, litres: 40.6, context: 'between_trips' })])
     expect(ev[0].gapMin).toBe(22 * 60 - 6)
     expect(contextText(ev[0])).toBe('Between trips (no data for 21 h 54 min)')
   })
@@ -71,7 +72,7 @@ describe('detectFuelEvents — any fall or rise that reaches the threshold', () 
   it('a drop after the device was offline while driving reads as a gap', () => {
     const at = i => (i < 3 ? T0 + i * 2 * MIN : T0 + 90 * MIN + (i - 3) * 2 * MIN)
     const ev = detectFuelEvents(cleanSeries(series([180, 179.6, 179.2, 150, 149.6, 149.2], driving, at)))
-    expect(ev).toEqual([expect.objectContaining({ kind: 'drain', litres: 29.2, context: 'gap', gapMin: 86 })])
+    expect(ev).toEqual([expect.objectContaining({ kind: 'drain', litres: 30, context: 'gap', gapMin: 86 })])
     expect(contextText(ev[0])).toBe('After 1 h 26 min without data')
     // The optional allowance takes the litres the engine may have used meanwhile off: 20 L/h x 86 min.
     const allowed = detectFuelEvents(cleanSeries(series([180, 179.6, 179.2, 150, 149.6, 149.2], driving, at)), { allowanceLph: 20 })
@@ -121,6 +122,60 @@ describe('detectFuelEvents — any fall or rise that reaches the threshold', () 
     const sum = fuelSummary(cleanSeries(series(levels, parked)), ev)
     expect(sum).toMatchObject({ start: 60, end: 104, min: 60, max: 140, filled: 80, drained: 36, fills: 1, drains: 1, used: 0 })
     expect(sum.drainsByContext).toMatchObject({ stopped: 1, moving: 0 })
+  })
+})
+
+describe('rule 7: the new level must hold (client, 2026-12-02: sloshing is no fill or drain)', () => {
+  const SEC30 = i => T0 + i * 30_000 // a reading every 30 s
+  const runAt = (levels, state, at, opts) => detectFuelEvents(cleanSeries(series(levels, state, at)), opts)
+
+  it('the defaults', () => {
+    expect([HOLD_MS, HOLD_READINGS, MOVING_KMH]).toEqual([3 * MIN, 3, 3])
+  })
+
+  it('sloshing while driving (swings of ±35 L that come back within minutes) makes no event', () => {
+    // 2 hours at 30 s: a slow 0.05 L per reading use, a 4-minute swing of ±35 L and ±4 L of jitter.
+    const levels = Array.from({ length: 240 }, (_, i) => 300 - i * 0.05 + 35 * Math.sin((i * Math.PI) / 4) + ((i * 7) % 9) - 4)
+    expect(runAt(levels, driving, SEC30)).toEqual([])
+    expect(runAt(levels, driving, SEC30, { threshold: 10 })).toEqual([])
+  })
+
+  it('a swing up or down that holds 2 minutes and comes back is noise, moving or stopped', () => {
+    const up = [...Array(10).fill(300), ...Array(4).fill(340), ...Array(10).fill(300)]
+    const down = [...Array(10).fill(300), ...Array(4).fill(250), ...Array(10).fill(300)]
+    for (const lv of [up, down]) {
+      expect(runAt(lv, driving, SEC30)).toEqual([])
+      expect(runAt(lv, parked, SEC30)).toEqual([])
+    }
+  })
+
+  it('a real fill of 100 L while moving (sensor catching up after the pump) is one event with the right litres', () => {
+    const levels = [...Array.from({ length: 10 }, (_, i) => 200 - i * 0.05), 250, ...Array.from({ length: 12 }, (_, i) => 300 - i * 0.05)]
+    const ev = runAt(levels, driving, SEC30)
+    expect(ev).toHaveLength(1)
+    expect(ev[0]).toMatchObject({ kind: 'fill', context: 'moving' })
+    expect(ev[0].litres).toBeGreaterThan(99)
+    expect(ev[0].litres).toBeLessThanOrEqual(100.5)
+  })
+
+  it('while moving a change is only an event once it held 3 minutes and 3 readings', () => {
+    const base = Array(10).fill(200)
+    expect(runAt([...base, 150, 150], driving, SEC30)).toEqual([]) // 30 s at the new level: not yet
+    expect(runAt([...base, 150, 150, 150, 150, 150], driving, SEC30)).toEqual([]) // 2 min: not yet
+    expect(runAt([...base, ...Array(7).fill(150)], driving, SEC30)).toEqual([expect.objectContaining({ kind: 'drain', litres: 50 })]) // 3 min
+  })
+
+  it('a stationary drain is still found at once; one that comes back within 3 minutes is not', () => {
+    const at1 = i => T0 + i * MIN
+    expect(runAt([150, 150, 150, 110], parked, at1)).toEqual([expect.objectContaining({ kind: 'drain', litres: 40, context: 'stopped' })])
+    expect(runAt([150, 150, 150, 110, 110, 110, 110, 110, 110], parked, at1)).toEqual([expect.objectContaining({ kind: 'drain', before: 150, after: 110, litres: 40 })])
+    expect(runAt([150, 150, 150, 110, 110, 150, 150, 150], parked, at1)).toEqual([])
+  })
+
+  it('steps under the limit are ignored, however they line up', () => {
+    expect(runAt([...Array(10).fill(200), ...Array(10).fill(190)], driving, SEC30)).toEqual([])
+    expect(runAt([...Array(10).fill(200), ...Array(10).fill(190)], parked, SEC30)).toEqual([])
+    expect(runAt([...Array(10).fill(200), ...Array(10).fill(214)], parked, SEC30, { threshold: 15 })).toEqual([])
   })
 })
 
