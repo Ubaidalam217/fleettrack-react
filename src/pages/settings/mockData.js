@@ -222,7 +222,7 @@ export const ALERT_TYPES = [
   {
     value: 'fuel_fault',
     label: 'Fuel Sensor Fault',
-    hint: 'Raised when the fuel sensor sends readings outside the vehicle’s calibration (for example a value far above the end of its table) for two readings in a row. One event per faulty stretch, with its start, end, the worst raw value and the calibration range. Such readings are never turned into litres.',
+    hint: 'Raised when the fuel sensor sends readings outside the vehicle’s calibration (for example a value far above the end of its table) for two readings in a row. One event per faulty stretch, with its start, end, the worst raw value and the calibration range; faulty again within 6 hours stays the same event. Such readings are never turned into litres. Added on its own (“Faulty fuel reading”) for every business group with a fuel calibration; set it inactive or mute a vehicle to stop it.',
     defaults: () => ({}),
     severity: 'High',
   },

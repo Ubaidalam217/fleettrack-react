@@ -131,10 +131,28 @@ export function faultSinceText(ep, cal) {
   return `Faulty reading since ${uaeClock(ep.startTs)}: ${faultValueText(ep, cal)}`
 }
 
-/** The alert's message: "<label>: Fuel sensor reading outside the calibration, 30135 (table ends at 3432), 14:20 - 14:50 (30 min)". */
+/**
+ * What is wrong, in plain words (client, 2026-12-02): "raw 30135 is outside the calibration table
+ * (ends at 3432)", "52 L is more than the 45 L tank", "120 % is outside 0 - 100 %".
+ */
+export function faultWhatText(ep, cal) {
+  const v = ep?.worstRaw
+  if (v === null || v === undefined) return 'the sensor sent no number'
+  const r = faultRange(cal)
+  if (!r) return `raw ${fmtNum(v)} is outside the calibration`
+  const below = r.okLo !== null && v < r.okLo
+  if (r.method === 'CAN_VOLUME') return below ? `${fmtNum(v)} L is below 0 L` : `${fmtNum(v)} L is more than the ${fmtNum(r.hi)} L tank`
+  if (r.method === 'CAN') return `${fmtNum(v)} % is outside 0 - 100 %`
+  return `raw ${fmtNum(v)} is outside the calibration table (${below ? `starts at ${fmtNum(r.lo)}` : `ends at ${fmtNum(r.hi)}`})`
+}
+
+/**
+ * The alert's message (client, 2026-12-02): "<label>: Faulty fuel reading: raw 30135 is outside the
+ * calibration table (ends at 3432) - please check the sensor or the calibration · 14:20 - 14:50 (4 readings)".
+ */
 export function faultMessage(label, ep, cal, { driver = '' } = {}) {
   const span = ep.ongoing
     ? `since ${uaeClock(ep.startTs)}, still going on`
     : `${uaeClock(ep.startTs)} - ${uaeClock(ep.endTs)}`
-  return `${label}: Fuel sensor reading outside the calibration, ${faultValueText(ep, cal)}, ${span} (${ep.readings} readings)${driver}`
+  return `${label}: Faulty fuel reading: ${faultWhatText(ep, cal)} - please check the sensor or the calibration · ${span} (${ep.readings} readings)${driver}`
 }

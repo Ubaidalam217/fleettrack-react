@@ -32,6 +32,7 @@ import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js
 import { LIMIT_RANGES } from '../../../src/utils/fuelLimits.js'
 import { FLESPI_FUEL_METHODS } from '../../../src/utils/fuelCalibration.js'
 import { backfillFuel } from '../lib/fuelBackfill.js'
+import { ensureFuelFaultRules } from '../lib/fuelFaultDefaults.js'
 
 const router = Router()
 
@@ -277,6 +278,8 @@ router.post('/calibrations', validate(applySchema), asyncHandler(async (req, res
     const row = await applyCalibration(v.id, cal, { by, fileName: req.body.fileName ?? null, note: req.body.note ?? null })
     applied.push(calibrationView(row))
   }
+  // The vehicle's BG gets the default "Faulty fuel reading" alert if it has none yet (2026-12-02).
+  try { await ensureFuelFaultRules() } catch (err) { console.error(`[fleetmax] default fuel fault alert failed: ${err.message}`) }
   let backfill = []
   const first = FLESPI_FUEL_METHODS.includes(cal.method) ? vehicles.filter(v => !before.has(v.id)).map(v => v.id) : []
   if (first.length) {

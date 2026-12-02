@@ -156,7 +156,11 @@ export default function Fuel(props) {
                               </button>
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{v.label}</div>
+                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                {v.label}
+                                {/* A faulty episode going on (readings outside the calibration): the "Faulty fuel reading" alert is raised for it too. */}
+                                {v.fault && <span title={v.fault.text}>{pill('#dc2626', 'Wrong calibration / faulty reading')}</span>}
+                              </div>
                               <div className="fu-sub">{v.company}</div>
                             </td>
                             <td>

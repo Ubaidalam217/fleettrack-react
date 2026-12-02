@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectFaultEpisodes, faultSinceText, faultMessage, faultRange, isFaultyReading } from './fuelFaults'
+import { detectFaultEpisodes, faultSinceText, faultMessage, faultRange, faultWhatText, isFaultyReading } from './fuelFaults'
 import { cleanSeries, detectFuelEvents } from './fuelEvents'
 import { readingLitres } from './fuelCalibration'
 
@@ -62,9 +62,17 @@ describe('faulty reading episodes', () => {
 
   it('the alert message carries the label, value, range, period and count', () => {
     const [ep] = detectFaultEpisodes(series([2000, 30135, 30135, 2000, 2000]), table)
-    expect(faultMessage('AD 46623 G1', ep, table)).toBe('AD 46623 G1: Fuel sensor reading outside the calibration, 30135 (table ends at 3432), 14:02 - 14:04 (2 readings)')
+    expect(faultMessage('AD 46623 G1', ep, table)).toBe('AD 46623 G1: Faulty fuel reading: raw 30135 is outside the calibration table (ends at 3432) - please check the sensor or the calibration · 14:02 - 14:04 (2 readings)')
     const [open] = detectFaultEpisodes(series([2000, 30135, 30135]), table)
     expect(faultMessage('AD 46623 G1', open, table)).toMatch(/since 14:02, still going on/)
+  })
+
+  it('says plainly what is wrong for each method (client, 2026-12-02)', () => {
+    expect(faultWhatText({ worstRaw: 4095 }, table)).toBe('raw 4095 is outside the calibration table (ends at 3432)')
+    expect(faultWhatText({ worstRaw: 0 }, table)).toBe('raw 0 is outside the calibration table (starts at 500)')
+    expect(faultWhatText({ worstRaw: 52 }, { method: 'CAN_VOLUME', tankCapacityL: 45 })).toBe('52 L is more than the 45 L tank')
+    expect(faultWhatText({ worstRaw: 120 }, { method: 'CAN', tankCapacityL: 45 })).toBe('120 % is outside 0 - 100 %')
+    expect(faultWhatText({ worstRaw: null }, table)).toBe('the sensor sent no number')
   })
 
   it('faulty readings never become litres and create no drain / fill pair', () => {

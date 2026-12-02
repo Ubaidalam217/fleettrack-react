@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js'
 import prisma from '../src/prisma.js'
 import { runFuelAlertPass, evaluateLowFuel, lowFuelLimit, fuelSpan } from '../src/lib/fuelAlerts.js'
 import { runAlertPass } from '../src/lib/alertEngine.js'
+import { ensureFuelFaultRules, DEFAULT_FAULT_RULE_NAME } from '../src/lib/fuelFaultDefaults.js'
 import { auth, resetDb, seedFixture } from './factories.js'
 
 const app = createApp()
@@ -162,7 +163,7 @@ describe('fuel sensor fault (client, 2026-11-27)', () => {
     const first = await runFuelAlertPass(NOW)
     expect(first).toHaveLength(1)
     expect(first[0]).toMatchObject({ type: 'fuel_fault', vehicleId: v.id, bgId: fx.bgA1a.id, value: 30140, severity: 'High', endedAt: null })
-    expect(first[0].message).toMatch(/Fuel sensor reading outside the calibration, 30140 \(table ends at 2500\), since \d\d:\d\d, still going on/)
+    expect(first[0].message).toMatch(/Faulty fuel reading: raw 30140 is outside the calibration table \(ends at 2500\) - please check the sensor or the calibration · since \d\d:\d\d, still going on/)
     // Still faulty: the same event, nothing new.
     await rawReadings(v.id, [30022], { endMinAgo: 0 })
     expect(await runFuelAlertPass(NOW + MIN)).toHaveLength(0)
@@ -209,6 +210,80 @@ describe('fuel sensor fault (client, 2026-11-27)', () => {
     const ok = await request(app).post('/api/alerts').set(auth(fx.tokens.bgUserA1a)).send({ bgId: fx.bgA1a.id, name: 'Fault', type: 'fuel_fault', params: {}, allVehicles: true })
     expect(ok.status).toBe(201)
     expect(ok.body.data.type).toBe('fuel_fault')
+  })
+})
+
+describe('the faulty-reading alert is on by default (client, 2026-12-02)', () => {
+  const faultRules = () => prisma.alert.findMany({ where: { type: 'fuel_fault' }, orderBy: { createdAt: 'asc' } })
+
+  it('every BG with a calibrated vehicle gets ONE rule; never twice; not where one exists; not again once deleted', async () => {
+    const { v1, v5 } = fx.vehicles
+    await calibrate(v1.id)
+    await calibrate(v5.id) // another BG
+    const made = await ensureFuelFaultRules()
+    expect(made).toHaveLength(2)
+    const rules = await faultRules()
+    expect(rules.map(r => r.bgId).sort()).toEqual([v1.bgId, v5.bgId].sort())
+    expect(rules[0]).toMatchObject({ name: DEFAULT_FAULT_RULE_NAME, allVehicles: true, severity: 'High', status: 'Active', notify: { inApp: true, email: false } })
+    // Again, and two at once: nothing new.
+    await Promise.all([ensureFuelFaultRules(), ensureFuelFaultRules()])
+    expect(await faultRules()).toHaveLength(2)
+    // Deleted by a user: not made again.
+    await prisma.alert.delete({ where: { id: rules.find(r => r.bgId === v5.bgId).id } })
+    expect(await ensureFuelFaultRules()).toEqual([])
+    expect(await faultRules()).toHaveLength(1)
+  })
+
+  it('a BG that already has its own fuel_fault rule gets no second one', async () => {
+    const v = fx.vehicles.v1
+    await calibrate(v.id)
+    await rule('fuel_fault', {})
+    expect(await ensureFuelFaultRules()).toEqual([])
+    expect(await faultRules()).toHaveLength(1)
+  })
+
+  it('saving a calibration adds the rule of the vehicle’s BG', async () => {
+    const v = fx.vehicles.v1
+    const res = await request(app).post('/api/fuel/calibrations').set(auth(fx.tokens.bgUserA1a))
+      .send({ vehicleIds: [v.id], method: 'PORT', port: PORT, tankCapacityL: 100, points: [{ litres: 0, mv: 500 }, { litres: 100, mv: 2500 }] })
+    expect(res.status).toBe(201)
+    const rules = await faultRules()
+    expect(rules).toHaveLength(1)
+    expect(rules[0].bgId).toBe(v.bgId)
+  })
+
+  it('a fault going on since before the deploy is raised on the first pass, from its start; ONE alert, a quick relapse joins it', async () => {
+    const v = fx.vehicles.v1
+    await calibrate(v.id)
+    // Faulty for the last 10 hours (a reading every 2 min from 10 h ago).
+    await rawReadings(v.id, [mvOf(50), mvOf(50), ...Array(300).fill(30135)], { endMinAgo: 0 })
+    await ensureFuelFaultRules()
+    const first = await runFuelAlertPass(NOW)
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ type: 'fuel_fault', vehicleId: v.id, value: 30135, endedAt: null })
+    expect(first[0].occurredAt.getTime()).toBe(NOW - 299 * 2 * MIN)
+    expect(first[0].message).toMatch(/Faulty fuel reading: raw 30135 is outside the calibration table \(ends at 2500\) - please check the sensor or the calibration/)
+    expect(await runFuelAlertPass(NOW + MIN)).toEqual([])
+    // Back for 2 readings, faulty again 10 min later: the same alert goes on, no second one.
+    await rawReadings(v.id, [mvOf(50), mvOf(50)], { endMinAgo: -4 })
+    await rawReadings(v.id, [30135, 30135, 30135], { endMinAgo: -14 })
+    expect(await runFuelAlertPass(NOW + 15 * MIN)).toEqual([])
+    const all = await fuelEvents('fuel_fault')
+    expect(all).toHaveLength(1)
+    expect(all[0].endedAt).toBeNull()
+    expect(all[0].occurredAt.getTime()).toBe(NOW - 299 * 2 * MIN)
+  })
+
+  it('an old fault that ended long before the first pass raises nothing; a muted vehicle is skipped', async () => {
+    const { v1, v2 } = fx.vehicles
+    await calibrate(v1.id)
+    await calibrate(v2.id)
+    await prisma.vehicle.update({ where: { id: v2.id }, data: { mutedAlerts: ['fuel_fault'] } })
+    await rawReadings(v1.id, [30135, 30135, 30135, mvOf(50), mvOf(50), mvOf(50)], { endMinAgo: 6 * 60 })
+    await rawReadings(v1.id, [mvOf(50), mvOf(50)], { endMinAgo: 0 })
+    await rawReadings(v2.id, [30135, 30135, 30135], { endMinAgo: 0 })
+    await ensureFuelFaultRules()
+    expect(await runFuelAlertPass(NOW)).toEqual([])
   })
 })
 

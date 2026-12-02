@@ -18,7 +18,10 @@
  *   low_fuel    the level is under `litres`, or under `percent` of the tank
  *   fuel_fault  readings outside the vehicle's calibration (client, 2026-11-27):
  *               never clamped or hidden; ONE event per run of 2+ such readings
- *               (src/utils/fuelFaults.js), closed when 2 valid readings follow
+ *               (src/utils/fuelFaults.js), closed when 2 valid readings follow; a run
+ *               within FAULT_COOLDOWN_MS (6 h) of the last one joins it. On by default:
+ *               every BG with a calibration gets the rule (lib/fuelFaultDefaults.js,
+ *               2026-12-02), and its first look reads back 48 h for a fault going on.
  *
  * Like the engine's other episodes (lib/alertEngine.js) each is ONE
  * AlertEvent from start to end: a drain that goes on after it was raised
@@ -153,13 +156,21 @@ export function evaluateLowFuel(series, state, { limit }) {
 }
 
 /**
+ * A faulty episode that starts within this time of the end of the one last raised is the same
+ * alert (its end moves on), not a new one: a sensor that goes faulty, back, faulty again raises
+ * one alert, not one every few minutes (client, 2026-12-02: no spam).
+ */
+export const FAULT_COOLDOWN_MS = 6 * 3600_000
+
+/**
  * One fuel-fault rule against one vehicle's faulty-reading episodes (pure): ONE event per
  * episode, raised once the episode is an episode (2 faulty readings in a row), and moved on
- * (end, duration, worst value) as it goes on or comes back to normal.
+ * (end, duration, worst value) as it goes on or comes back to normal. An episode that starts
+ * within FAULT_COOLDOWN_MS of the raised one's end joins it.
  * @param {{startTs, endTs, ongoing}[]} episodes  src/utils/fuelFaults.js detectFaultEpisodes, oldest first
  * @returns {{ state, create: object[], update: object[] }}
  */
-export function evaluateFaultRun(episodes, state, { now, lastTs = null }) {
+export function evaluateFaultRun(episodes, state, { now, lastTs = null, cooldownMs = FAULT_COOLDOWN_MS }) {
   const s = { ...(state ?? {}) }
   const create = []
   const update = []
@@ -168,12 +179,18 @@ export function evaluateFaultRun(episodes, state, { now, lastTs = null }) {
     if (ep && e.startTs <= ep.endTs) {
       // The episode already raised, seen further: it grew, or it is over now.
       if (e.endTs > ep.endTs || (!e.ongoing && !ep.closed)) {
-        update.push({ at: ep.at, ...e })
+        update.push({ at: ep.at, ...e, startTs: ep.at })
         s.ep = { ...ep, endTs: Math.max(ep.endTs, e.endTs), closed: !e.ongoing }
       }
       continue
     }
     if (ep && e.endTs <= ep.endTs) continue
+    if (ep && e.startTs - ep.endTs < cooldownMs) {
+      // Faulty again soon after: the same alert goes on (its end, and whether it is over, move).
+      update.push({ at: ep.at, ...e, startTs: ep.at })
+      s.ep = { ...ep, endTs: e.endTs, closed: !e.ongoing }
+      continue
+    }
     create.push(e)
     s.ep = { at: e.startTs, endTs: e.endTs, closed: !e.ongoing }
   }
@@ -284,14 +301,20 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
       } else if (alert.type === 'fuel_fault') {
         // Readings outside the calibration (client, 2026-11-27). Raw values: they have no litres.
         const open = prev?.ep && !prev.ep.closed ? prev.ep.at - 60_000 : null
-        let from = Math.max(nowMs - MAX_LOOKBACK_MS, prev?.lastTs ? prev.lastTs - OVERLAP_MS : nowMs - FIRST_LOOKBACK_MS)
+        // The rule's first look at a vehicle (a new default rule after a deploy, 2026-12-02) reads
+        // back 48 h, so a fault going on since yesterday is raised now, from where it began.
+        const first = !prev?.lastTs
+        let from = first ? nowMs - FAULT_MAX_LOOKBACK_MS : Math.max(nowMs - MAX_LOOKBACK_MS, prev.lastTs - OVERLAP_MS)
         if (open !== null) from = Math.max(nowMs - FAULT_MAX_LOOKBACK_MS, Math.min(from, open))
         const rows = await prisma.fuelReading.findMany({
           where: { vehicleId: v.id, port: canonicalPort(calibrationPort(cal)), ts: { gte: new Date(from), lte: new Date(nowMs) } },
           orderBy: { ts: 'asc' },
           select: { ts: true, raw: true, lat: true, lng: true },
         })
-        const episodes = faultEpisodesOf(rows, cal).filter(e => floorTs === null || e.endTs > floorTs)
+        // On the first look only what is going on, or ended in the last 2 h, is raised (not every old episode).
+        const episodes = faultEpisodesOf(rows, cal)
+          .filter(e => floorTs === null || e.endTs > floorTs)
+          .filter(e => !first || e.ongoing || e.endTs >= nowMs - FIRST_LOOKBACK_MS)
         const r = evaluateFaultRun(episodes, prev, { now: nowMs, lastTs: rows.length ? rows[rows.length - 1].ts.getTime() : null })
         next = r.state
         for (const e of r.create) {
@@ -306,7 +329,8 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
             alertId: alert.id, vehicleId: v.id, at: u.at,
             data: {
               message: faultMessage(label, u, cal, { driver }), value: u.worstRaw, peakValue: u.worstRaw,
-              ...(u.ongoing ? {} : { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000), ...fuelSpan(rows, u.startTs, u.endTs, { distance: false }) }),
+              // Ongoing again (faulty again within the cooldown): no end yet.
+              ...(u.ongoing ? { endedAt: null, durationSec: null } : { endedAt: new Date(u.endTs), durationSec: Math.round((u.endTs - u.startTs) / 1000), ...fuelSpan(rows, u.startTs, u.endTs, { distance: false }) }),
             },
           })
         }
