@@ -1,7 +1,7 @@
 import { statusColor, statusLabel } from '../../utils/vehicleStatus'
 import { useAddress } from '../../hooks/useAddress'
 import { useDriverForDevice } from '../../data/settings'
-import { isUffizioVehicle, fuelText, UFFIZIO_NOTE } from '../../utils/uffizioLive'
+import { isUffizioVehicle, fuelText } from '../../utils/uffizioLive'
 
 // The open/close animation uses grid-template-rows 0fr -> 1fr, which is the one
 // way to transition to a content-determined height without measuring it or
@@ -110,7 +110,6 @@ export default function VehicleListCard({ v, open, onCenter }) {
                 ? 'No position reported'
                 : address ?? (uff?.location || `${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}`)}
             </span>
-            {uff && <span style={{ display: 'block', marginTop: 4, fontSize: 10.5, color: 'var(--c-text3)' }}>{UFFIZIO_NOTE}</span>}
           </div>
 
           <button

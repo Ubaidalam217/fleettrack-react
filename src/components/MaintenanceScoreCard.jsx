@@ -116,7 +116,7 @@ export default function MaintenanceScoreCard({ fleetData, loading, stats }) {
               {' '}vehicles reported in the last 15 minutes
               {uptimePct > 80 ? '.' : uptimePct >= 60 ? ' — some need attention.' : ' — check the vehicles listed below.'}
             </>
-          ) : 'Waiting for the live feed…'}
+          ) : 'Waiting for live data…'}
         </p>
       </div>
       </>

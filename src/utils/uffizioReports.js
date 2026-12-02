@@ -41,7 +41,7 @@ import { isUffizioId } from './uffizioLive.js'
 export { isUffizioId }
 
 /** Said once on every report that has an Uffizio vehicle in it. */
-export const UFFIZIO_FOOTNOTE = 'Fuel-feed vehicles: positions every ~2 minutes; distance is taken from the vehicle odometer.'
+export const UFFIZIO_FOOTNOTE = 'Vehicles reporting about every 2 minutes: positions every ~2 minutes; distance is taken from the vehicle odometer.'
 
 /** Below this many km an estimated share is rounding, not worth a label. */
 export const ESTIMATED_MIN_KM = 0.05
@@ -302,7 +302,7 @@ export function uffizioDayRecords(messages, fromTs, toTs, opts = {}) {
 }
 
 /** Said where harsh driving would be counted: 2-minute samples cannot show it. */
-export const UFFIZIO_HARSH_NOTE = 'Harsh braking, acceleration and cornering need second-by-second data, so they are not counted for fuel-feed vehicles; their speeds are samples.'
+export const UFFIZIO_HARSH_NOTE = 'Harsh braking, acceleration and cornering need second-by-second data, so they are not counted for vehicles reporting about every 2 minutes; their speeds are samples.'
 
 /**
  * The notes a report prints under its tables, [] when no Uffizio vehicle is in it.

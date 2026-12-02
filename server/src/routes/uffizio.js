@@ -26,7 +26,7 @@ router.use(asyncHandler(async (req, _res, next) => {
   if (isSuperAdmin(req.scope)) return next()
   const { bgId } = config()
   const mine = bgId && !isSubUser(req.scope) ? await findScoped('bg', bgId, req.scope, { select: { id: true } }) : null
-  if (!mine) throw forbidden('Only a Super Admin or the fuel Business Group’s admins can see the fuel feed')
+  if (!mine) throw forbidden('Only a Super Admin or the fuel Business Group’s admins can see the fuel data connection')
   next()
 }))
 
@@ -41,7 +41,7 @@ router.post('/poll', asyncHandler(async (_req, res) => {
   const next = nextAllowedAt()
   if (Date.now() < next) {
     const waitSec = Math.ceil((next - Date.now()) / 1000)
-    throw new HttpError(429, `The fuel feed allows one call every 2 minutes. Try again in ${waitSec} s.`, { nextAllowedAt: new Date(next).toISOString(), waitSec })
+    throw new HttpError(429, `One call every 2 minutes is allowed. Try again in ${waitSec} s.`, { nextAllowedAt: new Date(next).toISOString(), waitSec })
   }
   const result = await pollOnce()
   if (result.idle) throw new HttpError(400, result.error)
@@ -62,7 +62,7 @@ router.post('/vehicles/:id/restore', asyncHandler(async (req, res) => {
   assertCanWrite(req.scope, 'vehicle')
   const v = await prisma.vehicle.findFirst({ where: { id: req.params.id, dataSource: 'UFFIZIO', deletedAt: { not: null }, mergedIntoId: null }, select: { id: true, bgId: true } })
   const bg = v ? await findScoped('bg', v.bgId, req.scope, { select: { id: true } }) : null
-  if (!v || !bg) throw notFound('Removed fuel-feed vehicle')
+  if (!v || !bg) throw notFound('Removed vehicle')
   const row = await restoreUffizioVehicle(v.id, actorOf(req))
   await revokeGrantsForBg(v.bgId)
   send(res, { id: row.id, plateNo: row.plateNo, status: await statusView() })

@@ -77,11 +77,11 @@ async function subscribe(deviceId) {
 /** A Flespi refusal (bad IMEI, device limit…) is the user's to fix: 400 with Flespi's reason. */
 function friendly(err, what) {
   if (err instanceof flespi.FlespiError && err.upstreamStatus >= 400 && err.upstreamStatus < 500 && err.upstreamStatus !== 429) {
-    const reason = String(err.message).replace(/^The tracker platform \S+ \S+ failed: /, '')
+    const reason = String(err.message).replace(/^The request \S+ \S+ failed: /, '')
     if (/limit on maximum quantity/i.test(reason)) {
-      return new HttpError(400, 'Tracker device limit reached — upgrade the tracker platform plan to add more vehicles. Nothing was saved.')
+      return new HttpError(400, 'Tracker device limit reached — upgrade the plan to add more vehicles. Nothing was saved.')
     }
-    return new HttpError(400, `The tracker platform did not ${what}: ${reason}`)
+    return new HttpError(400, `The tracker could not ${what}: ${reason}`)
   }
   return err
 }
@@ -105,7 +105,7 @@ export async function syncVehicleDevice({ imei, oldImei = null, name, deviceType
     const type = await typeByTitle(deviceType)
     const deviceId = byImei.get(imei) ?? (oldImei ? byImei.get(oldImei) : undefined)
     if (requireType && !type && deviceId && deviceId !== byImei.get(imei)) {
-      throw new HttpError(400, 'Choose the new tracker’s device type so the tracker platform can read it', { deviceType: 'Choose the device type' })
+      throw new HttpError(400, 'Choose the new tracker’s device type so the tracker can be read', { deviceType: 'Choose the device type' })
     }
 
     if (deviceId) {
@@ -122,14 +122,14 @@ export async function syncVehicleDevice({ imei, oldImei = null, name, deviceType
 
     if (!type) {
       if (!requireType) return null
-      throw new HttpError(400, 'Choose the device type so the tracker can be added to the tracker platform', { deviceType: 'Choose the device type' })
+      throw new HttpError(400, 'Choose the device type so the tracker can be added', { deviceType: 'Choose the device type' })
     }
     const made = await flespi.request('/gw/devices?fields=id', {
       method: 'POST',
       body: [{ name: name || imei, device_type_id: type.id, configuration: { ident: imei } }],
     })
     const newId = made?.result?.[0]?.id
-    if (!newId) throw new HttpError(502, 'The tracker platform did not return the new device')
+    if (!newId) throw new HttpError(502, 'The new tracker device was not returned')
     await subscribe(newId)
     flespi.clearDeviceCache()
     return { deviceId: newId, created: true }

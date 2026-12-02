@@ -299,7 +299,7 @@ function DevicesTab({ q }) {
                   <th scope="col" className="n">Msgs · last hour</th>
                   <th scope="col" className="n">Msgs · 24 h</th>
                   <th scope="col" className="n">Avg interval</th>
-                  <th scope="col" className="n" title="The tracker sending a timestamp again. Exact copies from a tracker platform stream retry are dropped and not counted here.">Repeats</th>
+                  <th scope="col" className="n" title="The tracker sending a timestamp again. Exact copies from a retry are dropped and not counted here.">Repeats</th>
                   <th scope="col" className="n">Data · 24 h</th>
                   <th scope="col">24 h trend</th>
                   <th scope="col">Last overload</th>
@@ -315,7 +315,7 @@ function DevicesTab({ q }) {
         )}
       </section>
       <p className="dm-note"><Info size={13} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-        Counted as the webhook receives each message, since {new Date(data.monitoringSince).toLocaleString()} for the last hour (the 24-hour figures are stored). Data is the size of each message as the tracker platform delivers it — an estimate, not the SIM’s data use. FleetmaxX never changes a tracker’s settings: a recommended interval needs the client’s approval first.
+        Counted as the webhook receives each message, since {new Date(data.monitoringSince).toLocaleString()} for the last hour (the 24-hour figures are stored). Data is the size of each message as it is delivered — an estimate, not the SIM’s data use. FleetmaxX never changes a tracker’s settings: a recommended interval needs the client’s approval first.
       </p>
     </>
   )
@@ -354,7 +354,7 @@ function PerMinuteBars({ perMinute, limit, warnPct }) {
   const warnAt = (limit * warnPct) / 100
   return (
     <div className="dm-chart">
-      <div className="dm-bars" role="img" aria-label={`Calls to the tracker platform per minute, last 60 minutes; busiest minute ${peak} calls`}>
+      <div className="dm-bars" role="img" aria-label={`Server calls per minute, last 60 minutes; busiest minute ${peak} calls`}>
         {slots.map(s => {
           const time = new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           const tip = `${time}: ${s.calls} call${s.calls === 1 ? '' : 's'}, ${fmtBytes(s.bytes)}${s.throttled ? `, ${s.throttled} × 429` : ''}${s.shed ? `, ${s.shed} held back` : ''}${s.local ? `, ${s.local} answered locally` : ''}`
@@ -419,7 +419,7 @@ function RequestsTab({ q }) {
   const { limits, now, lastHour } = data
   const mib = now.bytes / 1048576
   const status = now.holdingBack
-    ? (now.coolingSec ? `The tracker platform answered 429 — browser reads held back for ${now.coolingSec} s` : 'Near the limit — browser reads are being held back')
+    ? (now.coolingSec ? `The server is at its call limit — browser reads held back for ${now.coolingSec} s` : 'Near the limit — browser reads are being held back')
     : null
   return (
     <>
@@ -431,11 +431,11 @@ function RequestsTab({ q }) {
       <div className="dm-meters">
         <MeterTile icon={Gauge} label="Calls · last 60 s" used={fmtCount(now.calls)} limit={fmtCount(limits.callsPerMin)} pct={now.pctCalls} warnPct={limits.warnPct} shedPct={limits.shedPct} sub="of the per-minute call limit" />
         <MeterTile icon={HardDrive} label="Traffic · last 60 s" used={`${mib < 10 ? mib.toFixed(2) : mib.toFixed(1)} MiB`} limit={`${limits.mibPerMin} MiB`} pct={now.pctBytes} warnPct={limits.warnPct} shedPct={limits.shedPct} sub="of the per-minute traffic limit" />
-        <Kpi icon={OctagonAlert} label="Platform 429 · last hour" value={fmtCount(lastHour.throttled)} tone={lastHour.throttled ? 'critical' : undefined}
+        <Kpi icon={OctagonAlert} label="Rate-limit hits · last hour" value={fmtCount(lastHour.throttled)} tone={lastHour.throttled ? 'critical' : undefined}
           sub={`${fmtCount(lastHour.shed)} held back · ${fmtCount(lastHour.local)} answered from our copy`} />
       </div>
       <section className="dm-card" aria-labelledby="dm-pm-h">
-        <div className="dm-sec"><h2 id="dm-pm-h">Calls to the tracker platform per minute</h2><p>Last 60 minutes · {fmtCount(lastHour.calls)} calls, {fmtBytes(lastHour.bytes)}</p></div>
+        <div className="dm-sec"><h2 id="dm-pm-h">Server calls per minute</h2><p>Last 60 minutes · {fmtCount(lastHour.calls)} calls, {fmtBytes(lastHour.bytes)}</p></div>
         <PerMinuteBars perMinute={data.perMinute} limit={limits.callsPerMin} warnPct={limits.warnPct} />
       </section>
       <CountsTable title="Who makes the calls" sub="Last hour · users and server jobs" rows={data.bySource} firstHead="Source" first={r => <SourceCell r={r} />} />
@@ -447,7 +447,7 @@ function RequestsTab({ q }) {
       </div>
       <CountsTable title="Last 24 hours by source" sub="Stored hourly" rows={data.day.bySource} firstHead="Source" first={r => <SourceCell r={r} />} />
       <p className="dm-note"><Info size={13} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-        FleetmaxX’s own REST calls to the tracker platform (every browser request goes through the server). The tracker platform’s traffic limit also counts MQTT, which is not seen here. “Answered locally” reads cost the tracker platform nothing; “held back” ones were never sent.
+        FleetmaxX’s own server calls (every browser request goes through the server). The traffic limit also counts live streaming, which is not seen here. “Answered locally” reads cost nothing; “held back” ones were never sent.
       </p>
     </>
   )
@@ -524,7 +524,7 @@ function ThresholdsTab({ push }) {
         ))}
         <div className="dm-group">
           <h3>Actions</h3>
-          <p>What FleetmaxX does on its own. None of them touches a tracker or the tracker platform account.</p>
+          <p>What FleetmaxX does on its own. None of them touches a tracker.</p>
           {SETTING_TOGGLES.map(t => (
             <div key={t.key} className="dm-tog">
               <button type="button" role="switch" className="dm-switch" aria-checked={!!form[t.key]} aria-labelledby={`dm-t-${t.key}`}
@@ -551,7 +551,7 @@ function ThresholdsTab({ push }) {
 
 const TABS = [
   { id: 'devices', label: 'Devices', icon: Activity },
-  { id: 'requests', label: 'Platform requests', icon: Gauge },
+  { id: 'requests', label: 'Server requests', icon: Gauge },
   { id: 'thresholds', label: 'Thresholds', icon: AlertTriangle },
 ]
 
@@ -576,12 +576,12 @@ export default function DataMonitor(props) {
   const active = tab === 'devices' ? devices : tab === 'requests' ? requests : null
 
   return (
-    <SettingsLayout title="Device Data Monitor" subtitle="Which trackers send too much data, and how much FleetmaxX asks of the tracker platform. Nothing here changes a device." {...props}>
+    <SettingsLayout title="Device Data Monitor" subtitle="Which trackers send too much data, and how much FleetmaxX asks of the server. Nothing here changes a device." {...props}>
       <style>{CSS}</style>
       {!IS_REAL ? (
-        <Message title="Needs the live server" text="The monitor counts what the trackers send to the FleetmaxX server and every call it makes to the tracker platform, so there is nothing to show in demo mode." />
+        <Message title="Needs the live server" text="The monitor counts what the trackers send to the FleetmaxX server and every call it makes, so there is nothing to show in demo mode." />
       ) : !allowed ? (
-        <Message title="Admins only" text="The Device Data Monitor shows every tracker in the account and every user’s tracker platform usage, so only a Super Admin or a Group Global Admin can open it." />
+        <Message title="Admins only" text="The Device Data Monitor shows every tracker in the account and every user’s usage, so only a Super Admin or a Group Global Admin can open it." />
       ) : (
         <div className="dm">
           <div className="dm-bar">

@@ -296,7 +296,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
                 <CheckRow checked={allSelected} onChange={() => setSelectedIds(allSelected ? [] : null)}><strong>All fuel vehicles</strong></CheckRow>
                 <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
                 {vehicles.map(v => (
-                  <CheckRow key={v.id} checked={!allSelected && selectedIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.uffizio ? 'Fuel feed' : v.company || null}>{v.label}</CheckRow>
+                  <CheckRow key={v.id} checked={!allSelected && selectedIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} note={v.company || null}>{v.label}</CheckRow>
                 ))}
               </MultiSelect>
               <div>

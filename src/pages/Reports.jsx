@@ -622,7 +622,7 @@ export default function Reports({ isDark, toggleTheme, themeMode, setTheme }) {
                     <strong style={{ color: 'var(--c-text1)' }}>{report.totalRows.toLocaleString()}</strong> rows
                     {' · '}{report.vehicles.length} vehicle{report.vehicles.length === 1 ? '' : 's'}
                     {report.truncated && (
-                      <span style={{ color: '#f97316' }}> · truncated at the tracker platform’s 3,000-message cap for at least one vehicle</span>
+                      <span style={{ color: '#f97316' }}> · truncated at the 3,000-message cap for at least one vehicle</span>
                     )}
                     {pendingGeocodes > 0 && (
                       <span style={{ color: 'var(--c-text3)' }}> · {pendingGeocodes.toLocaleString()} location{pendingGeocodes === 1 ? '' : 's'} unresolved</span>

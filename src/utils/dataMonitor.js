@@ -119,11 +119,11 @@ export const SETTING_GROUPS = Object.freeze([
     ],
   },
   {
-    title: 'Tracker platform plan limits',
+    title: 'Plan limits',
     hint: 'Per minute, for the whole account (Free plan: 200 calls and 50 MiB).',
     fields: [
-      { key: 'flespiCallsPerMin', label: 'REST calls', unit: 'per minute' },
-      { key: 'flespiMiBPerMin', label: 'REST + MQTT traffic', unit: 'MiB per minute' },
+      { key: 'flespiCallsPerMin', label: 'Server calls', unit: 'per minute' },
+      { key: 'flespiMiBPerMin', label: 'Total traffic', unit: 'MiB per minute' },
       { key: 'requestWarnPct', label: 'Notify, and pause history reads, at', unit: '% of a limit' },
       { key: 'requestShedPct', label: 'Pause all browser reads at', unit: '% of a limit' },
     ],
@@ -139,7 +139,7 @@ export const SETTING_GROUPS = Object.freeze([
 ])
 
 export const SETTING_TOGGLES = Object.freeze([
-  { key: 'protectFlespi', label: 'Protect the tracker platform limit', hint: 'Near the limit, or after the tracker platform answers 429, browser reads get a short “busy, retry” from FleetmaxX instead of being sent. Server jobs and changes are never held back.' },
+  { key: 'protectFlespi', label: 'Protect the call limit', hint: 'Near the limit, or after the limit is hit, browser reads get a short “busy, retry” from FleetmaxX instead of being sent. Server jobs and changes are never held back.' },
   { key: 'dropDuplicates', label: 'Drop exact copies at the webhook', hint: 'A message identical to one the device already sent (same time, same content) is not stored or pushed again.' },
   { key: 'notifyBgAdmins', label: 'Also notify the vehicle’s Business Group', hint: 'Off: only Super Admins see data-overload notifications. Request overloads are always Super Admin only.' },
 ])

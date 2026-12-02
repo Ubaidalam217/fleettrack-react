@@ -125,7 +125,7 @@ router.post(
     try {
       track = await fetchTrack(deviceId, fromTs, toTs)
     } catch (err) {
-      if (err?.isThrottled) throw new HttpError(429, 'The tracker platform is busy right now — try again in a minute')
+      if (err?.isThrottled) throw new HttpError(429, 'The server is busy right now — try again in a minute')
       throw err
     }
     if (!track.points.length) throw badRequest('This vehicle has no positions in that period')

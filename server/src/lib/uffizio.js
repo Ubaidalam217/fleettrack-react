@@ -60,7 +60,7 @@ const MAX_BACKOFF_MS = 30 * 60_000
 const TOKEN_MAX_AGE_MS = 12 * 3600_000
 const UAE_OFFSET_MIN = 240
 const STATE_KEY = 'uffizio.state'
-const SYNC_ACTOR = { id: null, name: 'The fuel feed sync' }
+const SYNC_ACTOR = { id: null, name: 'The fuel data sync' }
 
 // ── configuration ───────────────────────────────────────────────────────────
 
@@ -166,7 +166,7 @@ async function postJson(url, { headers = {}, body }) {
     return { status: res.status, json }
   } catch (err) {
     const why = err?.name === 'AbortError' ? `no answer within ${TIMEOUT_MS / 1000} s` : (err?.message || 'network error')
-    throw new UffizioError('network', `Could not reach the fuel feed: ${why}`)
+    throw new UffizioError('network', `Could not reach the fuel data: ${why}`)
   } finally {
     clearTimeout(timer)
   }
@@ -176,11 +176,11 @@ const TOKEN_REFUSED = /token|auth|expired|session|unauthori[sz]ed|login again/i
 
 /** Sign in and keep the token. Throws UffizioError('login') on a wrong login. */
 export async function login(c = config()) {
-  if (!c.base || !c.user || !c.pass) throw new UffizioError('config', `The fuel feed is not set up: ${missingSettings(c).join(', ')} missing`)
+  if (!c.base || !c.user || !c.pass) throw new UffizioError('config', 'Fuel data connection is not configured on the server')
   const { status, json } = await postJson(`${c.base}/webservice?token=generateAccessToken`, {
     body: { username: c.user, password: c.pass },
   })
-  if (status === 429 || status >= 500) throw new UffizioError('http', `The fuel feed sign-in answered HTTP ${status}`, { status })
+  if (status === 429 || status >= 500) throw new UffizioError('http', `The fuel data sign-in answered HTTP ${status}`, { status })
   const t = json?.data?.token
   if (status === 200 && Number(json?.result) === 1 && t) {
     token = String(t)
@@ -189,7 +189,7 @@ export async function login(c = config()) {
   }
   token = null
   const why = json?.message ? scrub(json.message, c) : `HTTP ${status}`
-  throw new UffizioError('login', `The fuel feed sign-in failed: ${why}`, { status })
+  throw new UffizioError('login', `The fuel data sign-in failed: ${why}`, { status })
 }
 
 /** When the next live-data call may start (ms). */
@@ -209,7 +209,7 @@ function backoff(nowMs) {
 export async function getLiveData(company, { c = config(), now = Date.now } = {}) {
   await loadState()
   const allowed = nextAllowedAt()
-  if (now() < allowed) throw new UffizioError('rate', 'The fuel feed allows one call every 2 minutes', { retryAt: allowed })
+  if (now() < allowed) throw new UffizioError('rate', 'One call every 2 minutes is allowed', { retryAt: allowed })
   if (!token || now() - tokenAt > TOKEN_MAX_AGE_MS) await login(c)
 
   const url = `${c.base}/webservice?token=getTokenBaseLiveData&ProjectId=${encodeURIComponent(c.projectId)}`
@@ -228,12 +228,12 @@ export async function getLiveData(company, { c = config(), now = Date.now } = {}
   if (status === 429 || status >= 500) {
     backoff(now())
     await saveState()
-    throw new UffizioError('http', `The fuel feed answered HTTP ${status}${status === 429 ? ' (too many requests)' : ''}`, { status, retryAt: state.backoffUntil })
+    throw new UffizioError('http', `Fuel data answered HTTP ${status}${status === 429 ? ' (too many requests)' : ''}`, { status, retryAt: state.backoffUntil })
   }
   if (status === 401 || status === 403) {
     token = null
     await saveState()
-    throw new UffizioError('token', 'The fuel feed refused the access token; it signs in again on the next poll', { status })
+    throw new UffizioError('token', 'Fuel data refused the access token; it signs in again on the next poll', { status })
   }
   const rows = json?.root?.VehicleData
   if (Array.isArray(rows)) {
@@ -245,14 +245,14 @@ export async function getLiveData(company, { c = config(), now = Date.now } = {}
   await saveState()
   const message = scrub(json?.message ?? '', c)
   if (json && Number(json.result) === 0) {
-    if (/does not belongs? to/i.test(message)) throw new UffizioError('company', `The fuel feed: ${message}`)
+    if (/does not belongs? to/i.test(message)) throw new UffizioError('company', `Fuel data: ${message}`)
     if (TOKEN_REFUSED.test(message)) {
       token = null
-      throw new UffizioError('token', `The fuel feed refused the access token (${message}); it signs in again on the next poll`)
+      throw new UffizioError('token', `Fuel data refused the access token (${message}); it signs in again on the next poll`)
     }
-    throw new UffizioError('http', `The fuel feed: ${message || 'the request was refused'}`)
+    throw new UffizioError('http', `Fuel data: ${message || 'the request was refused'}`)
   }
-  throw new UffizioError('shape', `The fuel feed answered HTTP ${status} without vehicle data`, { status })
+  throw new UffizioError('shape', `Fuel data answered HTTP ${status} without vehicle data`, { status })
 }
 
 // ── parsing ─────────────────────────────────────────────────────────────────
@@ -447,7 +447,7 @@ export async function syncVehicles(rows, bgId) {
           },
           select: SYNC_SELECT,
         })
-        await tx.vehicleMove.create({ data: deviceRow(row, row.imei, true, SYNC_ACTOR, 'Added from the fuel feed') })
+        await tx.vehicleMove.create({ data: deviceRow(row, row.imei, true, SYNC_ACTOR, 'Added automatically') })
         return row
       })
       created++
@@ -461,7 +461,7 @@ export async function syncVehicles(rows, bgId) {
         reason: v.deletedAt ? 'archived' : 'flespi',
         message: v.deletedAt
           ? `IMEI ${r.imei} (${r.plate ?? 'no number'}) belongs to an archived vehicle — not changed`
-          : `IMEI ${r.imei} (${r.plate ?? 'no number'}) is already a tracker platform vehicle — not changed`,
+          : `IMEI ${r.imei} (${r.plate ?? 'no number'}) is already a registered vehicle — not changed`,
       })
       continue
     }
@@ -586,9 +586,9 @@ export async function pollOnce({ now = Date.now } = {}) {
     await loadState()
     const c = config()
     const missing = missingSettings(c)
-    if (missing.length) return { ok: false, idle: true, error: `Not set up: ${missing.join(', ')} missing on the server` }
+    if (missing.length) return { ok: false, idle: true, error: 'Fuel data connection is not configured on the server' }
     const bg = await prisma.businessGroup.findUnique({ where: { id: c.bgId }, select: { id: true } })
-    if (!bg) return { ok: false, idle: true, error: 'UFFIZIO_BG_ID does not match a Business Group' }
+    if (!bg) return { ok: false, idle: true, error: 'Fuel data connection is not configured on the server' }
 
     const startedAt = now()
     if (startedAt >= nextAllowedAt()) state.lastAttemptAt = startedAt
@@ -635,7 +635,7 @@ export async function testConnection() {
   if (missing.length) return { ok: false, error: `Not set up: ${missing.join(', ')} missing on the server` }
   try {
     await login(c)
-    return { ok: true, message: 'Signed in to the fuel feed' }
+    return { ok: true, message: 'Fuel data connection works' }
   } catch (err) {
     return { ok: false, error: scrub(err?.message ?? err, c) }
   }
@@ -710,7 +710,7 @@ export async function archiveUffizioVehicle(existing, by) {
     await tx.driver.updateMany({ where: { vehicleId: existing.id }, data: { vehicleId: null } })
     await tx.vehicle.update({ where: { id: existing.id }, data: { deletedAt: now, deletedBy: by?.name ?? null } })
     await tx.vehicleMove.create({
-      data: deviceRow(existing, existing.imei, false, by, 'Removed in FleetmaxX (Fuel-feed vehicle: kept archived so the feed does not add it again)'),
+      data: deviceRow(existing, existing.imei, false, by, 'Removed in FleetmaxX (kept archived so it is not added again)'),
     })
   })
   return { id: existing.id, archived: true }

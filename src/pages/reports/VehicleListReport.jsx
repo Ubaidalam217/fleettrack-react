@@ -43,7 +43,7 @@ const COLUMNS = [
 ]
 
 const NOT_REGISTERED = '__unregistered'
-const UFFIZIO_LIST_NOTE = 'Fuel-feed vehicles: status, last update and last location come from the fuel feed, about every 2 minutes.'
+const UFFIZIO_LIST_NOTE = 'Vehicles reporting about every 2 minutes: status, last update and last location are updated about every 2 minutes.'
 
 export default function VehicleListReport(props) {
   const title = useReportTitle('List of Vehicles')

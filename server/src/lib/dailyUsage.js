@@ -113,7 +113,7 @@ async function fetchMessages(selection, spacingMs) {
       continue
     }
     if (res.status !== 200) {
-      throw new Error(`The tracker platform answered ${res.status} for ${data}`)
+      throw new Error(`The data request answered ${res.status} for ${data}`)
     }
 
     return groupByDevice(JSON.parse(res.text).result ?? [])

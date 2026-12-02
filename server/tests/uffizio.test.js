@@ -251,7 +251,7 @@ describe('polling', () => {
     expect((await prisma.vehicle.findUnique({ where: { id: v1.id } })).deletedAt).toBeNull()
     expect((await request(app).post(`/api/uffizio/vehicles/${v1.id}/restore`).set(auth(fx.tokens.superAdmin))).status).toBe(404)
     const hist = await prisma.vehicleMove.findMany({ where: { vehicleId: v1.id, level: 'device' }, orderBy: { movedAt: 'asc' } })
-    expect(hist.map(h => h.note)).toEqual(['Added from the fuel feed', expect.stringMatching(/^Removed in FleetmaxX/), 'Restored in FleetmaxX'])
+    expect(hist.map(h => h.note)).toEqual(['Added automatically', expect.stringMatching(/^Removed in FleetmaxX/), 'Restored in FleetmaxX'])
   })
 
   it('a Flespi vehicle is still deleted for good', async () => {
@@ -291,7 +291,7 @@ describe('polling', () => {
     expect(first.body.data.result).toMatchObject({ ok: true, created: 2 })
     const second = await request(app).post('/api/uffizio/poll').set(auth(fx.tokens.superAdmin))
     expect(second.status).toBe(429)
-    expect(second.body.error.message).toMatch(/one call every 2 minutes/)
+    expect(second.body.error.message).toMatch(/one call every 2 minutes/i)
     expect(liveCalls()).toHaveLength(1)
   })
 
@@ -312,7 +312,7 @@ describe('polling', () => {
     up.loginOk = false
     const r = await U.pollOnce({ now })
     expect(r).toMatchObject({ ok: false, kind: 'login' })
-    expect(r.error).toBe('The fuel feed sign-in failed: Incorrect username or password')
+    expect(r.error).toBe('The fuel data sign-in failed: Incorrect username or password')
     expect(liveCalls()).toHaveLength(0)
     const res = await request(app).get('/api/uffizio/status').set(auth(fx.tokens.superAdmin))
     expect(res.status).toBe(200)
@@ -325,7 +325,7 @@ describe('polling', () => {
     process.env.UFFIZIO_COMPANY = 'Somebody Else Ltd'
     const r = await U.pollOnce({ now })
     expect(r).toMatchObject({ ok: false, kind: 'company' })
-    expect(r.error).toBe('The fuel feed: Somebody Else Ltd Does Not Belongs To Given User')
+    expect(r.error).toBe('Fuel data: Somebody Else Ltd Does Not Belongs To Given User')
     expect(await prisma.vehicle.count({ where: { dataSource: 'UFFIZIO' } })).toBe(0)
   })
 
@@ -346,7 +346,7 @@ describe('polling', () => {
     delete process.env.UFFIZIO_PASS
     const r = await U.pollOnce({ now })
     expect(r).toMatchObject({ ok: false, idle: true })
-    expect(r.error).toMatch(/UFFIZIO_PASS, UFFIZIO_BG_ID missing/)
+    expect(r.error).toBe('Fuel data connection is not configured on the server')
     expect(up.calls).toHaveLength(0)
     const res = await request(app).get('/api/uffizio/status').set(auth(fx.tokens.superAdmin))
     expect(res.body.data).toMatchObject({ configured: false, missing: ['UFFIZIO_PASS', 'UFFIZIO_BG_ID'] })
@@ -356,7 +356,7 @@ describe('polling', () => {
 
   it('test connection signs in only', async () => {
     const res = await request(app).post('/api/uffizio/test').set(auth(fx.tokens.superAdmin))
-    expect(res.body.data).toEqual({ ok: true, message: 'Signed in to the fuel feed' })
+    expect(res.body.data).toEqual({ ok: true, message: 'Fuel data connection works' })
     expect(liveCalls()).toHaveLength(0)
     expect(U.nextAllowedAt()).toBe(0)
   })

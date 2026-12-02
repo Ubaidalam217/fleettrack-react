@@ -103,7 +103,7 @@ export default function Fuel(props) {
   }
 
   return (
-    <SettingsLayout title="Fuel" subtitle="Fuel sensors: where the readings come from, and how each vehicle’s reading turns into litres." {...props}>
+    <SettingsLayout title="Fuel" subtitle="Fuel sensors: how each vehicle’s reading turns into litres." {...props}>
       <style>{CSS}</style>
       {!IS_REAL ? (
         <div style={{ ...CARD_SURFACE, padding: 24, marginTop: 16, fontSize: 13, color: 'var(--c-text2)' }}>
@@ -155,7 +155,7 @@ export default function Fuel(props) {
                               </button>
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{v.label}{v.dataSource === 'UFFIZIO' && pill('var(--ft-accent)', 'Fuel feed')}</div>
+                              <div style={{ fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{v.label}</div>
                               <div className="fu-sub">{v.company}</div>
                             </td>
                             <td>

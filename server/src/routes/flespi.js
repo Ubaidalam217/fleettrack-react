@@ -19,7 +19,7 @@ const router = Router()
 router.post('/token', (_req, res) => {
   res.status(410).json({
     error: {
-      message: 'Per-user tracker platform tokens are retired. Live data is served through /api/flespi/proxy.',
+      message: 'Per-user tokens are retired. Live data is served through the server.',
       code: 'FLESPI_TOKENS_RETIRED',
     },
   })

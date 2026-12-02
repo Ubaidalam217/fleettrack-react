@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { Plus, FileBadge, BellPlus, ArrowRightLeft, Radio, Unplug, Cpu, Info, CloudDownload } from 'lucide-react'
+import { Plus, FileBadge, BellPlus, ArrowRightLeft, Radio, Unplug, Cpu, Info } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import SettingsLayout from './SettingsLayout'
 import SettingsTable, { TableToolbar } from './SettingsTable'
@@ -86,26 +86,14 @@ function FlespiHint({ status, imei, onResolve }) {
   if (!status) return null
   // A fuel vehicle fed from the client's Uffizio system (2026-11-24): never on
   // Flespi, so never "Not in Flespi", and its tracker is not changed here.
-  if (status.state === 'uffizio') {
-    const text = 'This vehicle’s data comes from the client’s fuel feed system (Settings › Master › Fuel). It has no tracker device, and its number and tracker follow the fuel feed.'
-    return (
-      <span title={text} aria-label={text} style={{
-        display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0,
-        padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 600,
-        color: 'var(--ft-accent)', background: 'color-mix(in srgb, var(--ft-accent) 10%, transparent)',
-        border: '1px solid color-mix(in srgb, var(--ft-accent) 35%, transparent)',
-      }}>
-        <CloudDownload size={11} strokeWidth={2.4} aria-hidden="true" />Fuel feed
-      </span>
-    )
-  }
+  if (status.state === 'uffizio' || status.state === 'differs') return null
   const missing = status.state === 'missing'
   const none = status.state === 'none'
   const tone = missing ? '#d97706' : 'var(--c-text3)'
   const title = none
     ? 'This vehicle has no tracker. It keeps its history; install one from the tracker dialog.'
     : missing
-      ? `No tracker on the tracker platform has IMEI ${imei}. It was removed, or its tracker device now carries another IMEI (a tracker changed in the tracker platform panel), so this vehicle gets no live data. Resolve: change the tracker, merge into the vehicle that has it now, or mark it as having no tracker.`
+      ? `No tracker is linked for IMEI ${imei}. It was removed, or its tracker now carries another IMEI, so this vehicle gets no live data. Resolve: change the tracker, merge into the vehicle that has it now, or mark it as having no tracker.`
       : `On the tracker platform this tracker is named “${status.flespiName}”. FleetmaxX shows the vehicle number everywhere.${onResolve ? ' Click to rename the tracker device or change the tracker.' : ''}`
   const Tag = onResolve ? 'button' : 'span'
   return (
@@ -124,7 +112,7 @@ function FlespiHint({ status, imei, onResolve }) {
     >
       {missing || none ? <Unplug size={11} strokeWidth={2.4} aria-hidden="true" /> : <Radio size={11} strokeWidth={2.4} aria-hidden="true" />}
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {none ? 'No tracker' : missing ? 'Tracker not found' : `Device name: ${status.flespiName}`}
+        {none ? 'No tracker' : 'Tracker not linked'}
       </span>
       {onResolve && !none && <span style={{ textDecoration: 'underline', flexShrink: 0 }}>{missing ? 'Resolve' : 'Fix'}</span>}
     </Tag>
@@ -194,7 +182,7 @@ function UnregisteredTrackers({ rows, onAdd }) {
       backgroundColor: 'color-mix(in srgb, #d97706 8%, transparent)',
     }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--c-text1)' }}>
-        {rows.length} tracker{rows.length === 1 ? '' : 's'} on the tracker platform not registered here
+        {rows.length} tracker{rows.length === 1 ? '' : 's'} not registered here
       </div>
       <div style={{ fontSize: 11, color: 'var(--c-text3)', margin: '2px 0 10px' }}>
         They show on the Live Map but have no company, branch or reports. Add each one to put it under a BG.
@@ -451,7 +439,7 @@ export default function Vehicle(props) {
         <form ref={formRef} onSubmit={submit} noValidate>
           <FormCard
             title={draft.id ? 'Vehicle details' : 'New vehicle'}
-            subtitle="Fields marked with * are required. The IMEI and Device Type add the tracker to live tracking on save — no tracker platform panel needed."
+            subtitle="Fields marked with * are required. The IMEI and Device Type add the tracker to live tracking on save."
           >
             <div style={GRID}>
               {/* Locked on an existing vehicle in real mode: the API accepts a
@@ -591,7 +579,7 @@ export default function Vehicle(props) {
                 label="IMEI Number"
                 required={!(IS_REAL && draft.id)}
                 error={errors.imei}
-                hint={IS_REAL && draft.id ? 'Change or remove the tracker with Change tracker — FleetmaxX updates the tracker platform and keeps the history.' : undefined}
+                hint={IS_REAL && draft.id ? 'Change or remove the tracker with Change tracker — FleetmaxX keeps the history.' : undefined}
               >
                 {IS_REAL && draft.id ? (
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -768,9 +756,9 @@ export default function Vehicle(props) {
             }}>
               <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--ft-accent)' }} aria-hidden="true" />
               <span>
-                <b style={{ color: 'var(--c-text1)' }}>Add and change trackers here; FleetmaxX updates the tracker platform for you.</b>{' '}
-                There is no need to open the tracker platform panel — a tracker changed there is not known here. Use <b>Change tracker</b> in a vehicle’s menu,
-                and <b>Resolve</b> on a vehicle marked “Tracker not found”. Every change is kept in the Reallocation History report.
+                <b style={{ color: 'var(--c-text1)' }}>Add and change trackers here; FleetmaxX does the rest for you.</b>{' '}
+                Use <b>Change tracker</b> in a vehicle’s menu,
+                and <b>Resolve</b> on a vehicle marked “Tracker not linked”. Every change is kept in the Reallocation History report.
               </span>
             </div>
           )}
@@ -849,7 +837,7 @@ export default function Vehicle(props) {
           note={[
             'It is also unassigned from any sub-user or alert that could see it.',
             pending.dataSource === 'UFFIZIO'
-              ? 'Its data comes from the fuel feed: it is kept archived so the feed does not add it again, and can be restored in Settings › Master › Fuel.'
+              ? 'It is kept archived so it is not added again, and can be restored in Settings › Master › Fuel.'
               : modeNote('This cannot be undone.', 'This is mock data — nothing is sent to a server.'),
           ].join(' ')}
           confirmLabel="Delete"

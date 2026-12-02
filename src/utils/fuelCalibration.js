@@ -20,7 +20,7 @@
  */
 
 export const METHODS = Object.freeze([
-  { value: 'PORT', label: 'Fuel feed port', table: true },
+  { value: 'PORT', label: 'Port', table: true },
   { value: 'AIN1', label: 'Input 1 (analog, volts)', table: true },
   { value: 'AIN2', label: 'Input 2 (analog, volts)', table: true },
   { value: 'CAN',  label: 'CAN percent (fuel level %, x tank)', table: false },

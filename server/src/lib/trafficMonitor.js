@@ -381,13 +381,13 @@ export function flespiGate(rest, nowMs = Date.now()) {
   const pct = Math.round(load.pct)
   if (load.coolingMs > 0) {
     const wait = Math.max(1, Math.ceil(load.coolingMs / 1000))
-    return { retryAfter: wait, reason: 'throttled', message: `The tracker platform refused a request in the last minute (plan limit reached). FleetmaxX is holding live-data requests back for ${wait} s so the limit is not hit again — retry shortly.` }
+    return { retryAfter: wait, reason: 'throttled', message: `A request was refused in the last minute (plan limit reached). FleetmaxX is holding live-data requests back for ${wait} s so the limit is not hit again — retry shortly.` }
   }
   if (load.pct >= s.requestShedPct) {
-    return { retryAfter: 15, reason: 'limit', message: `The tracker platform usage is at ${pct}% of the plan's per-minute limit. FleetmaxX is holding live-data requests back for a moment — retry in 15 s.` }
+    return { retryAfter: 15, reason: 'limit', message: `Usage is at ${pct}% of the plan's per-minute limit. FleetmaxX is holding live-data requests back for a moment — retry in 15 s.` }
   }
   if (load.pct >= s.requestWarnPct && /^\/messages(\/|$)/.test(String(rest ?? ''))) {
-    return { retryAfter: 15, reason: 'history', message: `The tracker platform usage is at ${pct}% of the plan's per-minute limit. History requests are paused for a moment — retry in 15 s.` }
+    return { retryAfter: 15, reason: 'history', message: `Usage is at ${pct}% of the plan's per-minute limit. History requests are paused for a moment — retry in 15 s.` }
   }
   return null
 }

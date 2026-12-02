@@ -114,16 +114,16 @@ async function historyOf(deviceIds, fromS, toS, { allowFlespi = true } = {}) {
   }
   const local = await messagesResponse(deviceIds, data)
   if (local) return { byDevice: group(local.result), source: 'local', error: null }
-  if (!allowFlespi) return { byDevice: new Map(), source: null, error: 'Read from the tracker platform less than a minute ago; try again shortly.' }
-  if (!flespi.isConfigured()) return { byDevice: new Map(), source: null, error: 'Our own copy does not hold the last 2 days and the tracker platform is not configured on this server.' }
+  if (!allowFlespi) return { byDevice: new Map(), source: null, error: 'Read less than a minute ago; try again shortly.' }
+  if (!flespi.isConfigured()) return { byDevice: new Map(), source: null, error: 'Our own copy does not hold the last 2 days and live tracking is not configured on this server.' }
   const busy = flespiGate('/messages')
   if (busy) return { byDevice: new Map(), source: null, error: busy.message }
   try {
     const res = await flespi.forward(`/gw/devices/${deviceIds.join(',')}/messages?data=${encodeURIComponent(data)}`, { timeoutMs: FLESPI_TIMEOUT_MS })
-    if (res.status !== 200) return { byDevice: new Map(), source: null, error: `The tracker platform answered ${res.status}${res.status === 429 ? ' (plan limit reached; try again in a minute)' : ''}.` }
+    if (res.status !== 200) return { byDevice: new Map(), source: null, error: `The data request answered ${res.status}${res.status === 429 ? ' (plan limit reached; try again in a minute)' : ''}.` }
     return { byDevice: group(JSON.parse(res.text).result), source: 'flespi', error: null }
   } catch (err) {
-    return { byDevice: new Map(), source: null, error: err?.message || 'Could not read the tracker platform' }
+    return { byDevice: new Map(), source: null, error: err?.message || 'Could not read the data' }
   }
 }
 
@@ -146,7 +146,7 @@ export async function backfillFuel(vehicleIds, { nowMs = Date.now(), trigger = '
   for (const v of vehicles) {
     const cal = v.fuelCalibrations[0] ?? null
     const base = { vehicleId: v.id, added: 0, source: null, from, to }
-    if (v.dataSource === 'UFFIZIO') results.push({ ...base, skipped: 'uffizio', error: 'Fuel-feed vehicles cannot import past readings: the fuel feed API gives no history.' })
+    if (v.dataSource === 'UFFIZIO') results.push({ ...base, skipped: 'uffizio', error: 'Past readings cannot be imported for these vehicles.' })
     else if (!cal || !FLESPI_FUEL_METHODS.includes(cal.method)) results.push({ ...base, skipped: 'no_config', error: 'Choose a fuel input (Input 1 / 2, CAN litres or CAN percent) first.' })
     else todo.push({ v, cal })
   }

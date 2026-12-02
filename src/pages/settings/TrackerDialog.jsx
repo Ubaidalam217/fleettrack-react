@@ -48,9 +48,9 @@ function StatusLine({ vehicle, status }) {
   return (
     <span>
       Tracker <b style={{ fontFamily: 'ui-monospace, monospace' }}>{vehicle.imei}</b>
-      {s === 'ok' && <> · on the tracker platform as device #{status.device?.deviceId}{status.device?.name ? ` “${status.device.name}”` : ''}</>}
-      {s === 'missing' && <span style={{ color: '#d97706', fontWeight: 700 }}> · not on the tracker platform</span>}
-      {!status && ' · checking the tracker platform…'}
+      {s === 'ok' && <> · linked as device #{status.device?.deviceId}{status.device?.name ? ` “${status.device.name}”` : ''}</>}
+      {s === 'missing' && <span style={{ color: '#d97706', fontWeight: 700 }}> · tracker not linked</span>}
+      {!status && ' · checking the tracker…'}
     </span>
   )
 }
@@ -141,11 +141,11 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
   const inFlespi = status?.state === 'ok'
   const flespiText = source === 'flespi'
     ? pick
-      ? `FleetmaxX links ${label} to tracker device #${pick.deviceId} and names it “${vehicle.vehicleNumber || label}”.${vehicle.imei ? ' The old tracker’s device is not changed; its messages stay on the tracker platform.' : ''}`
+      ? `FleetmaxX links ${label} to tracker device #${pick.deviceId} and names it “${vehicle.vehicleNumber || label}”.${vehicle.imei ? ' The old tracker’s device is not changed; its messages are kept.' : ''}`
       : 'Choose the tracker that is now in the vehicle.'
     : inFlespi
       ? `The vehicle’s tracker device #${status.device?.deviceId} takes the new IMEI and device type, so its message history carries on in one device. Nothing is deleted.`
-      : 'FleetmaxX creates a tracker device for the new tracker (the tracker platform plan needs a free device slot).'
+      : 'FleetmaxX creates a tracker device for the new tracker (a free device slot is needed).'
 
   const submit = async () => {
     const errs = {}
@@ -237,8 +237,8 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
         {status?.state === 'ok' && status.device?.name && status.device.name !== (vehicle.vehicleNumber || label) && (
           <div style={{ ...box(), display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
             <Radio size={15} style={{ flexShrink: 0, color: 'var(--c-text3)' }} />
-            <span style={{ flex: 1 }}>On the tracker platform this tracker is named “{status.device.name}”.</span>
-            <button type="button" style={{ ...SECONDARY_BTN, padding: '5px 10px', fontSize: 12 }} onClick={syncName} disabled={saving}>Rename on the tracker platform to {vehicle.vehicleNumber || label}</button>
+            <span style={{ flex: 1 }}>This tracker is named “{status.device.name}”.</span>
+            <button type="button" style={{ ...SECONDARY_BTN, padding: '5px 10px', fontSize: 12 }} onClick={syncName} disabled={saving}>Rename tracker to {vehicle.vehicleNumber || label}</button>
           </div>
         )}
 
@@ -264,7 +264,7 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5 }}>
               <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="radio" name="tsource" checked={source === 'flespi'} onChange={() => setSource('flespi')} />
-                A tracker already on the tracker platform{unregistered ? ` (${unregistered.length})` : ''}
+                An existing tracker without a vehicle{unregistered ? ` (${unregistered.length})` : ''}
               </label>
               <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="radio" name="tsource" checked={source === 'new'} onChange={() => setSource('new')} />
@@ -274,10 +274,10 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
 
             {source === 'flespi' ? (
               <div>
-                {unregistered === null ? <div style={small}>Reading the tracker platform…</div>
-                  : !unregistered.length ? <div style={small}>Every tracker on the tracker platform is already in a vehicle (or this account cannot list them). Type the new IMEI instead.</div>
+                {unregistered === null ? <div style={small}>Reading trackers…</div>
+                  : !unregistered.length ? <div style={small}>Every tracker is already in a vehicle (or this account cannot list them). Type the new IMEI instead.</div>
                     : (
-                      <div role="radiogroup" aria-label="Trackers on the tracker platform with no vehicle" style={{ display: 'grid', gap: 6, maxHeight: 210, overflowY: 'auto' }}>
+                      <div role="radiogroup" aria-label="Trackers with no vehicle" style={{ display: 'grid', gap: 6, maxHeight: 210, overflowY: 'auto' }}>
                         {unregistered.map(r => {
                           const on = pick?.deviceId === r.deviceId
                           return (
@@ -306,7 +306,7 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
                 <Field label="New IMEI" required error={errors.imei}>
                   <input name="imei" inputMode="numeric" value={imei} onChange={e => { setImei(e.target.value); setErrors({}) }} placeholder="869166081174012" style={inputStyle(!!errors.imei)} />
                 </Field>
-                <Field label="Device Type" error={errors.deviceType} hint="Needed when the tracker is not on the tracker platform yet.">
+                <Field label="Device Type" error={errors.deviceType} hint="Needed when the tracker is not linked yet.">
                   <input name="deviceType" list="tracker-device-types" value={deviceType} onChange={e => { setDeviceType(e.target.value); setErrors({}) }} placeholder="Teltonika FMC130" style={inputStyle(!!errors.deviceType)} />
                   <datalist id="tracker-device-types">{types.map(t => <option key={t.id} value={t.title} />)}</datalist>
                 </Field>
@@ -355,7 +355,7 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
                 {plan.trackerRemoved && <div>Tracker {plan.trackerRemoved} comes out of {plan.trackerMoved ? preview.target.label : preview.source.label}.</div>}
                 <div style={{ ...small, marginTop: 6 }}>
                   {preview.source.label} is then archived: it leaves the vehicle list but is never deleted, and its history stays searchable in the Reallocation History report.
-                  {plan.trackerMoved ? ` On the tracker platform, only the tracker’s device name changes to ${preview.target.label}.` : ' Nothing is changed on the tracker platform.'}
+                  {plan.trackerMoved ? ` Only the tracker’s device name changes to ${preview.target.label}.` : ' Nothing else is changed.'}
                 </div>
               </div>
             )}
@@ -367,14 +367,14 @@ export default function TrackerDialog({ vehicle, initialTab, onClose, push }) {
           <div style={box()}>
             {label} stays in the register with its history, drivers, documents and reports, with no tracker. Use it when the tracker is gone and none replaces it.
             <div style={{ ...small, marginTop: 4 }}>
-              Nothing is changed on the tracker platform{inFlespi ? `: device #${status.device?.deviceId} keeps tracker ${vehicle.imei} and its messages, and shows as a tracker with no vehicle` : ''}.
+              Nothing else is changed{inFlespi ? `: device #${status.device?.deviceId} keeps tracker ${vehicle.imei} and its messages, and shows as a tracker with no vehicle` : ''}.
             </div>
           </div>
         )}
 
         <div style={{ marginTop: 12 }}>
           <Field label="Note" hint="Kept with the change in the history. Optional.">
-            <input value={note} maxLength={300} onChange={e => setNote(e.target.value)} placeholder={tab === 'merge' ? 'Same vehicle, tracker replaced on the tracker platform' : 'Tracker faulty, replaced'} style={inputStyle(false)} />
+            <input value={note} maxLength={300} onChange={e => setNote(e.target.value)} placeholder={tab === 'merge' ? 'Same vehicle, tracker replaced' : 'Tracker faulty, replaced'} style={inputStyle(false)} />
           </Field>
         </div>
 

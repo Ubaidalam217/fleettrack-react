@@ -53,10 +53,10 @@ export function vehicleLabel(v) {
  * calls it. null when the two agree or there is no Flespi name.
  */
 export function flespiNameNote(device) {
-  // An Uffizio vehicle (live id "uffizio:<id>") has no Flespi device, so no Flespi name.
-  if (!device || device.source === 'UFFIZIO') return null
-  const flespi = clean(device.flespiName ?? device.name)
-  return flespi && flespi !== vehicleLabel(device) ? flespi : null
+  // Client rule (2026-12-01): nobody may see another system's name for a vehicle,
+  // so pickers show no second name. Kept as a function so callers stay unchanged.
+  void device
+  return null
 }
 
 // ── Live devices carry the register's name ──────────────────────────────────

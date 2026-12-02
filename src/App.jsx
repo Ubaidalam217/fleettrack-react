@@ -102,7 +102,7 @@ function seedAnnouncements() {
       type:      'announcement',
       severity:  'warning',
       title:     'Scheduled maintenance - Sunday 2 to 4 AM GST',
-      message:   'The tracker platform data pipeline will be briefly offline for infrastructure upgrades. Live tracking will resume automatically after the window.',
+      message:   'The data pipeline will be briefly offline for infrastructure upgrades. Live tracking will resume automatically after the window.',
       author:    'Ops Team',
       timestamp: now - 5 * 86_400_000,
       read:      false,

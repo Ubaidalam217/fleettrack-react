@@ -27,7 +27,7 @@ function LiveBadge({ isConnected, noVehicles = false, refreshTag = null }) {
       className="hidden sm:flex items-center gap-1.5 rounded-full px-2 md:px-2.5 py-1"
       style={{ background: tone.bg, border: `1px solid ${tone.border}` }}
       title={noVehicles && !isConnected
-        ? 'No vehicles are assigned to your account, so there is no live feed to connect to.'
+        ? 'No vehicles are assigned to your account, so there is no live data to connect to.'
         : refreshTag ? `The map redraws every ${refreshTag} (Account Settings › Live refresh)` : undefined}
     >
       {/* No blink in the no-vehicles state: a pulsing dot promises activity. */}

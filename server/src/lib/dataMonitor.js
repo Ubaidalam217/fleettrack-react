@@ -311,10 +311,10 @@ async function openRequestEpisode(load, s, nowMs) {
       bgId: null,
       type: REQUEST_OVERLOAD,
       severity: load.coolingMs > 0 || load.throttled ? 'Critical' : 'High',
-      title: 'Tracker platform request overload',
-      message: `FleetmaxX's tracker platform usage reached ${Math.round(load.pct)}% of the plan's per-minute limit ` +
+      title: 'Request overload',
+      message: `FleetmaxX's server call usage reached ${Math.round(load.pct)}% of the plan's per-minute limit ` +
         `(${load.calls} of ${s.flespiCallsPerMin} calls, ${size(load.bytes)} of ${s.flespiMiBPerMin} MiB in the last 60 s)` +
-        `${load.coolingMs > 0 || load.throttled ? `; the tracker platform refused requests (429)${throttled ? ` ${throttled} time${throttled === 1 ? '' : 's'} this minute` : ''}` : ''}.` +
+        `${load.coolingMs > 0 || load.throttled ? `; requests were refused (429)${throttled ? ` ${throttled} time${throttled === 1 ? '' : 's'} this minute` : ''}` : ''}.` +
         `${busiest ? ` Busiest in the last hour: ${busiest}.` : ''}` +
         `${s.protectFlespi ? ' Browser live-data requests are being held back with "busy, retry" until it drops.' : ''}`,
       value: Math.round(load.pct),

@@ -282,8 +282,8 @@ describe('report notes', () => {
     expect(n[2]).toBe('More.')
   })
 
-  it('a picker shows no "Flespi name" for an Uffizio vehicle', () => {
+  it('a picker never shows a second (tracker) name', () => {
     expect(flespiNameNote({ id: ID, source: 'UFFIZIO', name: '359990000000101', label: 'ZZ 7001 Q9' })).toBeNull()
-    expect(flespiNameNote({ id: 4711, name: 'Old Flespi name', label: 'ZZ 7002 Q9' })).toBe('Old Flespi name')
+    expect(flespiNameNote({ id: 4711, name: 'Old name', label: 'ZZ 7002 Q9' })).toBeNull()
   })
 })

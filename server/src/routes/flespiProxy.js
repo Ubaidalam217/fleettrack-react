@@ -69,14 +69,14 @@ router.use(
     }
 
     const match = DEVICE_PATH.exec(req.path)
-    if (!match) throw notFound('The tracker platform resource')
+    if (!match) throw notFound('The resource')
     const [, selector, rest = ''] = match
 
     const method = req.method.toUpperCase()
     if (method !== 'GET' && method !== 'PUT') throw new HttpError(405, 'Method not allowed')
 
     const requested = parseSelector(selector)
-    if (requested === undefined) throw notFound('The tracker platform resource')
+    if (requested === undefined) throw notFound('The resource')
 
     const { deviceIds, writableDeviceIds, methods } = await buildAcl(req.scope)
 

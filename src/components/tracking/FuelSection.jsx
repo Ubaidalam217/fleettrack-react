@@ -150,7 +150,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
             </div>
           )}
           {data.ports.length === 0 ? (
-            <div className="vf-note">No fuel reading in the last 7 days.{data.vehicle.dataSource === 'UFFIZIO' ? ' The fuel feed has not sent a fuel value for this vehicle.' : ' A tracker is read once a fuel input is chosen with Calibrate (Input 1 / 2, CAN litres or CAN percent).'}</div>
+            <div className="vf-note">No fuel reading in the last 7 days.{data.vehicle.dataSource === 'UFFIZIO' ? ' No fuel value has been received for this vehicle.' : ' A tracker is read once a fuel input is chosen with Calibrate (Input 1 / 2, CAN litres or CAN percent).'}</div>
           ) : (
             <div className="vf-grid">
               {data.ports.map(p => (
@@ -184,7 +184,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
             />
           )}
           {cal && uffizio && (
-            <div className="vf-note">Fuel-feed vehicle: past readings cannot be imported (the fuel feed gives no history); readings start from the first poll.</div>
+            <div className="vf-note">Past readings cannot be imported for this vehicle; readings start from the first one received.</div>
           )}
           {canImport && (
             <div className="vf-act" style={{ alignItems: 'center' }}>

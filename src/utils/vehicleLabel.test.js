@@ -71,7 +71,7 @@ describe('withRegisterLabels', () => {
     expect(out.registered).toBe(true)
     expect(out.speed).toBe(3)
     expect(vehicleLabel(out)).toBe('FL-02 - PLATE-2')
-    expect(flespiNameNote(out)).toBe('AD 16629-G1')
+    expect(flespiNameNote(out)).toBeNull()
   })
 
   it('uses our fleet no. when we have no plate, never the stale Flespi plate (matching the IMEI by digits)', () => {
@@ -90,7 +90,7 @@ describe('withRegisterLabels', () => {
     expect(out.label).toBe('Hyundai')
     expect(out.flespiName).toBe('KM 6651 F')
     expect(out.registered).toBeUndefined()
-    expect(flespiNameNote(out)).toBe('KM 6651 F')
+    expect(flespiNameNote(out)).toBeNull()
   })
 
   it('returns the same object for a device and register row that did not change', () => {

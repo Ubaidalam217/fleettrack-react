@@ -123,7 +123,7 @@ export async function uffizioMessages(scope, vehicleId, fromSec, toSec) {
   if (!Number.isFinite(fromSec) || !Number.isFinite(toSec) || toSec < fromSec) throw badRequest('Give from and to as unix seconds, from before to')
   if (toSec - fromSec > MAX_RANGE_SEC) throw badRequest('Up to 31 days at a time')
   const v = await findScopedOrThrow('vehicle', vehicleId, scope, { select: { id: true, dataSource: true } })
-  if (v.dataSource !== 'UFFIZIO') throw notFound('Fuel-feed vehicle')
+  if (v.dataSource !== 'UFFIZIO') throw notFound('Vehicle')
   const rows = await prisma.uffizioPosition.findMany({
     where: { vehicleId: v.id, ts: { gte: new Date(fromSec * 1000), lte: new Date(toSec * 1000) } },
     orderBy: { ts: 'asc' },
