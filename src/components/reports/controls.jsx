@@ -87,7 +87,7 @@ export function MultiSelect({ label, summary, children, disabled }) {
   )
 }
 
-export function CheckRow({ checked, onChange, disabled, title, children, note }) {
+export function CheckRow({ checked, onChange, disabled, title, children, note, indeterminate = false }) {
   return (
     <label
       title={title}
@@ -104,6 +104,8 @@ export function CheckRow({ checked, onChange, disabled, title, children, note })
         checked={checked}
         disabled={disabled}
         onChange={onChange}
+        ref={el => { if (el) el.indeterminate = !!indeterminate && !checked }}
+        aria-checked={indeterminate && !checked ? 'mixed' : checked}
         style={{ marginTop: 2, accentColor: 'var(--ft-accent)', cursor: disabled ? 'not-allowed' : 'pointer' }}
       />
       <span style={{ minWidth: 0 }}>
