@@ -10,7 +10,7 @@ import { startAlertEngine } from './lib/alertEngine.js'
 import { startTelemetry } from './lib/telemetry.js'
 import { startDataMonitor } from './lib/dataMonitor.js'
 import { startUffizioJob } from './lib/uffizio.js'
-import { ensureFuelFaultRules } from './lib/fuelFaultDefaults.js'
+import { ensureFuelDefaultRules } from './lib/fuelAlertDefaults.js'
 
 const app = createApp()
 
@@ -23,9 +23,10 @@ const server = app.listen(env.PORT, () => {
   )
 })
 
-// The "Faulty fuel reading" alert, on by default for every BG with a fuel calibration
-// (lib/fuelFaultDefaults.js); before the first fuel pass, so a fault going on now is raised.
-ensureFuelFaultRules().catch(err => console.error(`[fleetmax] default fuel fault alert failed: ${err.message}`))
+// The default fuel alerts of every BG with a fuel calibration: "Faulty fuel reading"
+// (lib/fuelFaultDefaults.js; before the first fuel pass, so a fault going on now is raised), then
+// drain / theft, fill and low fuel (inactive) (lib/fuelAlertDefaults.js). Never throws.
+ensureFuelDefaultRules()
 
 // Precomputes the Daywise reports' figures in the background (lib/dailyUsage.js).
 const stopDailyUsage = startDailyUsageJob()

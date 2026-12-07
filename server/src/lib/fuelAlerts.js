@@ -230,6 +230,36 @@ async function seriesOf(vehicleId, cal, fromMs, toMs, threshold, clean = thresho
   return cleanSeries(rows.map(r => ({ ts: r.ts.getTime(), litres: readingLitres(r, cal).litres, ign: r.ign, speed: r.speed, lat: r.lat, lng: r.lng })), { threshold: clean ?? undefined, method: cal.method })
 }
 
+/**
+ * The last fuel pass of this process ({ at: ms, rules }), null before the first: the Settings ›
+ * Fuel monitoring card says when the fuel alerts were last checked (lib/fuelMonitoring.js).
+ */
+let lastPass = null
+export const lastFuelAlertPass = () => lastPass
+/** Test hook. */
+export function __setLastFuelAlertPass(v) { lastPass = v }
+
+/**
+ * The events not raised yet. An event is the rule's, the vehicle's and its start time: a rule
+ * whose memory was cleared (an edit in Settings › Alerts or Settings › Fuel starts it over, and
+ * its first look reads back a while) must not raise the same drain / fill / fault twice.
+ */
+async function withoutRaised(events) {
+  if (!events.length) return events
+  const key = e => `${e.alertId}|${e.vehicleId}|${e.occurredAt.getTime()}`
+  const rows = await prisma.alertEvent.findMany({
+    where: { OR: events.map(e => ({ alertId: e.alertId, vehicleId: e.vehicleId, occurredAt: e.occurredAt })) },
+    select: { alertId: true, vehicleId: true, occurredAt: true },
+  })
+  const seen = new Set(rows.map(key))
+  return events.filter(e => {
+    const k = key(e)
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
 const VEHICLE_SELECT = { id: true, bgId: true, mutedAlerts: true, imei: true, plateNo: true, fleetNo: true, driver: { select: { id: true, name: true } } }
 
 /**
@@ -241,6 +271,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
     where: { status: 'Active', type: { in: [...FUEL_ALERT_TYPES] } },
     include: { vehicles: { select: { vehicleId: true } } },
   })
+  lastPass = { at: nowMs, rules: alerts.length }
   if (!alerts.length) return []
   // Abnormal consumption (lib/fuelAbnormal.js) judges finished trips, not readings: run on its own.
   const abnormalRules = alerts.some(a => a.type === 'fuel_abnormal')
@@ -368,7 +399,7 @@ export async function runFuelAlertPass(nowMs = Date.now()) {
     })))
   }
   const created = []
-  for (const e of events) created.push(await prisma.alertEvent.create({ data: e }))
+  for (const e of await withoutRaised(events)) created.push(await prisma.alertEvent.create({ data: e }))
   for (const u of updates) {
     await prisma.alertEvent.updateMany({ where: { alertId: u.alertId, vehicleId: u.vehicleId, occurredAt: new Date(u.at) }, data: u.data })
   }

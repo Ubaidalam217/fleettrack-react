@@ -14,6 +14,7 @@ import { fmtLitres, fmtRaw, flagText, lastRealText, tankShareText } from '../../
 import { thresholdText } from '../../utils/fuelLimits'
 import UffizioCard from './UffizioCard'
 import FuelCalibrationDialog from './FuelCalibrationDialog'
+import FuelAlertsPanel from './FuelAlertsPanel'
 import FuelSection, { calibrationText } from '../../components/tracking/FuelSection'
 
 /**
@@ -74,6 +75,7 @@ export default function Fuel(props) {
   useEffect(load, [load])
 
   const byVehicle = useMemo(() => new Map((overview ?? []).map(o => [o.vehicleId, o])), [overview])
+  const calibratedIds = useMemo(() => new Set((overview ?? []).filter(o => o.calibration).map(o => o.vehicleId)), [overview])
   const companyName = id => companies.find(c => String(c.id) === String(id))?.name ?? ''
   const all = useMemo(() => (vehicles ?? []).map(v => {
     const o = byVehicle.get(v.id)
@@ -113,6 +115,8 @@ export default function Fuel(props) {
       ) : (
         <>
           <UffizioCard push={push} />
+
+          <FuelAlertsPanel calibratedIds={calibratedIds} push={push} />
 
           <section className="fu-card" aria-labelledby="fu-cal">
             <div className="fu-bar">
