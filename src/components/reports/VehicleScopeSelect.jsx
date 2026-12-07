@@ -75,7 +75,7 @@ export default function VehicleScopeSelect({
             style={{ ...FIELD, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1 }}
           >
             <option value="all">All companies</option>
-            {view.key === 'custom' && <option value="custom" disabled>{`Custom selection (${view.selectedCount})`}</option>}
+            {view.key === 'custom' && <option value="custom" disabled>{view.selectedCount === 0 ? 'Choose a company…' : `Custom selection (${view.selectedCount})`}</option>}
             {scopeOptionGroups(index).map(g => (
               <optgroup key={g.kind} label={g.title}>
                 {g.scopes.map(s => <option key={s.key} value={s.key}>{optionText(s)}</option>)}
