@@ -4,6 +4,7 @@
  *   GET    /api/fuel/calibrations            the calibration in use of every visible vehicle
  *   GET    /api/fuel/series                  one vehicle's fuel over a period (panel + Replay)
  *   GET    /api/fuel/dashboard               the Dashboard card: litres, fills, drains, km per day
+ *   GET    /api/fuel/monitoring              per fuel vehicle: reporting / delayed / silent / faulty
  *   GET    /api/fuel/vehicles/:id            one vehicle: its calibration, history, ports as last seen
  *   POST   /api/fuel/calibrations            apply one table to one or many vehicles
  *   DELETE /api/fuel/calibrations/:id        stop using a calibration (it stays in the history)
@@ -35,6 +36,7 @@ import { FLESPI_FUEL_METHODS } from '../../../src/utils/fuelCalibration.js'
 import { backfillFuel } from '../lib/fuelBackfill.js'
 import { ensureFuelDefaultRules } from '../lib/fuelAlertDefaults.js'
 import { fuelDashboardCached } from '../lib/fuelDashboard.js'
+import { buildFuelMonitoring, RULE_TYPES as MONITOR_RULE_TYPES } from '../lib/fuelMonitoring.js'
 
 const router = Router()
 
@@ -157,6 +159,21 @@ router.get('/dashboard', validate(dashboardQuery, 'query'), asyncHandler(async (
   })
   res.set('Cache-Control', 'no-store')
   res.json({ data: await fuelDashboardCached(vehicles, { days }) })
+}))
+
+/**
+ * GET /api/fuel/monitoring — is fuel monitoring healthy? (2026-12-07, lib/fuelMonitoring.js): per
+ * visible fuel vehicle its state (ok / delayed / silent / faulty / no_calibration), last reading
+ * and last real level; the counts; the fuel alert rules the user sees (on / off, threshold); when
+ * the fuel alerts were last checked.
+ */
+router.get('/monitoring', asyncHandler(async (req, res) => {
+  const [vehicles, alerts] = await Promise.all([
+    prisma.vehicle.findMany({ where: scopedWhere('vehicle', req.scope), select: { id: true } }),
+    prisma.alert.findMany({ where: scopedWhere('alert', req.scope, { type: { in: [...MONITOR_RULE_TYPES] } }), select: { id: true, type: true, status: true, params: true } }),
+  ])
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await buildFuelMonitoring(vehicles.map(v => v.id), { alerts }) })
 }))
 
 /**

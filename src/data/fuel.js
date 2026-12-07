@@ -49,6 +49,14 @@ export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance }) 
 export const fetchFuelDashboard = ({ days = 7, signal } = {}) => request('/api/fuel/dashboard', { query: { days }, signal })
 
 /**
+ * Is fuel monitoring healthy? (server/src/lib/fuelMonitoring.js): { checkedAt, summary: { total, ok,
+ * delayed, silent, faulty, noCalibration }, vehicles: [{ vehicleId, label, state, detail, lastReadingAt,
+ * ageMin, level: { litres, at }|null, fault: { since, text }|null }], rules: [{ type, on, active, total,
+ * litres, percent }], lastAlertCheckAt }.
+ */
+export const fetchFuelMonitoring = ({ signal } = {}) => request('/api/fuel/monitoring', { signal })
+
+/**
  * The fuel of trips of one vehicle: `windows` [{ from, to }] in unix seconds (the Trip reports'
  * trips). Resolves { vehicleId, calibrated, windows: [{ startL, endL, fills, drains, refillL, drainL,
  * consumedL, faulty } | null] } in the same order.

@@ -42,7 +42,7 @@ function Switch({ on, disabled, label, onChange }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="fa-sw" disabled={disabled} onClick={() => onChange(!on)} />
 }
 
-export default function FuelAlertsPanel({ calibratedIds, push }) {
+export default function FuelAlertsPanel({ calibratedIds, push, onSaved }) {
   const alerts = useAlerts()
   const companies = useCompanies()
   const vehicles = useVehicles()
@@ -82,6 +82,7 @@ export default function FuelAlertsPanel({ calibratedIds, push }) {
         done++
       }
       push?.(`Fuel alerts saved (${done} changed)`, { tone: 'success' })
+      onSaved?.()
     } catch (err) {
       handleApiError(err, { push })
     } finally {

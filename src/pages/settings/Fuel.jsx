@@ -15,6 +15,8 @@ import { thresholdText } from '../../utils/fuelLimits'
 import UffizioCard from './UffizioCard'
 import FuelCalibrationDialog from './FuelCalibrationDialog'
 import FuelAlertsPanel from './FuelAlertsPanel'
+import FuelMonitoringCard from '../../components/fuel/FuelMonitorStatus'
+import { useFuelMonitoring } from '../../hooks/useFuelDashboard'
 import FuelSection, { calibrationText } from '../../components/tracking/FuelSection'
 
 /**
@@ -66,6 +68,8 @@ export default function Fuel(props) {
   const [dialog, setDialog] = useState(null) // { ids, current }
   const [removing, setRemoving] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
+  // Is fuel monitoring healthy? Read again after a calibration change.
+  const monitor = useFuelMonitoring({ reloadKey })
 
   const load = useCallback(() => {
     if (!IS_REAL) return
@@ -114,9 +118,11 @@ export default function Fuel(props) {
         </div>
       ) : (
         <>
+          <FuelMonitoringCard state={monitor} />
+
           <UffizioCard push={push} />
 
-          <FuelAlertsPanel calibratedIds={calibratedIds} push={push} />
+          <FuelAlertsPanel calibratedIds={calibratedIds} push={push} onSaved={() => setReloadKey(k => k + 1)} />
 
           <section className="fu-card" aria-labelledby="fu-cal">
             <div className="fu-bar">

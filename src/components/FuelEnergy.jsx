@@ -1,14 +1,16 @@
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { Droplet } from 'lucide-react'
 import Skeleton, { ChartSkeleton } from './Skeleton'
-import { useFuelDashboard } from '../hooks/useFuelDashboard'
+import { useFuelDashboard, useFuelMonitoring } from '../hooks/useFuelDashboard'
+import { FuelMonitorLine } from './fuel/FuelMonitorStatus'
 import { dashboardView, litresText } from '../utils/fuelDashboard'
 
 /**
  * Dashboard › Fuel & Energy (2026-12-07): the fuel used by the visible fuel vehicles over the
  * last 7 days, per day, with the fills, the drains, the average L/100 km and the vehicles that
  * used the most. The same figures as the Fuel Economy / Fuel Consumption reports and the Fuel
- * report for those days (server/src/lib/fuelDashboard.js). Refreshed every 5 minutes.
+ * report for those days (server/src/lib/fuelDashboard.js). Under it, one line says whether fuel
+ * monitoring is healthy (GET /api/fuel/monitoring), linking to Settings › Fuel. Refreshed every 5 minutes.
  */
 
 function DayTooltip({ active, payload, isDark }) {
@@ -54,6 +56,7 @@ function Stat({ label, value, color }) {
 
 export default function FuelEnergy({ isDark }) {
   const { data, error, loading, demo } = useFuelDashboard({ days: 7 })
+  const monitor = useFuelMonitoring()
   const view = dashboardView(data)
   const grid = isDark ? 'rgba(37,48,85,0.6)' : 'rgba(226,232,240,0.8)'
   const tick = isDark ? '#9ca3af' : '#64748b'
@@ -133,6 +136,7 @@ export default function FuelEnergy({ isDark }) {
         <p className="ft-card-sub">{view.state === 'ok' ? `Fuel used, last 7 days · ${view.vehiclesText}` : 'Fuel used, last 7 days'}</p>
       </div>
       {body}
+      {!demo && <FuelMonitorLine data={monitor.data} />}
     </div>
   )
 }
