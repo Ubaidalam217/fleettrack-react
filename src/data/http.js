@@ -82,7 +82,7 @@ export function configureHttp(handlers) {
  */
 export async function request(
   path,
-  { method = 'GET', body, query, auth = true, unwrap = true } = {}
+  { method = 'GET', body, query, auth = true, unwrap = true, signal } = {}
 ) {
   let url = `${API_URL}${path}`
 
@@ -112,8 +112,11 @@ export async function request(
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      // Optional AbortSignal (a card that unmounts cancels its request); an abort is rethrown as is.
+      signal,
     })
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err
     // fetch only rejects on a network-level failure, and its own message is always
     // the useless "Failed to fetch" — so the original is deliberately discarded in
     // favour of one that names the actual likely cause.

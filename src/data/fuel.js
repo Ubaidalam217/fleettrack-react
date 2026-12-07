@@ -42,6 +42,13 @@ export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance }) 
   request('/api/fuel/report', { query: { from, to, vehicleIds: vehicleIds?.length ? vehicleIds.join(',') : undefined, threshold, allowance: allowance || undefined } })
 
 /**
+ * The Dashboard's Fuel & Energy card (server/src/lib/fuelDashboard.js): { from, to, days: [{ date,
+ * usedL, fillL, drainL, km }], vehicles, fuelVehicles, totals: { usedL, fillL, drainL, km, lPer100km },
+ * top: [{ vehicleId, label, usedL, lPer100km }], updatedAt } over the last `days` UAE days.
+ */
+export const fetchFuelDashboard = ({ days = 7, signal } = {}) => request('/api/fuel/dashboard', { query: { days }, signal })
+
+/**
  * The fuel of trips of one vehicle: `windows` [{ from, to }] in unix seconds (the Trip reports'
  * trips). Resolves { vehicleId, calibrated, windows: [{ startL, endL, fills, drains, refillL, drainL,
  * consumedL, faulty } | null] } in the same order.

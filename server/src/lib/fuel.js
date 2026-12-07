@@ -292,18 +292,38 @@ export async function buildTripFuel(vehicle, windows, { threshold } = {}) {
   const cal = (await activeCalibrations([vehicle.id])).get(vehicle.id) ?? null
   const setting = cal ? (await fuelSettings([vehicle.id])).get(vehicle.id) ?? null : null
   if (!cal || !windows.length) return { vehicleId: vehicle.id, calibrated: !!cal, windows: windows.map(() => null) }
-  const from = Math.min(...windows.map(w => w.from)) * 1000 - TRIP_LOOKBACK_MS
-  const to = Math.max(...windows.map(w => w.to)) * 1000
-  const port = calibrationPort(cal)
+  const { from, to } = tripReadRange(windows)
   const rows = await prisma.fuelReading.findMany({
     where: { vehicleId: vehicle.id, ts: { gte: new Date(from), lte: new Date(to) } },
     orderBy: { ts: 'asc' },
     select: { ts: true, port: true, raw: true, ign: true, speed: true, lat: true, lng: true },
   })
-  const mine = rows.filter(r => samePort(r.port, port))
+  return { vehicleId: vehicle.id, calibrated: true, windows: tripFuelFromRows(rows, cal, setting, windows, { threshold }) }
+}
+
+/** The readings buildTripFuel reads for some windows (unix s): from TRIP_LOOKBACK_MS before the first to the end of the last, in ms. */
+export function tripReadRange(windows) {
+  return {
+    from: Math.min(...windows.map(w => w.from)) * 1000 - TRIP_LOOKBACK_MS,
+    to: Math.max(...windows.map(w => w.to)) * 1000,
+  }
+}
+
+/**
+ * buildTripFuel's figures from readings already read (the Dashboard reads a vehicle's week once):
+ * only the readings of tripReadRange(windows) and of the calibrated port are used, so the answer is
+ * the one GET /api/fuel/trips gives for the same windows.
+ * @param {{ ts: Date, port, raw, ign, speed, lat, lng }[]} rows  ascending by ts
+ * @returns {(object|null)[]}  fuelOverTrip per window
+ */
+export function tripFuelFromRows(rows, cal, setting, windows, { threshold } = {}) {
+  if (!cal || !windows.length) return windows.map(() => null)
+  const { from, to } = tripReadRange(windows)
+  const port = calibrationPort(cal)
+  const mine = rows.filter(r => { const t = r.ts.getTime(); return t >= from && t <= to && samePort(r.port, port) })
   const entry = { calibrated: true, ...calibratedFigures(mine, cal, figureThresholds(resolveThresholds(setting, cal, { override: threshold }))) }
   entry.series = entry.series.map(p => ({ ts: p.ts, v: p.litres }))
-  return { vehicleId: vehicle.id, calibrated: true, windows: windows.map(w => fuelOverTrip(entry, w.from * 1000, w.to * 1000)) }
+  return windows.map(w => fuelOverTrip(entry, w.from * 1000, w.to * 1000))
 }
 
 /**

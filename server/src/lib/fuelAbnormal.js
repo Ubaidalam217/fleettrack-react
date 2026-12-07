@@ -62,13 +62,17 @@ export function abnormalMessage(label, { lPer100, km, litres }, expected, driver
   return `${label}: Abnormal fuel consumption, ${lPer100} L/100 km vs expected ${expected.lPer100} L/100 km (${excess > 0 ? '+' : ''}${excess} %, tolerance ${expected.tolerancePct} %) · ${km} km, ${litres} L${driver}`
 }
 
-/** The vehicle's messages (Flespi-shaped) over [fromMs, toMs] from our own data only. */
-async function messagesOf(v, fromMs, toMs) {
+/**
+ * The vehicle's messages (Flespi-shaped) over [fromMs, toMs] from our own data only (also the
+ * Dashboard's fuel card, lib/fuelDashboard.js, with a larger `limit`).
+ * @param {{ id, dataSource, flespiDeviceId, imei }} v
+ */
+export async function messagesOf(v, fromMs, toMs, { limit = MAX_MESSAGES } = {}) {
   if (v.dataSource === 'UFFIZIO') {
     const rows = await prisma.uffizioPosition.findMany({
       where: { vehicleId: v.id, ts: { gte: new Date(fromMs), lte: new Date(toMs) } },
       orderBy: { ts: 'asc' },
-      take: MAX_MESSAGES,
+      take: limit,
     })
     return rows.map(p => positionToMessage(p, liveIdOf(v.id)))
   }
@@ -77,7 +81,7 @@ async function messagesOf(v, fromMs, toMs) {
     deviceId = (await prisma.deviceState.findFirst({ where: { ident: digits(v.imei) }, select: { deviceId: true } }))?.deviceId ?? null
   }
   if (deviceId == null) return []
-  return messagesBetween([deviceId], Math.floor(fromMs / 1000), Math.ceil(toMs / 1000), { limit: MAX_MESSAGES })
+  return messagesBetween([deviceId], Math.floor(fromMs / 1000), Math.ceil(toMs / 1000), { limit })
 }
 
 /**

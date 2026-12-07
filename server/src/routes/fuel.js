@@ -3,6 +3,7 @@
  *
  *   GET    /api/fuel/calibrations            the calibration in use of every visible vehicle
  *   GET    /api/fuel/series                  one vehicle's fuel over a period (panel + Replay)
+ *   GET    /api/fuel/dashboard               the Dashboard card: litres, fills, drains, km per day
  *   GET    /api/fuel/vehicles/:id            one vehicle: its calibration, history, ports as last seen
  *   POST   /api/fuel/calibrations            apply one table to one or many vehicles
  *   DELETE /api/fuel/calibrations/:id        stop using a calibration (it stays in the history)
@@ -33,6 +34,7 @@ import { LIMIT_RANGES } from '../../../src/utils/fuelLimits.js'
 import { FLESPI_FUEL_METHODS } from '../../../src/utils/fuelCalibration.js'
 import { backfillFuel } from '../lib/fuelBackfill.js'
 import { ensureFuelFaultRules } from '../lib/fuelFaultDefaults.js'
+import { fuelDashboardCached } from '../lib/fuelDashboard.js'
 
 const router = Router()
 
@@ -134,6 +136,27 @@ router.get('/report', validate(reportQuery, 'query'), asyncHandler(async (req, r
   report.sort((a, b) => a.label.localeCompare(b.label))
   res.set('Cache-Control', 'no-store')
   res.json({ data: { from, to, threshold: threshold ?? null, allowanceLph: allowance ?? 0, vehicles: report } })
+}))
+
+/**
+ * GET /api/fuel/dashboard?days=7 — the Dashboard's Fuel & Energy card (2026-12-03): the visible
+ * fuel vehicles' litres used, fills, drains and km per UAE day over the last `days` days (default
+ * 7, up to 31), the totals with L/100 km and the top vehicles by litres. The same figures as the
+ * Fuel Economy / Fuel Consumption reports and the Fuel report's fills / drains for the same days
+ * (lib/fuelDashboard.js); kept 2 minutes per set of visible vehicles.
+ */
+const dashboardQuery = z.object({
+  days: z.coerce.number().int('Whole days').min(1, 'At least 1 day').max(31, 'Up to 31 days').optional().default(7),
+})
+
+router.get('/dashboard', validate(dashboardQuery, 'query'), asyncHandler(async (req, res) => {
+  const { days } = req.validatedQuery
+  const vehicles = await prisma.vehicle.findMany({
+    where: scopedWhere('vehicle', req.scope),
+    select: { id: true, plateNo: true, fleetNo: true, imei: true, dataSource: true, flespiDeviceId: true },
+  })
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await fuelDashboardCached(vehicles, { days }) })
 }))
 
 /**
