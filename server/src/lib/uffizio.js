@@ -80,7 +80,34 @@ export function config() {
     bgId: clean(e.UFFIZIO_BG_ID),
     // Never below Uffizio's 120 s (a little over it by default).
     pollMs: Math.max(MIN_GAP_MS, Number.isFinite(pollMs) && pollMs > 0 ? pollMs : MIN_GAP_MS + 5_000),
+    targets: parseTargets(e.UFFIZIO_TARGETS),
   }
+}
+
+/**
+ * Extra projects/companies to read, `UFFIZIO_TARGETS="50:Company B;51:Company C"` (project:company,
+ * separated by `;`). The main UFFIZIO_PROJECT_ID / UFFIZIO_COMPANY pair is always read as well.
+ */
+export function parseTargets(raw) {
+  return String(raw ?? '').split(';').map(part => {
+    const i = part.indexOf(':')
+    if (i < 0) return null
+    const projectId = clean(part.slice(0, i))
+    const company = clean(part.slice(i + 1))
+    return projectId && company ? { projectId, company } : null
+  }).filter(Boolean)
+}
+
+/** Every project/company pair to poll, the main one first, without duplicates. */
+export function pollTargets(c = config()) {
+  const all = [{ projectId: c.projectId, company: c.company }, ...(c.targets ?? [])]
+  const seen = new Set()
+  return all.filter(t => {
+    const key = `${t.projectId}|${t.company.toLowerCase()}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 /** The variable NAMES that are missing (never their values). */
@@ -206,13 +233,13 @@ function backoff(nowMs) {
  * The live data of one company: Uffizio's VehicleData rows as they come.
  * Refuses (UffizioError 'rate', with retryAt) inside the 120 s gap or a backoff.
  */
-export async function getLiveData(company, { c = config(), now = Date.now } = {}) {
+export async function getLiveData(company, { c = config(), now = Date.now, projectId = c.projectId } = {}) {
   await loadState()
   const allowed = nextAllowedAt()
   if (now() < allowed) throw new UffizioError('rate', 'One call every 2 minutes is allowed', { retryAt: allowed })
   if (!token || now() - tokenAt > TOKEN_MAX_AGE_MS) await login(c)
 
-  const url = `${c.base}/webservice?token=getTokenBaseLiveData&ProjectId=${encodeURIComponent(c.projectId)}`
+  const url = `${c.base}/webservice?token=getTokenBaseLiveData&ProjectId=${encodeURIComponent(projectId)}`
   let res
   try {
     res = await postJson(url, { headers: { 'auth-code': token }, body: { company_names: company } })
@@ -593,7 +620,12 @@ export async function pollOnce({ now = Date.now } = {}) {
     const startedAt = now()
     if (startedAt >= nextAllowedAt()) state.lastAttemptAt = startedAt
     try {
-      const raw = await getLiveData(c.company, { c, now })
+      // One project/company per call (the 120 s gap), taken in turn.
+      const targets = pollTargets(c)
+      const target = targets[(Number(state.cursor) || 0) % targets.length]
+      // The cursor moves first, so a wrong project does not hold the others back.
+      state.cursor = ((Number(state.cursor) || 0) + 1) % targets.length
+      const raw = await getLiveData(target.company, { c, now, projectId: target.projectId })
       const rows = raw.map(normaliseRow).filter(Boolean)
       const sync = await syncVehicles(rows, c.bgId)
       const inserted = await storeReadings(rows, sync.byImei)

@@ -335,6 +335,14 @@ describe('polling', () => {
     for (const secret of [PASS, USER, TOKEN]) expect(text).not.toContain(secret)
   })
 
+  it('reads extra projects/companies from UFFIZIO_TARGETS, the main pair first, no duplicates', () => {
+    expect(U.parseTargets('50:Company B; 51 : Company C ;bad;:x;52:')).toEqual([
+      { projectId: '50', company: 'Company B' }, { projectId: '51', company: 'Company C' },
+    ])
+    const c = { projectId: '49', company: COMPANY, targets: U.parseTargets(`49:${COMPANY.toUpperCase()};50:Company B`) }
+    expect(U.pollTargets(c)).toEqual([{ projectId: '49', company: COMPANY }, { projectId: '50', company: 'Company B' }])
+  })
+
   it('reports a company that is not the user’s', async () => {
     process.env.UFFIZIO_COMPANY = 'Somebody Else Ltd'
     const r = await U.pollOnce({ now })
