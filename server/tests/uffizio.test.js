@@ -69,6 +69,7 @@ function fakeUffizio() {
     rows: [row(1), row(2)],
     loginOk: true,
     liveStatus: 200,
+    allRows: null, // an empty body (no company filter) answers these
     liveBody: null, // overrides the answer when set
     calls: [],
     flespiCalls: [],
@@ -92,6 +93,7 @@ function fakeUffizio() {
       if (s.liveStatus !== 200) return json({ message: 'busy' }, s.liveStatus)
       if (s.liveBody) return json(s.liveBody)
       if (init.headers?.['auth-code'] !== TOKEN) return json({ result: 0, message: 'Invalid auth-code token' })
+      if (body.company_names === undefined && s.allRows) return json({ root: { VehicleData: s.allRows } })
       if (body.company_names !== COMPANY) return json({ result: 0, message: `${body.company_names} Does Not Belongs To Given User` })
       return json({ root: { VehicleData: s.rows } })
     }
@@ -102,7 +104,7 @@ function fakeUffizio() {
 
 const saved = {}
 const setEnv = vars => {
-  for (const k of ['UFFIZIO_BASE', 'UFFIZIO_USER', 'UFFIZIO_PASS', 'UFFIZIO_COMPANY', 'UFFIZIO_PROJECT_ID', 'UFFIZIO_BG_ID', 'UFFIZIO_POLL_MS']) {
+  for (const k of ['UFFIZIO_BASE', 'UFFIZIO_USER', 'UFFIZIO_PASS', 'UFFIZIO_COMPANY', 'UFFIZIO_PROJECT_ID', 'UFFIZIO_BG_ID', 'UFFIZIO_POLL_MS', 'UFFIZIO_ALL_COMPANIES', 'UFFIZIO_OTHER_GGB_NAME']) {
     if (!(k in saved)) saved[k] = process.env[k]
     delete process.env[k]
   }
@@ -521,5 +523,135 @@ describe('Uffizio vehicles in the Flespi code paths', () => {
     const user = await prisma.user.create({ data: { email: 'a2@example.test', passwordHash: 'x', role: 'BG_USER', bgId: fx.bgA2.id } })
     const { unmatchedImeis } = await buildAcl(buildScope(user))
     expect(unmatchedImeis).toEqual([fx.vehicles.v7.imei])
+  })
+})
+
+describe('all companies (UFFIZIO_ALL_COMPANIES)', () => {
+  const OTHER = 'Dune Cargo LLC'
+  const rowsAll = () => [
+    row(1), row(2),
+    row(3, { Company: OTHER }), row(4, { Company: OTHER.toUpperCase() }), row(5, { Company: 'Palm Haulage' }),
+    row(6, { Company: COMPANY.toLowerCase() }),
+  ]
+
+  it('is off by default: the company filter is still sent and nothing else is created', async () => {
+    await U.pollOnce({ now })
+    expect(liveCalls()[0].body).toEqual({ company_names: COMPANY })
+    expect(await prisma.ggb.count({ where: { email: { endsWith: '@other-fuel.invalid' } } })).toBe(0)
+  })
+
+  it('one call with an empty body files other companies in their own hidden BGs', async () => {
+    process.env.UFFIZIO_ALL_COMPANIES = 'true'
+    up.allRows = rowsAll()
+    const r = await U.pollOnce({ now })
+    expect(r).toMatchObject({ ok: true, rows: 6, created: 6 })
+    expect(liveCalls()).toHaveLength(1)
+    expect(liveCalls()[0].body).toEqual({})
+
+    const vs = await prisma.vehicle.findMany({ where: { dataSource: 'UFFIZIO' }, include: { bg: true } })
+    const by = Object.fromEntries(vs.map(v => [v.imei.slice(-1), v.bg]))
+    expect([1, 2, 6].map(n => by[n].id)).toEqual([fx.bgA2.id, fx.bgA2.id, fx.bgA2.id]) // main company, case-insensitive
+    expect(by[3].id).toBe(by[4].id) // same company, other casing
+    expect(by[3].name).toBe(OTHER)
+    expect(by[5].name).toBe('Palm Haulage')
+    expect(by[3].id).not.toBe(by[5].id)
+    expect(by[3].ggbId).toBe(by[5].ggbId)
+    expect([fx.ggbA.id, fx.ggbB.id]).not.toContain(by[3].ggbId)
+    expect(await prisma.user.count({ where: { OR: [{ ggbId: by[3].ggbId }, { bgId: by[3].id }] } })).toBe(0)
+
+    // The next record (a new Datetime) does not create groups or vehicles again.
+    later(130)
+    up.allRows = rowsAll().map(x => ({ ...x, Datetime: '24-11-2026 13:09:09' }))
+    expect(await U.pollOnce({ now })).toMatchObject({ ok: true, created: 0, inserted: 6 })
+    expect(await prisma.businessGroup.count({ where: { email: { endsWith: '@other-fuel.invalid' } } })).toBe(2)
+    expect(await prisma.ggb.count({ where: { email: { endsWith: '@other-fuel.invalid' } } })).toBe(1)
+    expect(up.flespiCalls.filter(c => !c.startsWith('GET'))).toEqual([])
+  })
+
+  it('no account of the client tree sees the other companies anywhere', async () => {
+    process.env.UFFIZIO_ALL_COMPANIES = 'true'
+    up.allRows = rowsAll()
+    await U.pollOnce({ now })
+    await prisma.fuelReading.updateMany({ data: { ts: new Date(Date.now() - 60_000) } })
+    const hidden = await prisma.vehicle.findMany({ where: { dataSource: 'UFFIZIO', bgId: { not: fx.bgA2.id } }, include: { bg: true } })
+    const hiddenIds = hidden.map(v => v.id)
+    const hiddenBgs = [...new Set(hidden.map(v => v.bgId))]
+    expect(hiddenIds).toHaveLength(3)
+    // A fuel alert rule and an event of a hidden BG (as the engine would raise them once calibrated).
+    const alert = await prisma.alert.create({ data: { name: 'Fuel drain', type: 'fuel_theft', bgId: hiddenBgs[0], allVehicles: true, severity: 'High', status: 'Active' } })
+    await prisma.alertEvent.create({ data: { alertId: alert.id, bgId: hiddenBgs[0], type: 'fuel_theft', severity: 'High', title: 'Fuel drain', message: 'Drain', vehicleId: hidden[0].id, occurredAt: new Date() } })
+
+    // The client's admin (GGB admin of the GGB holding the main BG), a BG user of the main BG, other accounts.
+    const ownBg = await prisma.user.create({ data: { email: 'a2-all@example.test', passwordHash: 'x', role: 'BG_USER', bgId: fx.bgA2.id, mustChangePassword: false } })
+    const accounts = [fx.tokens.ggbAdminA, signToken(ownBg), fx.tokens.bgUserA1a, fx.tokens.groupAdminA1]
+    for (const t of accounts) {
+      const get = path => request(app).get(path).set(auth(t))
+      const vehicles = await get('/api/vehicles')
+      expect(vehicles.status).toBe(200)
+      expect(vehicles.body.data.map(v => v.id).filter(id => hiddenIds.includes(id))).toEqual([])
+      const live = await get('/api/live/uffizio')
+      expect(live.body.data.map(v => v.vehicleId).filter(id => hiddenIds.includes(id))).toEqual([])
+      for (const id of hiddenIds) expect((await get(`/api/vehicles/${id}`)).status).toBe(404)
+      const dash = await get('/api/fuel/dashboard')
+      expect(JSON.stringify(dash.body)).not.toContain(hidden[0].imei)
+      for (const p of ['/api/fuel/monitoring', '/api/alerts', '/api/alert-events', '/api/bgs', '/api/ggbs', '/api/drivers']) {
+        const res = await get(p)
+        expect(JSON.stringify(res.body), p).not.toContain(hiddenBgs[0])
+        expect(JSON.stringify(res.body), p).not.toContain(hidden[0].id)
+        expect(JSON.stringify(res.body), p).not.toContain(hidden[0].bg.name)
+      }
+    }
+    // The ones who may: the Super Admin.
+    const sa = await request(app).get('/api/vehicles').set(auth(fx.tokens.superAdmin))
+    expect(hiddenIds.every(id => sa.body.data.some(v => v.id === id))).toBe(true)
+    // The main company's own account still sees its vehicles.
+    const mine = await request(app).get('/api/live/uffizio').set(auth(signToken(ownBg)))
+    expect(mine.body.data.map(x => x.imei).sort()).toEqual(['350000000000001', '350000000000002', '350000000000006'])
+    // The connection card stays the owner's; it counts the other vehicles.
+    expect((await request(app).get('/api/uffizio/status').set(auth(fx.tokens.ggbAdminA))).status).toBe(403)
+    expect((await U.statusView())).toMatchObject({ allCompanies: true, otherCompanyVehicles: 3 })
+  })
+
+  it('uncalibrated other-company vehicles raise nothing; alert rules made for them stay in their hidden BG', async () => {
+    process.env.UFFIZIO_ALL_COMPANIES = 'true'
+    up.allRows = rowsAll()
+    await U.pollOnce({ now })
+    const { runFuelAlertPass } = await import('../src/lib/fuelAlerts.js')
+    const { ensureFuelDefaultRules } = await import('../src/lib/fuelAlertDefaults.js')
+    expect(await runFuelAlertPass()).toEqual([])
+    const v3 = await prisma.vehicle.findUnique({ where: { imei: '350000000000003' } })
+    await prisma.fuelCalibration.create({ data: { vehicleId: v3.id, method: 'PORT', port: 'BLE Fuel Level 1', tankCapacityL: 100, points: [{ litres: 0, mv: 500 }, { litres: 100, mv: 2500 }] } })
+    await ensureFuelDefaultRules()
+    const rules = await prisma.alert.findMany({ where: { bgId: v3.bgId } })
+    expect(rules.length).toBeGreaterThan(0)
+    expect(await prisma.alert.count({ where: { bgId: fx.bgA2.id } })).toBe(0)
+    const res = await request(app).get('/api/alerts').set(auth(fx.tokens.ggbAdminA))
+    expect(res.body.data.map(a => a.bgId)).not.toContain(v3.bgId)
+  })
+
+  it('removed stays removed and a Flespi IMEI is a conflict, also for other companies', async () => {
+    process.env.UFFIZIO_ALL_COMPANIES = 'true'
+    up.allRows = rowsAll()
+    await prisma.vehicle.create({ data: { bgId: fx.bgA2.id, imei: '350000000000005', plateNo: 'FL 1', dataSource: 'FLESPI' } })
+    const r = await U.pollOnce({ now })
+    expect(r.created).toBe(5)
+    expect(r.conflicts).toHaveLength(1)
+    const v3 = await prisma.vehicle.findUnique({ where: { imei: '350000000000003' } })
+    await request(app).delete(`/api/vehicles/${v3.id}`).set(auth(fx.tokens.superAdmin))
+    later(130)
+    up.allRows = rowsAll().map(x => ({ ...x, Datetime: '24-11-2026 13:09:09' }))
+    const r2 = await U.pollOnce({ now })
+    expect(r2.created).toBe(0)
+    expect(r2.removed).toBe(1)
+  })
+
+  it('creates and stores 298 vehicles in one poll well inside the interval', async () => {
+    process.env.UFFIZIO_ALL_COMPANIES = 'true'
+    up.allRows = Array.from({ length: 298 }, (_, i) => row(100 + i, { Company: `Company ${i % 31}`, Imeino: `3600000000${String(i).padStart(5, '0')}` }))
+    const t0 = Date.now()
+    const r = await U.pollOnce({ now })
+    expect(r).toMatchObject({ ok: true, created: 298, inserted: 298 })
+    expect(Date.now() - t0).toBeLessThan(20_000)
+    expect(await prisma.businessGroup.count({ where: { email: { endsWith: '@other-fuel.invalid' } } })).toBe(31)
   })
 })

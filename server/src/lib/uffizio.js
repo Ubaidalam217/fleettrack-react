@@ -38,12 +38,29 @@
  *   - FuelReading rows, one per fuel port, only when the vehicle's Datetime
  *     moved on; rows older than 90 days are deleted by the same job.
  *
+ * ── All companies (UFFIZIO_ALL_COMPANIES=true, default off) ─────────────────
+ *
+ * The same live-data call with an EMPTY body (no company_names) answers every
+ * vehicle of every company the API user may read, in ONE call, each row with
+ * its `Company`. With the flag on, a poll does that single call (same 120 s
+ * gap, token reuse and backoff) and files the rows like this:
+ *   - Company = UFFIZIO_COMPANY (case-insensitive): UFFIZIO_BG_ID, as before;
+ *   - every other company: its own Business Group, created automatically,
+ *     under ONE separate GGB (UFFIZIO_OTHER_GGB_NAME, default "Other fuel
+ *     vehicles") that has no accounts but the Super Admins'. Scope follows the
+ *     BG tree (lib/scope.js), so no account of the client's tree ever sees
+ *     those vehicles, their readings, alert rules or alert events. Nothing
+ *     else is changed for them: a vehicle with no calibration is simply
+ *     'no_calibration'.
+ *
  * Configuration is the server's environment only (names in .env.example):
  * UFFIZIO_BASE, UFFIZIO_USER, UFFIZIO_PASS, UFFIZIO_COMPANY,
- * UFFIZIO_PROJECT_ID (49), UFFIZIO_BG_ID. Nothing here ever logs or returns
+ * UFFIZIO_PROJECT_ID (49), UFFIZIO_BG_ID, UFFIZIO_ALL_COMPANIES,
+ * UFFIZIO_OTHER_GGB_NAME. Nothing here ever logs or returns
  * the password or the access token.
  */
 
+import { createHash } from 'node:crypto'
 import prisma from '../prisma.js'
 import env from '../env.js'
 import { deviceRow } from './vehicleMoves.js'
@@ -61,6 +78,9 @@ const TOKEN_MAX_AGE_MS = 12 * 3600_000
 const UAE_OFFSET_MIN = 240
 const STATE_KEY = 'uffizio.state'
 const SYNC_ACTOR = { id: null, name: 'System' }
+const OTHER_GGB_NAME = 'Other fuel vehicles'
+/** Marks the one hidden GGB (and the BGs under it) the all-companies mode creates. */
+const OTHER_DOMAIN = 'other-fuel.invalid'
 
 // ── configuration ───────────────────────────────────────────────────────────
 
@@ -81,6 +101,8 @@ export function config() {
     // Never below Uffizio's 120 s (a little over it by default).
     pollMs: Math.max(MIN_GAP_MS, Number.isFinite(pollMs) && pollMs > 0 ? pollMs : MIN_GAP_MS + 5_000),
     targets: parseTargets(e.UFFIZIO_TARGETS),
+    allCompanies: /^(1|true|yes|on)$/i.test(clean(e.UFFIZIO_ALL_COMPANIES)),
+    otherGgbName: clean(e.UFFIZIO_OTHER_GGB_NAME) || OTHER_GGB_NAME,
   }
 }
 
@@ -100,10 +122,12 @@ export function parseTargets(raw) {
 
 /** Every project/company pair to poll, the main one first, without duplicates. */
 export function pollTargets(c = config()) {
+  // All companies: ONE call with no company filter answers everything.
+  if (c.allCompanies) return [{ projectId: c.projectId, company: null }]
   const all = [{ projectId: c.projectId, company: c.company }, ...(c.targets ?? [])]
   const seen = new Set()
   return all.filter(t => {
-    const key = `${t.projectId}|${t.company.toLowerCase()}`
+    const key = `${t.projectId}|${String(t.company ?? '').toLowerCase()}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -242,7 +266,7 @@ export async function getLiveData(company, { c = config(), now = Date.now, proje
   const url = `${c.base}/webservice?token=getTokenBaseLiveData&ProjectId=${encodeURIComponent(projectId)}`
   let res
   try {
-    res = await postJson(url, { headers: { 'auth-code': token }, body: { company_names: company } })
+    res = await postJson(url, { headers: { 'auth-code': token }, body: company ? { company_names: company } : {} })
   } catch (err) {
     state.lastCallAt = now()
     backoff(now())
@@ -424,6 +448,43 @@ export function normaliseRow(r) {
 
 // ── storing ─────────────────────────────────────────────────────────────────
 
+const sameCompany = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase()
+
+/**
+ * The Business Group of every OTHER company in `rows`, created when missing
+ * (all-companies mode). Found by a deterministic e-mail marker, so nothing
+ * has to be remembered between polls. Returns Map(lower-cased company -> bgId).
+ */
+export async function ensureOtherBgs(rows, c = config()) {
+  const names = new Map()
+  for (const r of rows) {
+    if (sameCompany(r.company, c.company)) continue
+    const key = clean(r.company).toLowerCase()
+    if (!names.has(key)) names.set(key, clean(r.company) || 'No company')
+  }
+  const out = new Map()
+  if (!names.size) return out
+  const emailOf = key => `fuel-${createHash('sha1').update(key).digest('hex').slice(0, 16)}@${OTHER_DOMAIN}`
+  const have = await prisma.businessGroup.findMany({
+    where: { email: { in: [...names.keys()].map(emailOf) } }, select: { id: true, email: true },
+  })
+  const byEmail = new Map(have.map(b => [b.email, b.id]))
+  const missing = [...names].filter(([k]) => !byEmail.has(emailOf(k)))
+  if (missing.length) {
+    const ggbEmail = `other-fuel@${OTHER_DOMAIN}`
+    const ggb = (await prisma.ggb.findFirst({ where: { email: ggbEmail }, select: { id: true } }))
+      ?? await prisma.ggb.create({ data: { name: c.otherGgbName, email: ggbEmail }, select: { id: true } })
+    await prisma.businessGroup.createMany({
+      data: missing.map(([k, name]) => ({ name: name.slice(0, 120), email: emailOf(k), ggbId: ggb.id })),
+      skipDuplicates: true,
+    })
+    const made = await prisma.businessGroup.findMany({ where: { email: { in: missing.map(([k]) => emailOf(k)) } }, select: { id: true, email: true } })
+    for (const b of made) byEmail.set(b.email, b.id)
+  }
+  for (const k of names.keys()) out.set(k, byEmail.get(emailOf(k)))
+  return out
+}
+
 const SYNC_SELECT = {
   id: true, bgId: true, imei: true, plateNo: true, fleetNo: true, deviceType: true, dataSource: true,
   deletedAt: true, uffizioName: true, uffizioNo: true,
@@ -461,26 +522,35 @@ export async function syncVehicles(rows, bgId) {
   const seen = new Set()
   let created = 0, updated = 0
 
+  // New vehicles are created in ONE batch (298 on the first all-companies poll).
+  const fresh = []
+  for (const r of list) {
+    if (seen.has(r.imei)) continue
+    seen.add(r.imei)
+    if (!known.get(r.imei)) fresh.push(r)
+  }
+  if (fresh.length) {
+    const made = await prisma.$transaction(async tx => {
+      await tx.vehicle.createMany({
+        data: fresh.map(r => ({
+          bgId: r.targetBg ?? bgId, imei: r.imei, plateNo: r.plate, fleetNo: r.fleetNo, deviceType: r.model, dataSource: SOURCE,
+          uffizioName: r.plate, uffizioNo: r.fleetNo,
+        })),
+        skipDuplicates: true,
+      })
+      const rows = await tx.vehicle.findMany({ where: { imei: { in: fresh.map(r => r.imei) } }, select: SYNC_SELECT })
+      await tx.vehicleMove.createMany({ data: rows.map(row => deviceRow(row, row.imei, true, SYNC_ACTOR, 'Added automatically')) })
+      return rows
+    })
+    for (const row of made) { created++; byImei.set(row.imei, row) }
+  }
+  seen.clear()
+
   for (const r of list) {
     if (seen.has(r.imei)) continue
     seen.add(r.imei)
     const v = known.get(r.imei)
-    if (!v) {
-      const made = await prisma.$transaction(async tx => {
-        const row = await tx.vehicle.create({
-          data: {
-            bgId, imei: r.imei, plateNo: r.plate, fleetNo: r.fleetNo, deviceType: r.model, dataSource: SOURCE,
-            uffizioName: r.plate, uffizioNo: r.fleetNo,
-          },
-          select: SYNC_SELECT,
-        })
-        await tx.vehicleMove.create({ data: deviceRow(row, row.imei, true, SYNC_ACTOR, 'Added automatically') })
-        return row
-      })
-      created++
-      byImei.set(r.imei, made)
-      continue
-    }
+    if (!v) continue
     if (v.dataSource !== SOURCE) {
       conflicts.push({
         imei: r.imei,
@@ -627,6 +697,11 @@ export async function pollOnce({ now = Date.now } = {}) {
       state.cursor = ((Number(state.cursor) || 0) + 1) % targets.length
       const raw = await getLiveData(target.company, { c, now, projectId: target.projectId })
       const rows = raw.map(normaliseRow).filter(Boolean)
+      if (c.allCompanies) {
+        // Other companies' rows go to their own hidden Business Groups.
+        const others = await ensureOtherBgs(rows, c)
+        for (const r of rows) if (!sameCompany(r.company, c.company)) r.targetBg = others.get(clean(r.company).toLowerCase())
+      }
       const sync = await syncVehicles(rows, c.bgId)
       const inserted = await storeReadings(rows, sync.byImei)
       const live = await storeLive(rows, sync.byImei)
@@ -719,6 +794,9 @@ export async function statusView() {
     lastResult: state.lastResult,
     nextAllowedAt: next ? new Date(next).toISOString() : null,
     vehicles,
+    allCompanies: c.allCompanies,
+    // Owner only (the whole route is): vehicles filed under the other companies.
+    otherCompanyVehicles: c.allCompanies && c.bgId ? await prisma.vehicle.count({ where: { dataSource: SOURCE, deletedAt: null, bgId: { not: c.bgId } } }) : 0,
     vehiclesReporting24h: withReadings,
     readings24h,
     removed: removedRows,
