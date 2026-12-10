@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Circle, Polygon, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
+import { geofenceOrigin } from '../../utils/geozones'
 
 // Names on the map: a small pill at the shape's middle, readable on any tile.
 export const GEOZONE_LAYER_CSS = `
@@ -48,6 +49,8 @@ function GeozoneCard({ g }) {
         {g.name || 'Geofence'}
       </div>
       <div className="ft-mapcard-label">{geozoneKind(g)}</div>
+      {/* Who drew it and whose it is (client, 2026-12-10). */}
+      {geofenceOrigin(g) && <div className="ft-mapcard-label">{geofenceOrigin(g)}</div>}
     </div>
   )
 }

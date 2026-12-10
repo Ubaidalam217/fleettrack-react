@@ -292,3 +292,150 @@ describe('DELETE /api/geofences/:id', () => {
     expect(await prisma.geofence.findUnique({ where: { id: g.id } })).toBeNull()
   })
 })
+
+// Client, 2026-12-10: a zone can be shared with other BGs (read-only there),
+// and every zone says who created it.
+describe('sharing zones with other Business Groups', () => {
+  const share = (geofenceId, ...bgIds) => prisma.geofenceShare.createMany({ data: bgIds.map(bgId => ({ geofenceId, bgId })) })
+
+  it('owner BG sees it; a BG it is shared with sees it read-only; a sibling it is not shared with does not', async () => {
+    const g = await seedGeofence(fx.bgA1a.id, { name: 'Port Gate' })
+    await share(g.id, fx.bgB1a.id)
+
+    const owner = await request(app).get('/api/geofences').set(auth(fx.tokens.bgUserA1a))
+    expect(owner.body.data).toHaveLength(1)
+    expect(owner.body.data[0]).toMatchObject({ id: g.id, shared: false, bg: { id: fx.bgA1a.id, name: 'Al Habtoor Logistics' } })
+    // A BG user cannot see the other tenant's BG, so its name is not leaked.
+    expect(owner.body.data[0].sharedWith).toEqual([])
+
+    const su = await request(app).get('/api/geofences').set(auth(fx.tokens.superAdmin))
+    expect(su.body.data[0].sharedWith).toEqual([{ id: fx.bgB1a.id, name: 'Emirates Cold Chain' }])
+
+    const receiver = await request(app).get('/api/geofences').set(auth(fx.tokens.bgUserB1a))
+    expect(receiver.body.data.map(r => r.id)).toEqual([g.id])
+    expect(receiver.body.data[0]).toMatchObject({ shared: true, bg: { id: fx.bgA1a.id, name: 'Al Habtoor Logistics' } })
+    // ?bgId= is "the zones this BG may use": its own and those shared with it.
+    const forBg = await request(app).get('/api/geofences').query({ bgId: fx.bgB1a.id }).set(auth(fx.tokens.bgUserB1a))
+    expect(forBg.body.data.map(r => r.id)).toEqual([g.id])
+    expect((await request(app).get(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserB1a))).status).toBe(200)
+
+    const put = await request(app).put(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserB1a)).send(polygonBody({ name: 'Hijacked' }))
+    expect(put.status).toBe(404)
+    const del = await request(app).delete(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserB1a))
+    expect(del.status).toBe(404)
+    expect((await prisma.geofence.findUnique({ where: { id: g.id } })).name).toBe('Port Gate')
+
+    // The GGB admin of the receiving side sees it shared, too; a sibling BG user does not.
+    const ggbB = await request(app).get('/api/geofences').set(auth(fx.tokens.ggbAdminB))
+    expect(ggbB.body.data).toMatchObject([{ id: g.id, shared: true }])
+    const sibling = await request(app).get('/api/geofences').set(auth(fx.tokens.groupAdminA2))
+    expect(sibling.body.data).toEqual([])
+    expect((await request(app).get(`/api/geofences/${g.id}`).set(auth(fx.tokens.groupAdminA2))).status).toBe(404)
+  })
+
+  it('POST shares and records the creator; PUT replaces the share set; PUT without sharedBgIds keeps it', async () => {
+    const created = await request(app)
+      .post('/api/geofences')
+      .set(auth(fx.tokens.groupAdminA1))
+      .send({ ...polygonBody({ name: 'Shared Yard' }), bgId: fx.bgA1a.id, sharedBgIds: [fx.bgA1b.id, fx.bgA1a.id] })
+    expect(created.status).toBe(201)
+    expect(created.body.data).toMatchObject({
+      createdById: fx.users.groupAdminA1.id,
+      createdByName: 'groupa1@fleetmax.test',
+      shared: false,
+      // The owner's own BG in the list is ignored.
+      sharedWith: [{ id: fx.bgA1b.id, name: 'Desert Rose Transport' }],
+    })
+    const id = created.body.data.id
+
+    // Desert Rose sees it through the share.
+    const viaShare = await request(app).get('/api/geofences').set(auth(fx.tokens.groupAdminA1)).query({ bgId: fx.bgA1b.id })
+    expect(viaShare.body.data.map(r => r.id)).toEqual([id])
+
+    const kept = await request(app).put(`/api/geofences/${id}`).set(auth(fx.tokens.groupAdminA1)).send(polygonBody({ name: 'Shared Yard' }))
+    expect(kept.body.data.sharedWith.map(b => b.id)).toEqual([fx.bgA1b.id])
+
+    // GGB admin replaces the set: A1b out, A2 in.
+    const replaced = await request(app).put(`/api/geofences/${id}`).set(auth(fx.tokens.ggbAdminA)).send(polygonBody({ name: 'Shared Yard', sharedBgIds: [fx.bgA2.id] }))
+    expect(replaced.status).toBe(200)
+    expect(replaced.body.data.sharedWith).toEqual([{ id: fx.bgA2.id, name: 'Northern Gulf Haulage' }])
+    const rows = await prisma.geofenceShare.findMany({ where: { geofenceId: id } })
+    expect(rows.map(r => r.bgId)).toEqual([fx.bgA2.id])
+
+    // Clearing.
+    const cleared = await request(app).put(`/api/geofences/${id}`).set(auth(fx.tokens.ggbAdminA)).send(polygonBody({ name: 'Shared Yard', sharedBgIds: [] }))
+    expect(cleared.body.data.sharedWith).toEqual([])
+    expect(await prisma.geofenceShare.count()).toBe(0)
+  })
+
+  it('a share the caller cannot see survives the caller replacing the set it can see', async () => {
+    const g = await seedGeofence(fx.bgA1a.id, { name: 'Gate' })
+    await share(g.id, fx.bgB1a.id, fx.bgA1b.id)
+    const res = await request(app).put(`/api/geofences/${g.id}`).set(auth(fx.tokens.groupAdminA1)).send(polygonBody({ name: 'Gate', sharedBgIds: [] }))
+    expect(res.status).toBe(200)
+    const rows = await prisma.geofenceShare.findMany({ where: { geofenceId: g.id } })
+    expect(rows.map(r => r.bgId)).toEqual([fx.bgB1a.id])
+  })
+
+  it('cannot share with a BG outside the caller’s scope (400), on create or update', async () => {
+    const post = await request(app)
+      .post('/api/geofences')
+      .set(auth(fx.tokens.bgUserA1a))
+      .send({ ...polygonBody(), bgId: fx.bgA1a.id, sharedBgIds: [fx.bgA1b.id] })
+    expect(post.status).toBe(400)
+    expect(post.body.error.details).toHaveProperty('sharedBgIds')
+    expect(await prisma.geofence.count()).toBe(0)
+
+    const g = await seedGeofence(fx.bgA1a.id)
+    const put = await request(app).put(`/api/geofences/${g.id}`).set(auth(fx.tokens.groupAdminA1)).send(polygonBody({ sharedBgIds: [fx.bgB1a.id] }))
+    expect(put.status).toBe(400)
+    expect(await prisma.geofenceShare.count()).toBe(0)
+  })
+
+  it('a zone made before creators were recorded reads createdByName null, not a guess', async () => {
+    await seedGeofence(fx.bgA1a.id)
+    const res = await request(app).get('/api/geofences').set(auth(fx.tokens.bgUserA1a))
+    expect(res.body.data[0]).toMatchObject({ createdById: null, createdByName: null })
+  })
+
+  it('an alert rule may name a zone shared with its BG, not one that is not', async () => {
+    const g = await seedGeofence(fx.bgA1a.id, { name: 'Shared' })
+    const other = await seedGeofence(fx.bgA1a.id, { name: 'Private' })
+    await share(g.id, fx.bgA1b.id)
+    const body = ids => ({ name: 'Zone rule', type: 'geofence', bgId: fx.bgA1b.id, allVehicles: true, params: { geofenceIds: ids, direction: 'both' } })
+    const ok = await request(app).post('/api/alerts').set(auth(fx.tokens.groupAdminA1)).send(body([g.id]))
+    expect(ok.status).toBe(201)
+    const bad = await request(app).post('/api/alerts').set(auth(fx.tokens.groupAdminA1)).send(body([other.id]))
+    expect(bad.status).toBe(400)
+  })
+
+  it('shares go when the zone is deleted', async () => {
+    const g = await seedGeofence(fx.bgA1a.id)
+    await share(g.id, fx.bgA1b.id)
+    await request(app).delete(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserA1a))
+    expect(await prisma.geofenceShare.count()).toBe(0)
+  })
+})
+
+// The per-user screen level ('/settings/geofence', set by the Super Admin) is
+// unchanged: it governs writes only. Reads stay open because the Live Map, the
+// alert rule form, the reports and journeys all read the same list.
+describe('screen permission /settings/geofence', () => {
+  const setAccess = level => prisma.user.update({ where: { id: fx.users.bgUserA1a.id }, data: { screenAccess: { '/settings/geofence': level } } })
+
+  it('none: the list is still readable; create, edit and delete are refused', async () => {
+    const g = await seedGeofence(fx.bgA1a.id)
+    await setAccess('none')
+    expect((await request(app).get('/api/geofences').set(auth(fx.tokens.bgUserA1a))).status).toBe(200)
+    expect((await request(app).post('/api/geofences').set(auth(fx.tokens.bgUserA1a)).send({ ...polygonBody({ name: 'New' }), bgId: fx.bgA1a.id })).status).toBe(403)
+    expect((await request(app).put(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserA1a)).send(polygonBody({ sharedBgIds: [] }))).status).toBe(403)
+    expect((await request(app).delete(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserA1a))).status).toBe(403)
+  })
+
+  it('view: read only, so no share changes either', async () => {
+    const g = await seedGeofence(fx.bgA1a.id)
+    await setAccess('view')
+    expect((await request(app).post('/api/geofences').set(auth(fx.tokens.bgUserA1a)).send({ ...polygonBody({ name: 'New' }), bgId: fx.bgA1a.id })).status).toBe(403)
+    expect((await request(app).put(`/api/geofences/${g.id}`).set(auth(fx.tokens.bgUserA1a)).send(polygonBody({ sharedBgIds: [] }))).status).toBe(403)
+  })
+})

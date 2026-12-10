@@ -7,6 +7,19 @@
 import prisma from '../prisma.js'
 import { badRequest, conflict } from './http.js'
 
+/**
+ * The zones the given BGs may USE (alert rules, the alert engine): their own
+ * and those shared with them (GeofenceShare, client 2026-12-10).
+ */
+export function usableByBgWhere(bgIds) {
+  return { OR: [{ bgId: { in: bgIds } }, { shares: { some: { bgId: { in: bgIds } } } }] }
+}
+
+/** Whether a zone loaded with `shares: { select: { bgId } }` is usable by this BG. */
+export function usableByBg(g, bgId) {
+  return g.bgId === bgId || (g.shares ?? []).some(s => s.bgId === bgId)
+}
+
 /** A sane upper bound on a circle's radius, in meters — 50 km. */
 export const MAX_RADIUS_METERS = 50_000
 

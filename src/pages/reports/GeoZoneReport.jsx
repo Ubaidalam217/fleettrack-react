@@ -8,6 +8,7 @@ import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
 import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import { useGeofences } from '../../data/settings'
+import { geofenceOrigin } from '../../utils/geozones'
 import { IS_REAL } from '../../data/mode'
 import { fetchFuelReport } from '../../data/fuel'
 import { useVehicles } from '../../data/settings'
@@ -521,6 +522,7 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
                   {geofenceZones.map(z => (
                     <CheckRow key={z.id} checked={selectedGeoIds === null || selectedGeoIds.has(String(z.id))} onChange={() => toggleZone(z.id, 'geo')}>
                       {z.name}
+                      {geofenceOrigin(z) && <span style={{ color: 'var(--c-text3)', fontSize: 10.5, marginLeft: 6 }}>{geofenceOrigin(z)}</span>}
                     </CheckRow>
                   ))}
                 </MultiSelect>
@@ -534,6 +536,7 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
                   {addressZones.map(z => (
                     <CheckRow key={z.id} checked={selectedAddrIds === null || selectedAddrIds.has(String(z.id))} onChange={() => toggleZone(z.id, 'addr')}>
                       {z.name}
+                      {geofenceOrigin(z) && <span style={{ color: 'var(--c-text3)', fontSize: 10.5, marginLeft: 6 }}>{geofenceOrigin(z)}</span>}
                     </CheckRow>
                   ))}
                 </MultiSelect>

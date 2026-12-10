@@ -20,6 +20,7 @@ import { usePageAccess, handleApiError, modeNote } from './pageChrome'
 import PageNotice from './PageNotice'
 import { IS_REAL } from '../../data/mode'
 import { useSearchParams } from 'react-router-dom'
+import { usableByBg } from '../../utils/geozones'
 
 // Alert rules. Controls are hand-built from FormKit's Field plus formStyles'
 // inputStyle — the primitives FormFields composes internally, so they render
@@ -650,14 +651,17 @@ function VehiclePanel({ items, all, selected, onToggleAll, onToggle, onSetSelect
 
 const KIND_LABEL = { GEOFENCE: 'Geofence', ADDRESS: 'Address' }
 
+/** "Shared from Al Habtoor" on a zone another BG shared with this rule's BG. */
+const sharedNote = g => g.shared && `Shared from ${g.ownerBgName || 'another business group'}`
+
 function geofenceSub(g) {
-  return [KIND_LABEL[g.kind] ?? g.kind, g.category, g.active === false && 'inactive'].filter(Boolean).join(' · ')
+  return [KIND_LABEL[g.kind] ?? g.kind, g.category, sharedNote(g), g.active === false && 'inactive'].filter(Boolean).join(' · ')
 }
 
 /** The zone's own limit, for the Geo Zone Speed Violation picker. */
 function speedZoneSub(g) {
   const limit = g.speedLimitKmh ? `${g.speedLimitKmh} km/h · ${g.speedGraceSec || 0} s grace` : 'No speed limit, skipped'
-  return [limit, g.active === false && 'inactive'].filter(Boolean).join(' · ')
+  return [limit, sharedNote(g), g.active === false && 'inactive'].filter(Boolean).join(' · ')
 }
 
 // ── Email recipients ───────────────────────────────────────────────────────
@@ -793,11 +797,12 @@ export default function Alerts(props) {
   }, [editing])
 
   const overlaps = useMemo(
-    () => (draft ? overlappingGeoRules(draft, alerts, (draft.companyId ? geofences.filter(g => g.companyId === draft.companyId) : []).map(g => g.id)) : []),
+    () => (draft ? overlappingGeoRules(draft, alerts, (draft.companyId ? geofences.filter(g => usableByBg(g, draft.companyId)) : []).map(g => g.id)) : []),
     [draft, alerts, geofences]
   )
   const bgGeofences = useMemo(
-    () => (draft?.companyId ? geofences.filter(g => g.companyId === draft.companyId) : []),
+    // Its own zones and those other BGs shared with it (client, 2026-12-10).
+    () => (draft?.companyId ? geofences.filter(g => usableByBg(g, draft.companyId)) : []),
     [geofences, draft?.companyId]
   )
 
@@ -811,7 +816,7 @@ export default function Alerts(props) {
   const toDraft = row => {
     const d = normalizeAlert(row)
     if (Array.isArray(d.settings.geofenceIds)) {
-      const live = new Set(geofences.filter(g => g.companyId === d.companyId).map(g => g.id))
+      const live = new Set(geofences.filter(g => usableByBg(g, d.companyId)).map(g => g.id))
       d.settings.geofenceIds = d.settings.geofenceIds.filter(id => live.has(id))
     }
     return d

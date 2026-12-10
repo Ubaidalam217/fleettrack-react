@@ -14,13 +14,15 @@ import { Router } from 'express'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '../prisma.js'
-import { asyncHandler } from '../lib/http.js'
+import { asyncHandler, badRequest } from '../lib/http.js'
 import { optionalNumber, optionalText, requiredId, requiredText } from '../lib/fields.js'
 import { assertNameFree, assertValidGeometry } from '../lib/geofences.js'
 import {
   assertCanWrite,
   assertWritableParent,
+  bgWhere,
   findScopedOrThrow,
+  ownsGeofenceBg,
   scopedWhere,
 } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
@@ -52,35 +54,86 @@ const geofenceFields = {
     .transform(v => v ?? 0),
 }
 
-const createSchema = z.object({ bgId: requiredId('Business Group'), ...geofenceFields })
-const updateSchema = z.object(geofenceFields)
+// Other BGs to share the zone with (client, 2026-12-10). Optional on both:
+// a PUT without it leaves the shares as they are (older clients, the app).
+const sharedBgIds = z.array(z.string().trim().min(1)).max(500).optional()
+
+const createSchema = z.object({ bgId: requiredId('Business Group'), ...geofenceFields, sharedBgIds })
+const updateSchema = z.object({ ...geofenceFields, sharedBgIds })
 
 const listQuerySchema = z.object({
   bgId: z.string().trim().min(1).optional(),
   kind: z.enum(['GEOFENCE', 'ADDRESS']).optional(),
 })
 
+const INCLUDE = {
+  bg: { select: { id: true, name: true, ggbId: true, groupId: true } },
+  shares: { select: { bg: { select: { id: true, name: true } } } },
+}
+
+/**
+ * The response row: the stored fields plus `bg` {id,name}, `createdByName`,
+ * `sharedWith` (only the BGs the caller may see — never another tenant's
+ * names) and `shared` (true = owned by a BG outside the caller's own side, so
+ * read-only here).
+ */
+function present(row, scope, visibleBgIds) {
+  const { shares, bg, ...rest } = row
+  return {
+    ...rest,
+    bg: bg ? { id: bg.id, name: bg.name } : null,
+    createdByName: row.createdByName ?? null,
+    sharedWith: (shares ?? []).map(s => s.bg).filter(b => visibleBgIds.has(b.id)).sort((a, b) => a.name.localeCompare(b.name)),
+    shared: !ownsGeofenceBg(scope, bg),
+  }
+}
+
+async function visibleBgIdsOf(scope) {
+  const rows = await prisma.businessGroup.findMany({ where: bgWhere(scope), select: { id: true } })
+  return new Set(rows.map(r => r.id))
+}
+
+/** The BG ids a share may name: every one must be in the caller's own scope. */
+async function checkShareTargets(scope, ids, ownerBgId, visible) {
+  if (ids === undefined) return undefined
+  const want = [...new Set(ids)].filter(id => id !== ownerBgId)
+  const bad = want.filter(id => !visible.has(id))
+  if (bad.length) throw badRequest('You can only share with business groups you can see', { sharedBgIds: 'Not in your business groups' })
+  return want
+}
+
+/** Replace the share set — but only the part the caller can see; shares made by someone above stay. */
+async function replaceShares(tx, geofenceId, want, visible) {
+  await tx.geofenceShare.deleteMany({ where: { geofenceId, bgId: { in: [...visible], notIn: want } } })
+  if (want.length) await tx.geofenceShare.createMany({ data: want.map(bgId => ({ geofenceId, bgId })), skipDuplicates: true })
+}
+
 router.get(
   '/',
   validate(listQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { bgId, kind } = req.validatedQuery
-    const rows = await prisma.geofence.findMany({
-      where: scopedWhere('geofence', req.scope, bgId ? { bgId } : null, kind ? { kind } : null),
-      orderBy: { name: 'asc' },
-      include: { bg: { select: { id: true, name: true } } },
-    })
-    res.json({ data: rows })
+    // ?bgId= means "the zones this BG may use": its own and those shared to it.
+    const [rows, visible] = await Promise.all([
+      prisma.geofence.findMany({
+        where: scopedWhere('geofence', req.scope, bgId ? { OR: [{ bgId }, { shares: { some: { bgId } } }] } : null, kind ? { kind } : null),
+        orderBy: { name: 'asc' },
+        include: INCLUDE,
+      }),
+      visibleBgIdsOf(req.scope),
+    ])
+    res.json({ data: rows.map(r => present(r, req.scope, visible)) })
   })
 )
 
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const row = await findScopedOrThrow('geofence', req.params.id, req.scope, {
-      include: { bg: { select: { id: true, name: true } } },
-    })
-    res.json({ data: row })
+    const [row, visible] = await Promise.all([
+      findScopedOrThrow('geofence', req.params.id, req.scope, { include: INCLUDE }),
+      visibleBgIdsOf(req.scope),
+    ])
+    res.json({ data: present(row, req.scope, visible) })
   })
 )
 
@@ -92,12 +145,17 @@ router.post(
     const bg = await assertWritableParent(req.scope, 'bg', req.body.bgId)
     assertValidGeometry(req.body)
     await assertNameFree(bg.id, req.body.name)
+    const visible = await visibleBgIdsOf(req.scope)
+    const share = await checkShareTargets(req.scope, req.body.sharedBgIds, bg.id, visible)
 
-    const row = await prisma.geofence.create({
-      data: { ...fields(req.body), bgId: bg.id },
-      include: { bg: { select: { id: true, name: true } } },
+    const row = await prisma.$transaction(async tx => {
+      const created = await tx.geofence.create({
+        data: { ...fields(req.body), bgId: bg.id, createdById: req.user?.id ?? null, createdByName: creatorName(req.user) },
+      })
+      if (share?.length) await replaceShares(tx, created.id, share, visible)
+      return tx.geofence.findUnique({ where: { id: created.id }, include: INCLUDE })
     })
-    res.status(201).json({ data: row })
+    res.status(201).json({ data: present(row, req.scope, visible) })
   })
 )
 
@@ -106,16 +164,19 @@ router.put(
   validate(updateSchema),
   asyncHandler(async (req, res) => {
     assertCanWrite(req.scope, 'geofence')
-    const existing = await findScopedOrThrow('geofence', req.params.id, req.scope)
+    // ownedGeofence: a zone shared INTO the caller's BG is read-only — 404.
+    const existing = await findScopedOrThrow('ownedGeofence', req.params.id, req.scope)
     assertValidGeometry(req.body)
     await assertNameFree(existing.bgId, req.body.name, existing.id)
+    const visible = await visibleBgIdsOf(req.scope)
+    const share = await checkShareTargets(req.scope, req.body.sharedBgIds, existing.bgId, visible)
 
-    const row = await prisma.geofence.update({
-      where: { id: existing.id },
-      data: fields(req.body),
-      include: { bg: { select: { id: true, name: true } } },
+    const row = await prisma.$transaction(async tx => {
+      await tx.geofence.update({ where: { id: existing.id }, data: fields(req.body) })
+      if (share !== undefined) await replaceShares(tx, existing.id, share, visible)
+      return tx.geofence.findUnique({ where: { id: existing.id }, include: INCLUDE })
     })
-    res.json({ data: row })
+    res.json({ data: present(row, req.scope, visible) })
   })
 )
 
@@ -123,11 +184,14 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     assertCanWrite(req.scope, 'geofence')
-    const existing = await findScopedOrThrow('geofence', req.params.id, req.scope)
+    const existing = await findScopedOrThrow('ownedGeofence', req.params.id, req.scope)
     await prisma.geofence.delete({ where: { id: existing.id } })
     res.json({ data: { id: existing.id } })
   })
 )
+
+/** The creator's name as shown later — same rule as the other "by" columns. */
+const creatorName = user => user?.shortName || user?.email || null
 
 /**
  * Everything except bgId, which only a create may set.

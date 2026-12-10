@@ -28,6 +28,7 @@ import { fuelOverWindow } from './uffizioReports.js'
 import { probeTemperature } from './sensorReadings'
 import { settingsProfileForImei } from '../data/settings'
 import { reverseGeocodeMany, geocodeKey, shortenAddress, countUncached } from './geocode'
+import { usableByBg } from './geozones'
 
 function num(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
@@ -143,8 +144,9 @@ export function vehicleMeta(vehicle) {
 }
 
 /**
- * The zones one vehicle gets tested against: its own BG's zones in real mode
- * (tenant isolation — a vehicle never sees another BG's geofences), the full
+ * The zones one vehicle gets tested against: its own BG's zones and those
+ * another BG shared with its BG, in real mode (tenant isolation otherwise —
+ * a vehicle never sees an unshared zone of another BG), the full
  * scoped list in mock mode (explicit instruction — mock data has no reliable
  * per-vehicle BG wiring worth replicating), further narrowed to the user's
  * multi-select when one was made.
@@ -152,7 +154,7 @@ export function vehicleMeta(vehicle) {
 export function zonesForVehicle(meta, allZones, isMockMode, selectedIds) {
   let zones = isMockMode
     ? allZones
-    : (meta.bgId ? allZones.filter(z => z.companyId === meta.bgId) : [])
+    : (meta.bgId ? allZones.filter(z => usableByBg(z, meta.bgId)) : [])
   if (selectedIds && selectedIds.size > 0) zones = zones.filter(z => selectedIds.has(String(z.id)))
   return zones
 }

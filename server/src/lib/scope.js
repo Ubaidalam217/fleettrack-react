@@ -88,6 +88,7 @@ const ENTITIES = Object.freeze({
   user: { delegate: 'user', label: 'User' },
   alert: { delegate: 'alert', label: 'Alert' },
   geofence: { delegate: 'geofence', label: 'Geofence' },
+  ownedGeofence: { delegate: 'geofence', label: 'Geofence' },
   driver: { delegate: 'driver', label: 'Driver' },
   alertEvent: { delegate: 'alertEvent', label: 'Alert event' },
   expense: { delegate: 'expense', label: 'Expense' },
@@ -361,6 +362,38 @@ export function geofenceWhere(scope) {
   return childBgWhere(scope)
 }
 
+/**
+ * The geo zones this scope may SEE (client, 2026-12-10): the zones of its own
+ * BGs (geofenceWhere, above) and the zones other BGs shared into one of them
+ * (GeofenceShare). A share only ever adds, like a vehicle share. The rules
+ * that reused geofenceWhere (reminder rules, saved routes, the journey address
+ * book, forms and templates) keep the old owner-only filter.
+ */
+export function visibleGeofenceWhere(scope) {
+  const owned = childBgWhere(scope)
+  if (isSuperAdmin(scope)) return owned
+  const targets = bgWhere(scope)
+  if (targets === MATCH_NONE) return owned
+  return { OR: [owned, { shares: { some: { bg: targets } } }] }
+}
+
+/**
+ * Whether a zone's owning BG ({ id, ggbId, groupId }) is inside this scope —
+ * i.e. the caller is on the owner's side and may edit it, rather than seeing it
+ * only through a share.
+ */
+export function ownsGeofenceBg(scope, bg) {
+  if (!bg) return false
+  switch (scope.role) {
+    case ROLES.SUPER_ADMIN: return true
+    case ROLES.GGB_ADMIN: return !!scope.ggbId && bg.ggbId === scope.ggbId
+    case ROLES.GROUP_ADMIN: return !!scope.groupId && bg.groupId === scope.groupId
+    case ROLES.BG_USER:
+    case ROLES.SUB_USER: return !!scope.bgId && bg.id === scope.bgId
+    default: return false
+  }
+}
+
 export function alertWhere(scope) {
   const base = childBgWhere(scope)
   if (!isSubUser(scope)) return base
@@ -408,7 +441,10 @@ const WHERE_BUILDERS = Object.freeze({
   ownedVehicle: ownedVehicleWhere,
   user: userWhere,
   alert: alertWhere,
-  geofence: geofenceWhere,
+  // Reads see shared zones too; every write resolves the zone through
+  // ownedGeofence, so a zone shared INTO a BG answers 404 to its edit/delete.
+  geofence: visibleGeofenceWhere,
+  ownedGeofence: geofenceWhere,
   driver: driverWhere,
   // The drivers named in the history of the caller's vehicles (GET
   // /api/drivers/history): their BG decides, not the vehicle they hold now —

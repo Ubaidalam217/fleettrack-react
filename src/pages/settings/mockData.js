@@ -454,6 +454,10 @@ export function emptyGeofence() {
     active: true,
     speedLimitKmh: '',
     speedGraceSec: '0',
+    // Other BGs this zone is shared with (read-only there) and who drew it.
+    sharedBgIds: [],
+    createdByName: '',
+    shared: false,
   }
 }
 

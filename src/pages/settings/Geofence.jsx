@@ -15,6 +15,7 @@ import {
 import { usePageAccess, handleApiError, modeNote } from './pageChrome'
 import PageNotice from './PageNotice'
 import { IS_REAL } from '../../data/mode'
+import SharedChip from '../../components/SharedChip'
 
 /**
  * Settings > Address - Geofence.
@@ -37,8 +38,33 @@ const KIND_TABS = [
   { id: 'ADDRESS', label: 'Addresses' },
 ]
 
+/** The owning BG's name: from the BG list when this account can see it, else from the server. */
+const ownerName = row => {
+  const known = companyNameFor(row.companyId)
+  return known && known !== '—' ? known : (row.ownerBgName || '—')
+}
+
+/** "2 business groups" with the names in the tooltip; '—' when shared with none this account can see. */
+function SharedWithCell({ row }) {
+  const list = row.sharedWith?.length
+    ? row.sharedWith
+    : (row.sharedBgIds ?? []).map(id => ({ id, name: companyNameFor(id) }))
+  if (!list.length) return '—'
+  const names = list.map(b => b.name).join(', ')
+  return <span title={names}>{list.length === 1 ? names : `${list.length} business groups`}</span>
+}
+
 const COLUMNS = [
-  { key: 'name', label: 'Name', bold: true },
+  {
+    key: 'name', label: 'Name', bold: true,
+    render: row => (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        {row.name}
+        {/* Shared INTO this account: read-only here, owned elsewhere. */}
+        {row.shared && <SharedChip title={`Shared from ${ownerName(row)} — read-only`} />}
+      </span>
+    ),
+  },
   { key: 'kind', label: 'Kind', render: row => KIND_LABEL[row.kind] ?? row.kind },
   { key: 'shape', label: 'Shape', render: row => SHAPE_LABEL[row.shape] ?? row.shape },
   { key: 'category', label: 'Category', muted: true, render: row => row.category || '—' },
@@ -46,7 +72,9 @@ const COLUMNS = [
     key: 'speedLimitKmh', label: 'Speed Limit', muted: true,
     render: row => (row.speedLimitKmh ? `${row.speedLimitKmh} km/h · ${row.speedGraceSec || 0} s grace` : '—'),
   },
-  { key: 'company', label: 'Business Group', render: row => companyNameFor(row.companyId) },
+  { key: 'company', label: 'Business Group', render: row => (row.shared ? `Shared from ${ownerName(row)}` : ownerName(row)) },
+  { key: 'createdBy', label: 'Created By', muted: true, render: row => row.createdByName || '—' },
+  { key: 'sharedWith', label: 'Shared With', muted: true, render: row => <SharedWithCell row={row} /> },
 ]
 
 export default function Geofence(props) {
@@ -87,6 +115,18 @@ export default function Geofence(props) {
   const openEdit  = row  => { setErrors({}); setDraft({ ...row, points: [...(row.points ?? [])] }) }
   const closeForm = ()   => { setErrors({}); setDraft(null) }
 
+  // Who a zone can be shared with: the BGs this account can see, but not the
+  // zone's own BG (client, 2026-12-10). No other BG's name is ever offered.
+  const shareOptions = useMemo(
+    () => (draft ? companies.filter(c => c.id !== draft.companyId) : []),
+    [companies, draft?.companyId] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const toggleShare = id => setDraft(d => {
+    const cur = d.sharedBgIds ?? []
+    return { ...d, sharedBgIds: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] }
+  })
+  const shareCount = (draft?.sharedBgIds ?? []).filter(id => id !== draft?.companyId).length
+
   const set = (key, value) => {
     setDraft(d => ({ ...d, [key]: value }))
     setErrors(e => (e[key] ? { ...e, [key]: null } : e))
@@ -124,7 +164,12 @@ export default function Geofence(props) {
       return
     }
 
-    const clean = { ...draft, name: draft.name.trim() }
+    const clean = {
+      ...draft,
+      name: draft.name.trim(),
+      // Never the zone's own BG (it already sees it).
+      sharedBgIds: (draft.sharedBgIds ?? []).filter(id => id !== draft.companyId),
+    }
     setSaving(true)
     try {
       if (draft.id) {
@@ -281,6 +326,77 @@ export default function Geofence(props) {
               </Field>
             </div>
 
+            {draft.id && (
+              <p style={{ margin: '12px 0 0', fontSize: 11.5, color: 'var(--c-text3)' }}>
+                {draft.createdByName
+                  ? <>Created by <strong style={{ color: 'var(--c-text2)' }}>{draft.createdByName}</strong></>
+                  : 'Creator not recorded'}
+                {' · '}{ownerName(draft)}
+              </p>
+            )}
+
+            <fieldset style={{ marginTop: 18, border: 0, padding: 0, minWidth: 0 }}>
+              <legend className="ft-label" style={{ display: 'block', marginBottom: 4, padding: 0 }}>Share with</legend>
+              <p style={{ margin: '0 0 10px', fontSize: 11.5, lineHeight: 1.5, color: 'var(--c-text3)' }}>
+                Other Business Groups that may see this zone and use it in their alert rules and on their map. They cannot change or delete it.
+              </p>
+              {!draft.companyId ? (
+                <p style={{ fontSize: 12, color: 'var(--c-text3)', margin: 0 }}>Pick a Business Group first.</p>
+              ) : shareOptions.length === 0 ? (
+                <p style={{ fontSize: 12, color: 'var(--c-text3)', margin: 0 }}>
+                  There are no other Business Groups you can share with. An administrator above your Business Group can share this zone.
+                </p>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      style={{ ...SECONDARY_BTN, padding: '5px 10px', fontSize: 11.5 }}
+                      onClick={() => setDraft(d => ({ ...d, sharedBgIds: shareOptions.map(c => c.id) }))}
+                    >
+                      Select all ({shareOptions.length})
+                    </button>
+                    <button
+                      type="button"
+                      style={{ ...SECONDARY_BTN, padding: '5px 10px', fontSize: 11.5, opacity: shareCount ? 1 : 0.55 }}
+                      disabled={!shareCount}
+                      onClick={() => setDraft(d => ({ ...d, sharedBgIds: [] }))}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                    gap: '2px 16px',
+                    maxHeight: 180,
+                    overflowY: 'auto',
+                    padding: '6px 10px',
+                    border: '1px solid var(--c-border2)',
+                    borderRadius: 8,
+                  }}>
+                    {shareOptions.map(c => (
+                      <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12.5, color: 'var(--c-text2)', cursor: 'pointer', minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={(draft.sharedBgIds ?? []).includes(c.id)}
+                          onChange={() => toggleShare(c.id)}
+                          style={{ width: 15, height: 15, accentColor: 'var(--ft-accent)', cursor: 'pointer', flexShrink: 0 }}
+                        />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <span style={{ fontSize: 10.5, color: 'var(--c-text3)', display: 'block', marginTop: 4 }} aria-live="polite">
+                    {shareCount ? `Shared with ${shareCount} Business Group${shareCount === 1 ? '' : 's'}.` : 'Not shared: only its own Business Group sees it.'}
+                  </span>
+                </>
+              )}
+              {errors.sharedBgIds && (
+                <span style={{ fontSize: 10.5, color: '#ef4444', display: 'block', marginTop: 3 }}>{errors.sharedBgIds}</span>
+              )}
+            </fieldset>
+
             <div style={{ marginTop: 18 }}>
               <span className="ft-label" style={{ display: 'block', marginBottom: 4 }}>Speed limit in this zone</span>
               <p style={{ margin: '0 0 10px', fontSize: 11.5, lineHeight: 1.5, color: 'var(--c-text3)' }}>
@@ -411,6 +527,8 @@ export default function Geofence(props) {
                 onEdit={openEdit}
                 onDelete={access.canDelete ? setPending : null}
                 canWrite={access.canWrite}
+                // A zone another BG shared with this account: no Edit or Delete.
+                rowReadOnly={row => row.shared}
                 emptyLabel={
                   !access.canWrite
                     ? 'No geofences to show.'
@@ -427,7 +545,7 @@ export default function Geofence(props) {
       {pending && (
         <ConfirmDialog
           title="Delete geofence?"
-          body={`${pending.name} will be removed from ${companyNameFor(pending.companyId)}.`}
+          body={`${pending.name} will be removed from ${ownerName(pending)}${pending.sharedBgIds?.length ? ' and from every Business Group it is shared with' : ''}.`}
           note={modeNote(null, 'This is mock data — nothing is sent to a server.')}
           confirmLabel="Delete"
           onConfirm={confirmDelete}

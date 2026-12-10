@@ -124,6 +124,8 @@ model BusinessGroup {
   users            User[]
   alerts           Alert[]
   geofences        Geofence[]
+  /// Geo zones of other BGs shared into this one (read-only here).
+  geofenceShares   GeofenceShare[]
   drivers          Driver[]
   alertEvents      AlertEvent[]
   expenses         Expense[]
@@ -603,6 +605,8 @@ model User {
   flespiGrant FlespiGrant?
   avatar      UserAvatar?
   pushDevices PushDevice[]
+  /// Geo zones this account created (Geofence.createdById).
+  createdGeofences Geofence[]
 
   @@index([ggbId])
   @@index([groupId])
@@ -807,15 +811,40 @@ model Geofence {
   /// Shorter excursions are only recorded; 0 alerts at once.
   speedGraceSec Int  @default(0)
 
+  /// Who drew the zone (client, 2026-12-10: "show who created it"). Null for
+  /// zones made before this was recorded, or when that account is deleted —
+  /// createdByName keeps the name as it was at creation time.
+  createdById   String?
+  createdByName String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  bg BusinessGroup @relation(fields: [bgId], references: [id], onDelete: Cascade)
+  bg        BusinessGroup   @relation(fields: [bgId], references: [id], onDelete: Cascade)
+  createdBy User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  /// Other BGs this zone is shared with: they see it and may use it in their
+  /// alert rules and on their map, read-only. Edits stay with the owning BG.
+  shares    GeofenceShare[]
 
   /// One name per BG, not global — two different BGs both naming a yard
   /// "Main Gate" is not a collision the way two BGs sharing a login email
   /// would be.
   @@unique([bgId, name])
+  @@index([bgId])
+  @@index([createdById])
+}
+
+/// One geo zone shared with one other Business Group (client, 2026-12-10): a
+/// zone stays owned by one BG, and each row here lets one more BG see and use it.
+model GeofenceShare {
+  geofenceId String
+  bgId       String
+  createdAt  DateTime @default(now())
+
+  geofence Geofence      @relation(fields: [geofenceId], references: [id], onDelete: Cascade)
+  bg       BusinessGroup @relation(fields: [bgId], references: [id], onDelete: Cascade)
+
+  @@id([geofenceId, bgId])
   @@index([bgId])
 }
 

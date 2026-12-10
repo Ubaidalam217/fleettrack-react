@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_GEO_OPTIONS, normalizeGeoOptions, matchesGeoType, geoTypeCounts, ruleGeofenceIds,
-  shownGeozones, geozoneBounds, geozoneCaption,
+  shownGeozones, geozoneBounds, geozoneCaption, usableByBg, geofenceOrigin,
 } from './geozones'
+import { geofence as geofenceAdapter } from '../data/adapters'
 
 const square = (id, extra = {}) => ({
   id, companyId: 'bg1', kind: 'GEOFENCE', shape: 'POLYGON', name: id, speedLimitKmh: '',
@@ -56,6 +57,42 @@ describe('ruleGeofenceIds', () => {
   it('reads "All geofences" as every geofence of the rule\'s group', () => {
     const alerts = [{ type: 'geofence', status: 'Active', allVehicles: false, vehicleIds: ['v1'], companyId: 'bg1', settings: { allGeofences: true, geofenceIds: [] } }]
     expect([...ruleGeofenceIds(alerts, GEOS, vehicle)].sort()).toEqual(['a1', 'g1', 'g2'])
+  })
+
+  it('"All geofences" includes a zone another BG shared with the rule’s BG, not an unshared one', () => {
+    const shared = square('s1', { companyId: 'bg2', sharedBgIds: ['bg1'], shared: true })
+    const alerts = [{ type: 'geofence', status: 'Active', allVehicles: true, companyId: 'bg1', settings: { allGeofences: true, geofenceIds: [] } }]
+    expect([...ruleGeofenceIds(alerts, [...GEOS, shared], vehicle)].sort()).toEqual(['a1', 'g1', 'g2', 's1'])
+  })
+})
+
+describe('sharing (client, 2026-12-10)', () => {
+  it('usableByBg: own zones and zones shared with the BG', () => {
+    expect(usableByBg(GEOS[0], 'bg1')).toBe(true)
+    expect(usableByBg(GEOS[3], 'bg1')).toBe(false)
+    expect(usableByBg(square('s', { companyId: 'bg2', sharedBgIds: ['bg1'] }), 'bg1')).toBe(true)
+    expect(usableByBg(GEOS[0], null)).toBe(false)
+  })
+
+  it('geofenceOrigin names the creator and, for a shared zone, the owner', () => {
+    expect(geofenceOrigin({ createdByName: 'Ali', ownerBgName: 'Gulf Co' })).toBe('Created by Ali · Gulf Co')
+    expect(geofenceOrigin({ shared: true, createdByName: 'Ali', ownerBgName: 'Gulf Co' })).toBe('Shared from Gulf Co · created by Ali')
+    expect(geofenceOrigin({ shared: true, ownerBgName: 'Gulf Co' })).toBe('Shared from Gulf Co')
+    expect(geofenceOrigin({ ownerBgName: 'Gulf Co' })).toBe('Gulf Co')
+    expect(geofenceOrigin({})).toBe('')
+  })
+
+  it('the adapter reads the share fields and sends a share list only from the owner side', () => {
+    const api = {
+      id: 'g', bgId: 'bg1', kind: 'GEOFENCE', shape: 'POLYGON', name: 'Yard', points: [],
+      bg: { id: 'bg1', name: 'Gulf Co' }, createdByName: 'Ali', sharedWith: [{ id: 'bg2', name: 'Two' }], shared: false,
+    }
+    const fe = geofenceAdapter.toFe(api)
+    expect(fe).toMatchObject({ ownerBgName: 'Gulf Co', createdByName: 'Ali', sharedBgIds: ['bg2'], shared: false })
+    expect(geofenceAdapter.toFe({ id: 'old', bgId: 'bg1' })).toMatchObject({ createdByName: '', sharedBgIds: [], shared: false })
+    expect(geofenceAdapter.toApiCreate({ ...fe, sharedBgIds: ['bg2', 'bg1', 'bg2'] }).sharedBgIds).toEqual(['bg2'])
+    expect(geofenceAdapter.toApiUpdate(fe).sharedBgIds).toEqual(['bg2'])
+    expect(geofenceAdapter.toApiUpdate({ ...fe, shared: true })).not.toHaveProperty('sharedBgIds')
   })
 })
 

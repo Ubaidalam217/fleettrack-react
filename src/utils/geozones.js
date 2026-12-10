@@ -47,13 +47,32 @@ export function geoTypeCounts(geofences) {
   return out
 }
 
+/**
+ * Whether a BG may use a geofence: its own, or one another BG shared with it
+ * (client, 2026-12-10). A rule's "All geofences" covers both.
+ */
+export function usableByBg(g, bgId) {
+  if (!g || !bgId) return false
+  return g.companyId === bgId || (g.sharedBgIds ?? []).includes(bgId)
+}
+
+/** "Created by Ali · Al Habtoor" / "Shared from Al Habtoor · created by Ali" — '' when nothing is known. */
+export function geofenceOrigin(g, ownerName = g?.ownerBgName) {
+  if (!g) return ''
+  const by = g.createdByName ? `created by ${g.createdByName}` : ''
+  if (g.shared) return [ownerName ? `Shared from ${ownerName}` : 'Shared', by].filter(Boolean).join(' · ')
+  const text = [by, ownerName].filter(Boolean).join(' · ')
+  return text ? text[0].toUpperCase() + text.slice(1) : ''
+}
+
 const GEOFENCE_RULES = new Set(['geofence', 'geofence_enter', 'geofence_exit', 'geofence_speed'])
 
 /**
  * The geofences the selected vehicle's alert rules watch — read off the
  * Settings alert rules already loaded, no server call. A rule applies to the
  * vehicle when it lists it, or when it covers all vehicles of the vehicle's
- * business group; "All geofences" means every geofence of the rule's group.
+ * business group; "All geofences" means every geofence of the rule's group,
+ * its own and those shared with it.
  *
  * @param {object[]} alerts     Settings alert rules (type, status, allVehicles,
  *                              vehicleIds, companyId, settings.geofenceIds / allGeofences)
@@ -73,7 +92,7 @@ export function ruleGeofenceIds(alerts, geofences, vehicle) {
     const s = a.settings ?? {}
     const ids = Array.isArray(s.geofenceIds) ? s.geofenceIds : []
     if (s.allGeofences || !ids.length) {
-      for (const g of geofences ?? []) if (!a.companyId || g.companyId === a.companyId) out.add(g.id)
+      for (const g of geofences ?? []) if (!a.companyId || usableByBg(g, a.companyId)) out.add(g.id)
     } else {
       ids.forEach(id => out.add(id))
     }

@@ -336,6 +336,21 @@ describe('runAlertPass + /api/alert-events', () => {
     expect(e.driverId).toBe(tagged.id)
   })
 
+  it('a zone shared with a BG is evaluated for that BG’s rules and vehicles, and not for a BG it is not shared with', async () => {
+    // Owned by Emirates Cold Chain, shared with Al Habtoor (v1 = device 101) only.
+    const zone = await prisma.geofence.create({ data: { bgId: fx.bgB1a.id, name: 'Port Zone', kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 500, speedLimitKmh: 40, speedGraceSec: 0, createdByName: 'Yousef' } })
+    await prisma.geofenceShare.create({ data: { geofenceId: zone.id, bgId: fx.bgA1a.id } })
+    await prisma.alert.create({ data: { name: 'Zone speed', type: 'geofence_speed', bgId: fx.bgA1a.id, severity: 'High', params: { geofenceIds: [zone.id] }, allVehicles: true } })
+    await prisma.alert.create({ data: { name: 'Zone speed B', type: 'geofence_speed', bgId: fx.bgA1b.id, severity: 'High', params: { geofenceIds: [] }, allVehicles: true } })
+    const at = { 'position.speed': 60, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: NOW - 20 }
+    telemetry = { 101: at, 105: at } // 105 = v5, Desert Rose (not shared with)
+
+    const fired = await runAlertPass(NOW)
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatchObject({ type: 'geofence_speed', deviceId: 101, bgId: fx.bgA1a.id })
+    expect(fired[0].message).toContain('Port Zone (created by Yousef · shared from Emirates Cold Chain)')
+  })
+
   it('a Geo Zone speed excursion within the grace is stored already read, outside the cooldown', async () => {
     await prisma.geofence.create({ data: { bgId: fx.bgA1a.id, name: 'Port Zone', kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 500, speedLimitKmh: 40, speedGraceSec: 60 } })
     await prisma.alert.create({ data: { name: 'Zone speed', type: 'geofence_speed', bgId: fx.bgA1a.id, severity: 'High', params: { geofenceIds: [] }, allVehicles: true } })

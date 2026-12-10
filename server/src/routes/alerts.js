@@ -10,6 +10,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import prisma from '../prisma.js'
+import { usableByBgWhere } from '../lib/geofences.js'
 import { asyncHandler, badRequest } from '../lib/http.js'
 import {
   booleanField,
@@ -157,12 +158,12 @@ function cleanParams(body) {
   }
 }
 
-/** The geofences an entry/exit rule names, confirmed to be in its own BG. */
+/** The geofences an entry/exit rule names, confirmed to be its BG's own or shared with it. */
 async function assertGeofences(bgId, params) {
   if (!params.geofenceIds?.length) return
-  const n = await prisma.geofence.count({ where: { id: { in: params.geofenceIds }, bgId } })
+  const n = await prisma.geofence.count({ where: { id: { in: params.geofenceIds }, ...usableByBgWhere([bgId]) } })
   if (n !== params.geofenceIds.length) {
-    throw badRequest('Geofences must belong to the alert’s own business group', { geofenceIds: 'Not in this business group' })
+    throw badRequest('Geofences must belong to the alert’s business group or be shared with it', { geofenceIds: 'Not in this business group' })
   }
 }
 

@@ -181,7 +181,7 @@ export default function GeozoneControls({ geo, geofences }) {
               </label>
               <div className="gz-list no-scrollbar">
                 {picks.map(g => (
-                  <CheckRow key={g.id} checked={opts.ids.includes(g.id)} onChange={() => togglePick(g.id)} note={g.category || null}>
+                  <CheckRow key={g.id} checked={opts.ids.includes(g.id)} onChange={() => togglePick(g.id)} note={[g.shared ? `Shared from ${g.ownerBgName || 'another business group'}` : '', g.category].filter(Boolean).join(' · ') || null}>
                     {g.name || 'Unnamed'}
                   </CheckRow>
                 ))}

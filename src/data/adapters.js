@@ -434,12 +434,25 @@ export const geofence = {
     // Text inputs: '' is "no limit".
     speedLimitKmh: r.speedLimitKmh == null ? '' : String(r.speedLimitKmh),
     speedGraceSec: String(r.speedGraceSec ?? 0),
+    // Sharing and authorship (client, 2026-12-10). `ownerBgName` comes from the
+    // server so a zone shared from a BG this account cannot list still names
+    // its owner; `sharedBgIds` are only the BGs this account can see.
+    ownerBgName: r.bg?.name ?? '',
+    createdByName: orBlank(r.createdByName),
+    sharedWith: Array.isArray(r.sharedWith) ? r.sharedWith.map(b => ({ id: b.id, name: b.name })) : [],
+    sharedBgIds: Array.isArray(r.sharedWith) ? r.sharedWith.map(b => b.id) : [],
+    // true = owned by another BG and shared with this account: read-only here.
+    shared: !!r.shared,
   }),
   toApiCreate: r => ({
     bgId: r.companyId,
     ...geofence.fields(r),
+    ...geofence.shareFields(r),
   }),
-  toApiUpdate: r => geofence.fields(r),
+  // A zone shared INTO this account never sends a share list (the server
+  // would refuse the edit anyway); an owner's edit replaces the set.
+  toApiUpdate: r => ({ ...geofence.fields(r), ...(r.shared ? {} : geofence.shareFields(r)) }),
+  shareFields: r => (Array.isArray(r.sharedBgIds) ? { sharedBgIds: [...new Set(r.sharedBgIds.filter(id => id && id !== r.companyId))] } : {}),
   /** Everything except bgId, which only a create may set. */
   fields: r => ({
     name: r.name,

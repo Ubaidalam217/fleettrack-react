@@ -31,6 +31,7 @@
 
 import env from '../env.js'
 import prisma from '../prisma.js'
+import { usableByBg, usableByBgWhere } from './geofences.js'
 import * as flespi from './flespi.js'
 import { sendAlertEmail } from './mailer.js'
 import { pushEvents } from './push.js'
@@ -253,6 +254,18 @@ function pointInPolygon(lat, lng, points) {
   return inside
 }
 
+/**
+ * A zone as alert text names it: "Yard (created by Ali · shared from Gulf Co)".
+ * Who drew it, and — for a zone another BG shared with this rule's BG — whose
+ * it is (client, 2026-12-10). A zone with neither keeps its bare name.
+ */
+export function zoneLabel(g, ruleBgId) {
+  const parts = []
+  if (g.createdByName) parts.push(`created by ${g.createdByName}`)
+  if (ruleBgId && g.bgId && g.bgId !== ruleBgId && g.bg?.name) parts.push(`shared from ${g.bg.name}`)
+  return parts.length ? `${g.name} (${parts.join(' · ')})` : g.name
+}
+
 export function inGeofence(lat, lng, g) {
   if (g.shape === 'CIRCLE') {
     return num(g.centerLat) !== null && g.radius > 0 && haversineMeters(lat, lng, g.centerLat, g.centerLng) <= g.radius
@@ -334,8 +347,8 @@ export function evaluate(alert, tel, state, now, ctx = {}) {
         const inside = inGeofence(lat, lng, g)
         next[g.id] = inside
         if (!(g.id in prev) || fire) continue // baseline, or one event per pass
-        if (onEnter && inside && !prev[g.id]) fire = { message: `Entered ${g.name}`, value: null }
-        else if (onExit && !inside && prev[g.id]) fire = { message: `Left ${g.name}`, value: null }
+        if (onEnter && inside && !prev[g.id]) fire = { message: `Entered ${zoneLabel(g, alert.bgId)}`, value: null }
+        else if (onExit && !inside && prev[g.id]) fire = { message: `Left ${zoneLabel(g, alert.bgId)}`, value: null }
       }
       s.inside = next
       return { state: s, fire }
@@ -365,7 +378,7 @@ export function evaluate(alert, tel, state, now, ctx = {}) {
             z.at = now // the pass that raised it: the event's occurredAt, for closing it
             const held = ts - z.since
             fire = {
-              message: `Geo Zone speed violation in ${g.name}: ${Math.round(z.peak)} km/h (limit ${limit} km/h${held ? `, over for ${held} s` : ''})`,
+              message: `Geo Zone speed violation in ${zoneLabel(g, alert.bgId)}: ${Math.round(z.peak)} km/h (limit ${limit} km/h${held ? `, over for ${held} s` : ''})`,
               value: z.peak,
             }
           }
@@ -377,7 +390,7 @@ export function evaluate(alert, tel, state, now, ctx = {}) {
           if (!was.fired && !fire) {
             const held = Math.max(0, was.lastTs - was.since)
             fire = {
-              message: `Over the speed limit in ${g.name} ${held ? `for ${held} s` : 'on one reading'}, within the ${grace} s grace: ${Math.round(was.peak)} km/h (limit ${limit} km/h)`,
+              message: `Over the speed limit in ${zoneLabel(g, alert.bgId)} ${held ? `for ${held} s` : 'on one reading'}, within the ${grace} s grace: ${Math.round(was.peak)} km/h (limit ${limit} km/h)`,
               value: was.peak,
               recordOnly: true,
               episode: { startTs: was.since, endTs: ts, peak: was.peak },
@@ -879,7 +892,8 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
         select: { id: true, name: true, expiryDate: true, notifyBeforeDays: true, vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true } } },
       })
       : [],
-    needsFences ? prisma.geofence.findMany({ where: { bgId: { in: bgIds }, active: true } }) : [],
+    // A rule may use its BG's own zones and those shared with the BG.
+    needsFences ? prisma.geofence.findMany({ where: { active: true, ...usableByBgWhere(bgIds) }, include: { shares: { select: { bgId: true } }, bg: { select: { name: true } } } }) : [],
     prisma.alertState.findMany({ where: { alertId: { in: alerts.map(a => a.id) } } }),
     needsTelemetry ? (pre.telemetry ?? fetchTelemetry()) : new Map(),
     needsTelemetry ? (pre.deviceByImei ?? flespi.deviceMap()) : new Map(),
@@ -1008,7 +1022,7 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
 
     const listed = new Set(alert.vehicles.map(v => v.vehicleId))
     const targets = vehicles.filter(v => inFleet(v, alert.bgId) && (alert.allVehicles || listed.has(v.id)) && !isMuted(v, alert))
-    const fences = geofences.filter(g => g.bgId === alert.bgId)
+    const fences = geofences.filter(g => usableByBg(g, alert.bgId))
     const suspendedByTag = new Map(tagged.filter(d => d.bgId === alert.bgId && d.status === 'Suspended').map(d => [d.ibuttonCode, d]))
     for (const v of targets) {
       const deviceId = deviceByImei.get(digits(v.imei))
