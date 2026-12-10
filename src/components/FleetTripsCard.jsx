@@ -93,8 +93,8 @@ export default function FleetTripsCard({ fleetData, stats }) {
       <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.14)', overflow: 'hidden', marginBottom: 9 }}>
         <div style={{
           height: '100%', width: `${barPct}%`, borderRadius: 999,
-          background: 'linear-gradient(to right, #7dd3fc, #38bdf8)',
-          boxShadow: '0 0 10px rgba(56,189,248,0.7)',
+          background: 'linear-gradient(to right, #22d3ee, #34d399)',
+          boxShadow: '0 0 10px rgba(52,211,153,0.6)',
           transition: 'width 0.7s ease',
         }} />
       </div>
@@ -118,8 +118,12 @@ export default function FleetTripsCard({ fleetData, stats }) {
           <AreaChart data={chart} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id="tripsAreaFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="rgba(79,195,247,0.35)" />
-                <stop offset="100%" stopColor="rgba(79,195,247,0)" />
+                <stop offset="0%" stopColor="rgba(45,212,191,0.4)" />
+                <stop offset="100%" stopColor="rgba(45,212,191,0)" />
+              </linearGradient>
+              <linearGradient id="tripsLineStroke" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#22d3ee" />
+                <stop offset="100%" stopColor="#34d399" />
               </linearGradient>
             </defs>
             <XAxis
@@ -140,8 +144,8 @@ export default function FleetTripsCard({ fleetData, stats }) {
             <Area
               type="monotone"
               dataKey="km"
-              stroke="#4fc3f7"
-              strokeWidth={2}
+              stroke="url(#tripsLineStroke)"
+              strokeWidth={2.5}
               fill="url(#tripsAreaFill)"
               dot={false}
               isAnimationActive={false}

@@ -511,7 +511,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
                     alignItems:stretch gives all three cells a common top and
                     bottom edge; each child decides how to sit inside its cell
                     (radar centred, gauge bottom-anchored, Trips card filling). */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.42fr) minmax(0, 1fr)', alignItems: 'stretch', gap: 24, position: 'relative', zIndex: 1 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 1fr)', alignItems: 'stretch', gap: 24, position: 'relative', zIndex: 1 }}>
                   <div className="min-w-0 flex">
                     {W('fleetRadar', <FleetPerformanceRadar stats={stats} heroMode />, 'w-full min-w-0', true)}
                   </div>

@@ -60,6 +60,13 @@ function toPercent({ x, y }) {
   }
 }
 
+/** Score band colour: red below 40, amber below 70, green from 70. */
+function bandColor(score) {
+  if (score < 40) return '#fb7185'
+  if (score < 70) return '#fbbf24'
+  return '#34d399'
+}
+
 function clampPercentile(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return 0
@@ -158,7 +165,9 @@ export default function FleetGauge({
   animate = true,
 }) {
   // Unique per instance so two gauges on one page don't share a gradient id.
-  const gradientId = `fg-glow-${useId().replace(/[:]/g, '')}`
+  const uid = useId().replace(/[:]/g, '')
+  const gradientId = `fg-glow-${uid}`
+  const arcGradientId = `fg-arc-${uid}`
 
   const target = clampPercentile(percentile)
   const value = useSweep(target, animate ? SWEEP_MS : 0)
@@ -220,6 +229,19 @@ export default function FleetGauge({
               <stop offset="55%" stopColor="#ffffff" stopOpacity="0.08" />
               <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
             </radialGradient>
+            {/* Red -> amber -> green along the dial, so the arc itself says how good the score is. */}
+            <linearGradient
+              id={arcGradientId}
+              gradientUnits="userSpaceOnUse"
+              x1={CX - R_TRACK}
+              y1={CY}
+              x2={CX + R_TRACK}
+              y2={CY}
+            >
+              <stop offset="0%" stopColor="#fb7185" />
+              <stop offset="45%" stopColor="#fbbf24" />
+              <stop offset="100%" stopColor="#34d399" />
+            </linearGradient>
           </defs>
 
           {/* Base center white glow */}
@@ -237,6 +259,7 @@ export default function FleetGauge({
               <circle
                 key={`${marker.label ?? 'node'}-${index}`}
                 className="fg-node-dot"
+                style={marker.color ? { fill: marker.color } : undefined}
                 cx={marker.dot.x}
                 cy={marker.dot.y}
                 r="2.5"
@@ -252,6 +275,7 @@ export default function FleetGauge({
             <path className="fg-track" d={paths.track} />
             <path
               className="fg-progress"
+              stroke={`url(#${arcGradientId})`}
               d={paths.track}
               pathLength="100"
               strokeDasharray="100"
@@ -272,7 +296,7 @@ export default function FleetGauge({
             <div
               key={`${marker.label ?? 'metric'}-${index}`}
               className="fg-metric"
-              style={{ left: marker.pos.left, top: marker.pos.top }}
+              style={{ left: marker.pos.left, top: marker.pos.top, '--fg-accent': marker.color || '#7dd3fc' }}
             >
               {marker.icon ? <div className="fg-icon-glow">{marker.icon}</div> : null}
               <div className="fg-metric-val">
@@ -296,7 +320,7 @@ export default function FleetGauge({
             {empty ? '—' : displayed}
             {ordinal && !empty ? <sup>{ordinalSuffix(displayed)}</sup> : null}
           </div>
-          <div className="fg-percentile-lbl">{valueLabel}</div>
+          <div className="fg-percentile-lbl" style={{ color: empty ? undefined : bandColor(displayed) }}>{valueLabel}</div>
           <div className="fg-title">{title}</div>
         </div>
 

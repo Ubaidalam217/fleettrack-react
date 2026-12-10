@@ -31,8 +31,7 @@ export default function WelcomeGreeting() {
           color: 'var(--c-text1)',
         }}
       >
-        {greeting}, <span className="ft-greet-name">{name}</span>{' '}
-        <span className="ft-greet-wave" role="img" aria-label="waving hand">👋</span>
+        {greeting}, <span className="ft-greet-name">{name}</span>
       </h1>
       <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--c-text3)' }}>
         Let&rsquo;s take a look at your fleet&rsquo;s progress

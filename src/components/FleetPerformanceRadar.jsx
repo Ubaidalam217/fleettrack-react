@@ -25,11 +25,13 @@ function axesOf(stats) {
 
 // ClyHealth AgePanel dot style: filled highlight for top value, dark-fill ring for rest
 function ClyDot({ cx, cy, payload }) {
-  const isHighest = payload && payload.value >= 75
-  if (isHighest) {
-    return <circle key={payload.metric} cx={cx} cy={cy} r={5} fill="#5eb8ff" />
+  const v = payload?.value ?? 0
+  // Green when strong, cyan in the middle, amber when weak.
+  const colour = v >= 75 ? '#34d399' : v >= 40 ? '#22d3ee' : '#fbbf24'
+  if (v >= 75) {
+    return <circle key={payload.metric} cx={cx} cy={cy} r={5} fill={colour} />
   }
-  return <circle key={payload.metric} cx={cx} cy={cy} r={3} fill="#0b1f44" stroke="#5eb8ff" strokeWidth={2} />
+  return <circle key={payload?.metric} cx={cx} cy={cy} r={3.5} fill="#0b1f44" stroke={colour} strokeWidth={2} />
 }
 
 export default function FleetPerformanceRadar({ stats, heroMode = false }) {
@@ -107,10 +109,10 @@ export default function FleetPerformanceRadar({ stats, heroMode = false }) {
 
             <Radar
               dataKey="value"
-              stroke="#5eb8ff"
+              stroke="#2dd4bf"
               strokeWidth={2}
-              fill="#5eb8ff"
-              fillOpacity={0.15}
+              fill="#2dd4bf"
+              fillOpacity={0.22}
               dot={<ClyDot />}
             />
           </RadarChart>

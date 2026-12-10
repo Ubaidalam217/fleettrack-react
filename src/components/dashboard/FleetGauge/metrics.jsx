@@ -16,11 +16,11 @@ export function buildFleetMetrics(stats) {
   // With no reminder rules there is nothing to be due — "-", not a reassuring 0.
   const due = stats?.maintenance?.rules ? stats.maintenance.dueVehicles : null
   return [
-    { label: 'Safety Score',    value: show(stats?.safety),                   unit: '/100',  icon: <ShieldIcon /> },
-    { label: 'Vehicle Uptime',  value: show(stats?.uptime),                   unit: '%',     icon: <PulseIcon />  },
-    { label: 'Maintenance Due', value: show(due), unit: 'veh',   icon: <WrenchIcon /> },
-    { label: 'Fuel Efficiency', value: '-',                                   unit: 'km/L',  icon: <DropIcon />   },
-    { label: 'Trips Today',     value: show(stats?.today?.trips),             unit: 'trips', icon: <RocketIcon /> },
+    { label: 'Safety Score',    value: show(stats?.safety),                   unit: '/100',  icon: <ShieldIcon />, color: '#34d399' },
+    { label: 'Vehicle Uptime',  value: show(stats?.uptime),                   unit: '%',     icon: <PulseIcon />,  color: '#22d3ee' },
+    { label: 'Maintenance Due', value: show(due), unit: 'veh',   icon: <WrenchIcon />, color: '#fbbf24' },
+    { label: 'Fuel Efficiency', value: '-',                                   unit: 'km/L',  icon: <DropIcon />,   color: '#a78bfa' },
+    { label: 'Trips Today',     value: show(stats?.today?.trips),             unit: 'trips', icon: <RocketIcon />, color: '#fb7185' },
   ]
 }
 

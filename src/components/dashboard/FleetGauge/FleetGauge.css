@@ -33,7 +33,7 @@
   /* Runs the full hero column at 1280-1920px. The cap only bites on very
      wide viewports, where an uncapped gauge would out-grow the cards
      either side of it. Overridable per-instance. */
-  max-width: var(--fg-max-width, 840px);
+  max-width: var(--fg-max-width, 980px);
   aspect-ratio: 472 / 235;
   container-type: inline-size;
   /* Labels sit outside the arc — never clip them. */
@@ -91,10 +91,10 @@
 
 .fg-progress {
   fill: none;
-  stroke: #4fc3f7;
+  /* stroke comes from the red-amber-green gradient set in the markup */
   stroke-width: 10;
   stroke-linecap: butt;
-  filter: drop-shadow(0 0 6px rgba(79, 195, 247, 0.85));
+  filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.35));
 }
 
 .fg-center-glow path {
@@ -121,11 +121,11 @@
   height: 3.7333cqw;
   margin: 0 auto 0.2667cqw auto;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(125, 211, 252, 0.28) 0%, rgba(125, 211, 252, 0) 75%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--fg-accent, #7dd3fc) 38%, transparent) 0%, transparent 75%);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #7dd3fc;
+  color: var(--fg-accent, #7dd3fc);
 }
 
 .fg-icon-glow svg {
@@ -135,7 +135,7 @@
 }
 
 .fg-metric-val {
-  font-size: 1.9cqw;
+  font-size: 2.2cqw;
   font-weight: 700;
   color: #ffffff;
   line-height: 1;
@@ -143,15 +143,15 @@
 }
 
 .fg-metric-val span {
-  font-size: 1.3cqw;
+  font-size: 1.5cqw;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.55);
 }
 
 .fg-metric-lbl {
-  font-size: 1.3cqw;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.55);
+  font-size: 1.5cqw;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--fg-accent, #fff) 70%, #fff);
   margin-top: 0.25cqw;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -174,7 +174,7 @@
 }
 
 .fg-percentile-val {
-  font-size: 8cqw;
+  font-size: 9cqw;
   font-weight: 400;
   color: #ffffff;
   line-height: 1;
@@ -188,14 +188,14 @@
 }
 
 .fg-percentile-lbl {
-  font-size: 1.55cqw;
+  font-size: 1.75cqw;
   font-weight: 300;
   color: rgba(255, 255, 255, 0.75);
   margin-top: 0.2667cqw;
 }
 
 .fg-title {
-  font-size: 2.1cqw;
+  font-size: 2.3cqw;
   font-weight: 600;
   color: #ffffff;
   margin-top: 0.8cqw;
