@@ -111,10 +111,15 @@ export default function VehicleClusterLayer({ version, children }) {
       timer = null
       if (!group._map || group._inZoomAnimation) return
       const counts = []
+      const bubbles = []
       group._featureGroup?.eachLayer(l => {
-        if (typeof l.getChildCount === 'function') counts.push(l.getChildCount())
+        if (typeof l.getChildCount === 'function') { counts.push(l.getChildCount()); bubbles.push(l) }
       })
-      if (!clustersAreStuck({ zoom: map.getZoom(), disableAtZoom: DISABLE_AT_ZOOM, clusterCounts: counts })) return
+      // Vehicles drawn on their own while a bubble still holds them: the
+      // bubble is a leftover (zoomed in, vehicles visible, bubble stays).
+      let doubled = 0
+      for (const c of bubbles) for (const m of c.getAllChildMarkers()) if (group._featureGroup.hasLayer(m)) doubled += 1
+      if (!clustersAreStuck({ zoom: map.getZoom(), disableAtZoom: DISABLE_AT_ZOOM, clusterCounts: counts, doubledMarkers: doubled })) return
       const markers = group.getLayers()
       group.clearLayers()
       group.addLayers(markers)

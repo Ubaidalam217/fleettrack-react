@@ -13,10 +13,15 @@
  * @param {number} p.zoom            current map zoom
  * @param {number} p.disableAtZoom   zoom from which nothing may be clustered
  * @param {number[]} p.clusterCounts child counts of the bubbles on the map
+ * @param {number} [p.doubledMarkers] vehicles drawn on their own while a bubble
+ *                                    on the map still counts them (the stuck
+ *                                    bubble the client saw at ordinary zooms)
  * @returns {boolean} true when the group must be rebuilt
  */
-export function clustersAreStuck({ zoom, disableAtZoom, clusterCounts }) {
+export function clustersAreStuck({ zoom, disableAtZoom, clusterCounts, doubledMarkers = 0 }) {
   if (!Array.isArray(clusterCounts) || clusterCounts.length === 0) return false
+  // A vehicle is either in a bubble or on its own, never both.
+  if (doubledMarkers > 0) return true
   // Closest zooms: every vehicle stands alone, so no bubble may be left.
   if (zoom >= disableAtZoom) return true
   // A bubble of one (or none) is never a real group.
