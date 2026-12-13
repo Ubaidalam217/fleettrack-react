@@ -40,6 +40,11 @@ describe('uffizioToLive', () => {
     expect(fuelLitresOf({ calibrated: false, litres: 5 })).toBeNull()
   })
 
+  it('speed is whole km/h, as a Flespi tracker sends it', () => {
+    expect(uffizioToLive(row({ speed: 42.35134207936966 }), BASE, NOW).speed).toBe(42)
+    expect(uffizioToLive(row({ speed: 0.4 }), BASE, NOW).speed).toBe(0)
+  })
+
   it('missing values stay null, never 0', () => {
     const v = uffizioToLive(row({ lat: null, lng: null, speed: null, heading: null, ign: null, temperature: null, fuel: null, status: null }), BASE, NOW)
     expect(v).toMatchObject({ lat: null, lng: null, speed: null, heading: null, ignition: null, temperature: null, fuelLevel: null, status: 'NoData' })

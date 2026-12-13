@@ -7,6 +7,7 @@ import { BASE_URL, HEADERS } from '../hooks/flespiConfig'
 import { isUffizioId } from './uffizioLive'
 import { fetchUffizioMessages } from './replay'
 import { createDistanceStepper } from './distance'
+import { uaeMidnightSec } from './uaeCalendar'
 
 const MAX_MESSAGES = 3000
 const RETRY_DELAYS_SEC = [30, 60, 120]
@@ -82,7 +83,7 @@ const FIELDS = [
   'ble.sensor.battery.level.1',
 ].join(',')
 
-// Returns today's raw messages (00:00 local to now) for a device, sorted
+// Returns today's raw messages (00:00 UAE to now) for a device, sorted
 // ascending by timestamp. Cached per device for CACHE_TTL_MS — the promise
 // itself is cached (not just the resolved value) so Usage and Vehicle Info
 // switching tabs before the first fetch lands share the one in-flight request
@@ -92,8 +93,8 @@ export function fetchTodayMessages(deviceId, onStatus) {
   if (cached && cached.expiresAt > Date.now()) return cached.promise
 
   const now = new Date()
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const fromTs = Math.floor(midnight.getTime() / 1000)
+  // Today = the UAE day, whatever the browser's zone.
+  const fromTs = uaeMidnightSec(now)
   const toTs = Math.floor(now.getTime() / 1000)
 
   // Flespi takes these inside a JSON `data` object. Passed as top-level query
@@ -122,8 +123,7 @@ function num(v) {
 
 // Seconds elapsed since local midnight — the denominator for stop time.
 function elapsedToday(nowMs) {
-  const now = new Date(nowMs)
-  const midnightMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const midnightMs = uaeMidnightSec(nowMs) * 1000
   return Math.max(0, (nowMs - midnightMs) / 1000)
 }
 
@@ -193,7 +193,7 @@ export function computeUsage(messages, nowMs = Date.now()) {
 
     const speed = num(m['position.speed']) ?? 0
     const ignition = m['engine.ignition.status'] ?? null
-    if (speed > result.maxSpeed) result.maxSpeed = speed
+    if (speed > result.maxSpeed) result.maxSpeed = Math.round(speed) // whole km/h on screen
     if (speed > 0) {
       movingSpeedSum += speed
       movingSpeedCount += 1

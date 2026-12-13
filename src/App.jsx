@@ -83,7 +83,22 @@ import { useAlertEventsLoader } from './data/alertEvents'
 
 // ── Seed announcements once on first load ──────────────────────────────────
 const SEED_KEY = 'announcements_seeded'
+// Demo copy for the mock build only. In real mode they read as real notices
+// to a client ("Scheduled maintenance - Sunday 2 to 4 AM GST", "monitoring
+// all 10 vehicles") that nobody wrote, so they are never added there, and
+// copies an earlier build already put in this browser are removed.
+const DEMO_TITLES = new Set([
+  'FleetmaX Solutions v2.0 is live',
+  'Scheduled maintenance - Sunday 2 to 4 AM GST',
+  'Overspeed alerts now active',
+])
 function seedAnnouncements() {
+  if (IS_REAL) {
+    for (const n of store.getAll()) {
+      if (n.type === 'announcement' && DEMO_TITLES.has(n.title)) store.deleteOne(n.id)
+    }
+    return
+  }
   if (localStorage.getItem(SEED_KEY)) return
   const now = Date.now()
   store.addMany([

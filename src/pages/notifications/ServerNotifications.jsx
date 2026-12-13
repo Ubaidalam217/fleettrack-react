@@ -304,6 +304,9 @@ export default function ServerNotifications() {
         {loaded && events.length > 0 && (
           <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--c-text3)' }}>
             {filtered.length} alert{filtered.length !== 1 ? 's' : ''}
+            {/* The filters read the loaded pages only: say so, or "Unread"
+                showing 13 under a "22 unread" badge looks like a miscount. */}
+            {filtering && hasMore && ` in the latest ${events.length} · Load more for older`}
           </span>
         )}
       </div>

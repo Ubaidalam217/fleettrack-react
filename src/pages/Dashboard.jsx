@@ -22,6 +22,11 @@ import TripAnalysis          from '../components/TripAnalysis'
 import CostSummary           from '../components/CostSummary'
 import { useFlespiData }     from '../hooks/useFlespiData'
 import { useDashboardStats } from '../hooks/useDashboardStats'
+import { settingsProfileForImei, useVehicles, useCompanies, useBranches, useGroups } from '../data/settings'
+import {
+  EMPTY_DASHBOARD_FILTER, dashboardAttributes, dashboardFilterOptions, matchesDashboardFilter,
+  selectedVehicleIds, dropdownsSet,
+} from '../utils/dashboardFilter'
 
 // ── Widget registry ────────────────────────────────────────────────────────
 const WIDGET_LIST = [
@@ -57,7 +62,8 @@ function fmtUpdated(date) {
 
 function recomputeData(data, vehicleIds) {
   if (!data || !vehicleIds) return data
-  const vehicles    = data.vehicles.filter(v => vehicleIds.includes(v.id))
+  const wanted      = new Set(vehicleIds)
+  const vehicles    = data.vehicles.filter(v => wanted.has(v.id))
   const total       = vehicles.length
   const running     = vehicles.filter(v => v.status === 'Running').length
   const idle        = vehicles.filter(v => v.status === 'Idle').length
@@ -175,13 +181,16 @@ function WidgetWrapper({ id, hidden, onHide, onRefresh, children, className = ''
 }
 
 // ── FilterDropdown ─────────────────────────────────────────────────────────
+// options: [{ value, label }]; '' is "All".
 function FilterSelect({ label, value, options, onChange }) {
+  const id = `dash-filter-${label.replace(/\s+/g, '-').toLowerCase()}`
   return (
     <div style={{ marginBottom: 10 }}>
-      <label style={{ fontSize: 11, color: 'var(--c-text3)', display: 'block', marginBottom: 4, fontWeight: 500 }}>
+      <label htmlFor={id} style={{ fontSize: 11, color: 'var(--c-text3)', display: 'block', marginBottom: 4, fontWeight: 500 }}>
         {label}
       </label>
       <select
+        id={id}
         value={value}
         onChange={e => onChange(e.target.value)}
         style={{
@@ -190,7 +199,8 @@ function FilterSelect({ label, value, options, onChange }) {
           color: 'var(--c-text1)', fontSize: 12, cursor: 'pointer', outline: 'none',
         }}
       >
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
+        <option value="">All</option>
+        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </div>
   )
@@ -201,7 +211,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
   const [sidebarOpen, setSidebarOpen] = useState(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   )
-  const { data, loading, error, mqttFatalError, mqttRetryNotice, noVehicles, tokenError, lastUpdated, refresh, isConnected } = useFlespiData({ withUffizio: true })
+  const { data, loading, error, mqttFatalError, mqttRetryNotice, noVehicles, tokenError, lastUpdated, refresh, isConnected, connecting } = useFlespiData({ withUffizio: true })
   const [refreshing, setRefreshing] = useState(false)
 
   const handleRefresh = async () => {
@@ -218,23 +228,23 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
   const [filterPanelOpen, setFilterPanelOpen]       = useState(false)
   const [filterSearch,    setFilterSearch]           = useState('')
   const [vehicleGroupOpen,setVehicleGroupOpen]       = useState(true)
-  const [filterCompany,   setFilterCompany]          = useState('All')
-  const [filterBranch,    setFilterBranch]           = useState('All')
-  const [filterVehicleGroup, setFilterVehicleGroup] = useState('All')
-  const [filterVehicleType,  setFilterVehicleType]  = useState('All')
+  // The dropdowns being edited (Company = Business Group, Branch, Group, Vehicle Type).
+  const [draft, setDraft]           = useState(EMPTY_DASHBOARD_FILTER)
   const [pendingIds, setPendingIds] = useState(null)
-  const [appliedIds, setAppliedIds] = useState(null)
+  // What Apply / a saved filter put in force: { ids, company, branch, group, type } or null.
+  const [applied, setApplied]       = useState(null)
 
-  // Load saved filter on mount
+  // A saved filter is restored AND applied: the cards open already narrowed.
+  // It is read against the live list once that arrives (selectedVehicleIds).
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('ft-saved-filter') || 'null')
       if (!saved) return
-      if (saved.pendingIds         !== undefined) setPendingIds(saved.pendingIds)
-      if (saved.filterCompany)      setFilterCompany(saved.filterCompany)
-      if (saved.filterBranch)       setFilterBranch(saved.filterBranch)
-      if (saved.filterVehicleGroup) setFilterVehicleGroup(saved.filterVehicleGroup)
-      if (saved.filterVehicleType)  setFilterVehicleType(saved.filterVehicleType)
+      const ids = Array.isArray(saved.pendingIds) ? saved.pendingIds : null
+      const f = { ...EMPTY_DASHBOARD_FILTER, ...(saved.filter ?? {}) }
+      setPendingIds(ids)
+      setDraft(f)
+      setApplied({ ids, ...f })
     } catch {}
   }, [])
 
@@ -243,6 +253,21 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+
+  // Each live vehicle's Company / Branch / Group / Type, from the Settings
+  // register (the same reading as the Live Map's filters).
+  const settingsVehicles = useVehicles()
+  const companies = useCompanies()
+  const branches = useBranches()
+  const groups = useGroups()
+  const attrsById = useMemo(
+    () => new Map((data?.vehicles ?? []).map(v => [v.id, dashboardAttributes(v, settingsProfileForImei(v.ident))])),
+    // The Settings stores are listed so an edit there re-reads the profiles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data?.vehicles, settingsVehicles, companies, branches, groups]
+  )
+  const filterChoices = useMemo(() => dashboardFilterOptions([...attrsById.values()], draft), [attrsById, draft])
+  const appliedIds = useMemo(() => selectedVehicleIds(data?.vehicles, attrsById, applied), [data?.vehicles, attrsById, applied])
 
   const filteredData = useMemo(
     () => recomputeData(data, appliedIds),
@@ -257,13 +282,21 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
   // which are the ones that can raise violations (useDashboardStats).
   const stats = useDashboardStats(data?.vehicles, filteredData?.vehicles)
 
+  // The tick-box list shows the vehicles the dropdowns leave, then the search.
+  const draftVehicles = useMemo(
+    () => (data?.vehicles ?? []).filter(v => matchesDashboardFilter(attrsById.get(v.id), draft)),
+    [data?.vehicles, attrsById, draft]
+  )
   const panelVehicles = useMemo(() => {
-    if (!data?.vehicles) return []
     const q = filterSearch.trim().toLowerCase()
     return q
-      ? data.vehicles.filter(v => [vehicleLabel(v), v.flespiName, v.ident].some(x => String(x ?? '').toLowerCase().includes(q)))
-      : data.vehicles
-  }, [data?.vehicles, filterSearch])
+      ? draftVehicles.filter(v => [vehicleLabel(v), v.flespiName, v.ident].some(x => String(x ?? '').toLowerCase().includes(q)))
+      : draftVehicles
+  }, [draftVehicles, filterSearch])
+  const setDraftField = (key, value) => setDraft(d => (key === 'company'
+    // Branches and groups belong to a company: a new company clears them.
+    ? { ...d, company: value, branch: '', group: '' }
+    : { ...d, [key]: value }))
 
   const allIds    = data?.vehicles?.map(v => v.id) ?? []
   const isChecked = id => pendingIds === null || pendingIds.includes(id)
@@ -279,16 +312,20 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
     }
   }
 
-  const handleApply = () => { setAppliedIds(pendingIds) }
+  const draftNarrows = pendingIds !== null || dropdownsSet(draft)
+  const handleApply = () => { setApplied(draftNarrows ? { ids: pendingIds, ...draft } : null) }
+  // Saving also applies it, so what was saved is what the cards show.
   const handleSaveFilter = () => {
-    localStorage.setItem('ft-saved-filter', JSON.stringify({
-      pendingIds, filterCompany, filterBranch, filterVehicleGroup, filterVehicleType,
-    }))
+    try {
+      localStorage.setItem('ft-saved-filter', JSON.stringify({ pendingIds, filter: draft }))
+    } catch {}
+    handleApply()
   }
   const handleDeleteFilter = () => {
-    localStorage.removeItem('ft-saved-filter')
-    setAppliedIds(null)
+    try { localStorage.removeItem('ft-saved-filter') } catch {}
+    setApplied(null)
     setPendingIds(null)
+    setDraft(EMPTY_DASHBOARD_FILTER)
   }
 
   const toggleWidget = useCallback(id => {
@@ -328,6 +365,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
           setTheme={setTheme}
           onMenuClick={() => setSidebarOpen(s => !s)}
           isConnected={isConnected}
+          connecting={connecting}
           noVehicles={noVehicles}
         />
 
@@ -403,7 +441,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ flexShrink: 0 }}>
                   <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
-                {mqttFatalError || mqttRetryNotice} Showing last known positions from the fleet API instead.
+                {mqttFatalError || mqttRetryNotice} Showing the last known positions meanwhile.
               </div>
             )}
 
@@ -631,10 +669,10 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
         </div>
 
         <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px' }}>
-          <FilterSelect label="Company"       value={filterCompany}      options={['All', 'AI Tracking']} onChange={setFilterCompany} />
-          <FilterSelect label="Branch"        value={filterBranch}       options={['All']}                onChange={setFilterBranch} />
-          <FilterSelect label="Vehicle Group" value={filterVehicleGroup} options={['All']}                onChange={setFilterVehicleGroup} />
-          <FilterSelect label="Vehicle Type"  value={filterVehicleType}  options={['All']}                onChange={setFilterVehicleType} />
+          <FilterSelect label="Company"      value={draft.company} options={filterChoices.company} onChange={v => setDraftField('company', v)} />
+          <FilterSelect label="Branch"       value={draft.branch}  options={filterChoices.branch}  onChange={v => setDraftField('branch', v)} />
+          <FilterSelect label="Group"        value={draft.group}   options={filterChoices.group}   onChange={v => setDraftField('group', v)} />
+          <FilterSelect label="Vehicle Type" value={draft.type}    options={filterChoices.type}    onChange={v => setDraftField('type', v)} />
 
           <div style={{ marginTop: 16 }}>
             <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--c-text3)', fontWeight: 600, marginBottom: 10 }}>
@@ -691,7 +729,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
                 }}
               >
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--c-text1)' }}>
-                  AI Tracking [{data?.vehicles?.length ?? 0}]
+                  Vehicles [{draftVehicles.length}]
                 </span>
                 <IcoChevron open={vehicleGroupOpen} />
               </button>

@@ -526,7 +526,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
   // and last-known positions if and when it returns.
   // With the Uffizio vehicles (client, 2026-11-25): first-class on the map,
   // the list, the counts and the filters; data every ~2 min (utils/uffizioLive.js).
-  const { vehicles: liveVehicles, isConnected, error, noVehicles, tokenError } = useFlespiMQTT({ withUffizio: true })
+  const { vehicles: liveVehicles, isConnected, connecting, error, noVehicles, tokenError } = useFlespiMQTT({ withUffizio: true })
   // Account Settings › Live refresh: the list, markers and counts redraw from
   // the feed at most this often (0 = every message). Traces still take every
   // fix from liveVehicles, so a traced path loses no points between ticks.
@@ -1863,6 +1863,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
             setTheme={setTheme}
             onMenuClick={() => setSidebarOpen(s => !s)}
             isConnected={isConnected}
+            connecting={connecting}
             noVehicles={noVehicles}
             refreshTag={liveRefreshTag(refreshSec)}
           />
@@ -2111,7 +2112,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                     zIndex: 890, backgroundColor: '#ef4444', color: '#fff',
                     padding: '8px 18px', borderRadius: 8, fontSize: 13, fontWeight: 600,
                     boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
-                    whiteSpace: 'nowrap',
+                    maxWidth: 'calc(100% - 32px)', textAlign: 'center',
                   }}>
                     {statusMessage}
                   </div>

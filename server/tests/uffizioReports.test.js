@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The Uffizio vehicles' Daywise months (lib/uffizioReports.js,
  * GET /api/reports/uffizio-daywise). Every name, number and IMEI is invented.
  */
@@ -77,6 +77,26 @@ describe('GET /api/reports/uffizio-daywise', () => {
     const other = await request(app).get(`/api/reports/uffizio-daywise?year=2026&month=10&vehicleIds=${veh.id}`).set(auth(fx.tokens.bgUserA1a))
     expect(other.body.data.devices).toEqual([])
     expect((await request(app).get('/api/reports/uffizio-daywise?year=2026&month=10&vehicleIds=a;b').set(auth(fx.tokens.superAdmin))).status).toBe(400)
+  })
+
+  it('many vehicles read together each keep their own samples, in the listed order', async () => {
+    // More than one read batch (8), each vehicle a different distance.
+    const more = []
+    for (let n = 1; n <= 11; n++) {
+      const v = await prisma.vehicle.create({
+        data: { bgId: fx.bgA2.id, imei: `3599900000002${String(n).padStart(2, '0')}`, plateNo: `ZZ 72${n} Q9`, dataSource: 'UFFIZIO' },
+      })
+      await prisma.uffizioPosition.createMany({
+        data: [0, 1].map(k => ({ vehicleId: v.id, ts: new Date((T0 + k * 120) * 1000), lat: 24.4, lng: 54.5, speed: 30, ign: true, odometerKm: 500 + k * n * 0.2 })),
+      })
+      more.push({ id: v.id, km: n * 0.2 })
+    }
+    const res = await request(app).get('/api/reports/uffizio-daywise?year=2026&month=10').set(auth(fx.tokens.superAdmin))
+    const byId = new Map(res.body.data.devices.map(d => [d.deviceId, d]))
+    for (const m of more) expect(byId.get(`uffizio:${m.id}`).totalKm).toBeCloseTo(m.km, 6)
+    expect(byId.get(`uffizio:${veh.id}`).totalKm).toBeCloseTo(20, 6)
+    const ids = (await prisma.vehicle.findMany({ where: { dataSource: 'UFFIZIO' }, orderBy: { id: 'asc' }, select: { id: true } })).map(v => `uffizio:${v.id}`)
+    expect(res.body.data.devices.map(d => d.deviceId)).toEqual(ids)
   })
 
   it('rejects a bad month', async () => {

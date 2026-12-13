@@ -181,7 +181,7 @@ export default function SharedReplay() {
             {current && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 14px', fontSize: 11.5, color: 'var(--c-text3)' }}>
                 <span style={{ color: statusColor(current.status), fontWeight: 700 }}>● {statusLabel(current.status)}</span>
-                <span>{current.speed} km/h</span>
+                <span>{Math.round(current.speed ?? 0)} km/h</span>
                 <span>{fmt(current.ts)}</span>
                 <span>{index + 1}/{points.length}</span>
               </div>

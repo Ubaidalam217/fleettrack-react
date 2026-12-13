@@ -12,6 +12,10 @@ describe('clustersAreStuck', () => {
   it('allows real bubbles when zoomed out', () => {
     expect(clustersAreStuck({ zoom: 8, disableAtZoom: 16, clusterCounts: [3, 12] })).toBe(false)
   })
+  it('flags a bubble whose vehicles are also drawn on their own, at any zoom', () => {
+    expect(clustersAreStuck({ zoom: 12, disableAtZoom: 16, clusterCounts: [4, 7], doubledMarkers: 4 })).toBe(true)
+    expect(clustersAreStuck({ zoom: 12, disableAtZoom: 16, clusterCounts: [4, 7], doubledMarkers: 0 })).toBe(false)
+  })
   it('flags bubbles of one or zero', () => {
     expect(clustersAreStuck({ zoom: 8, disableAtZoom: 16, clusterCounts: [3, 1] })).toBe(true)
     expect(clustersAreStuck({ zoom: 8, disableAtZoom: 16, clusterCounts: [0] })).toBe(true)

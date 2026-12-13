@@ -13,6 +13,9 @@ const ms = now => (now instanceof Date ? now.getTime() : Number(now))
 /** "YYYY-MM-DD" of the UAE day that the instant `now` falls in. */
 export const uaeDayOf = (now = new Date()) => new Date(ms(now) + UAE_OFFSET_MS).toISOString().slice(0, 10)
 
+/** Unix seconds at 00:00 UAE of the UAE day `now` falls in: the start of "Today", whatever the browser's zone. */
+export const uaeMidnightSec = (now = new Date()) => (Date.parse(`${uaeDayOf(now)}T00:00:00Z`) - UAE_OFFSET_MS) / 1000
+
 /** A "YYYY-MM-DD" key moved by `n` calendar days (pure calendar maths, no time zone). */
 export const shiftDay = (key, n) => new Date(Date.parse(`${key}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10)
 

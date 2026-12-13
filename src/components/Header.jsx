@@ -3,6 +3,7 @@ import { Moon, Sun } from 'lucide-react'
 import NotificationDropdown from './topbar/NotificationDropdown'
 import UserDropdown         from './topbar/UserDropdown'
 import AssistantPanel       from './AssistantPanel'
+import { useLiveConnection } from '../hooks/useFlespiMQTT'
 
 // ── Connection badge ───────────────────────────────────────────────────────
 /**
@@ -13,14 +14,15 @@ import AssistantPanel       from './AssistantPanel'
  * amber blinking badge read as a fault that would clear on its own — it never did.
  * That case gets its own flat, non-blinking "Offline" instead.
  */
-function LiveBadge({ isConnected, noVehicles = false, refreshTag = null }) {
+function LiveBadge({ isConnected, noVehicles = false, refreshTag = null, connecting = false }) {
   const tone = isConnected
     ? { bg: 'rgba(16,185,129,0.1)', border: 'rgba(16,185,129,0.2)', dot: 'bg-emerald-400', text: 'text-emerald-400' }
     : noVehicles
       ? { bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)', dot: 'bg-slate-400', text: 'text-slate-400' }
       : { bg: 'rgba(234,179,8,0.1)', border: 'rgba(234,179,8,0.2)', dot: 'bg-yellow-400', text: 'text-yellow-400' }
 
-  const label = isConnected ? 'LIVE' : noVehicles ? 'Offline · No vehicles' : 'Reconnecting...'
+  // Before the first answer it is a first connection, not a lost one.
+  const label = isConnected ? 'LIVE' : noVehicles ? 'Offline · No vehicles' : connecting ? 'Connecting...' : 'Reconnecting...'
 
   return (
     <div
@@ -64,7 +66,10 @@ function DateTime({ time, date }) {
  * owns vehicle search; a third box in the header was a duplicate of one or the
  * other on every page it appeared on.
  */
-export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMenuClick, isConnected = true, noVehicles = false, refreshTag = null }) {
+export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMenuClick, isConnected, noVehicles = false, refreshTag = null, connecting }) {
+  // Pages that read the fleet pass their own state; every other page shows the
+  // shared live connection's, instead of a hard-coded "LIVE".
+  const live = useLiveConnection()
   const [time, setTime] = useState('')
   const [date, setDate] = useState('')
   // Owned here rather than lifted to each page: every page already renders
@@ -122,7 +127,7 @@ export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMen
         </button>
 
         {/* MQTT connection status badge */}
-        <LiveBadge isConnected={isConnected} noVehicles={noVehicles} refreshTag={refreshTag} />
+        <LiveBadge isConnected={isConnected ?? live.isConnected} noVehicles={noVehicles} refreshTag={refreshTag} connecting={connecting ?? live.connecting} />
 
         {/* Date/Time */}
         <DateTime time={time} date={date} />

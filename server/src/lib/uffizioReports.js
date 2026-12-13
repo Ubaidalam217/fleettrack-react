@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The Uffizio vehicles in the Daywise reports and the Dashboard (client,
  * 2026-11-26: "We can get the same standard reports").
  *
@@ -39,21 +39,11 @@ export function __resetUffizioReports() {
   cache.clear()
 }
 
-async function vehicleMonth(vehicleId, year, month, nowSec) {
-  const key = `${vehicleId}|${year}-${month}`
-  const monthEnd = uaeDayStart(year, month, daysInMonth(year, month)) + 86400
-  const hit = cache.get(key)
-  if (hit && (hit.final || Date.now() - hit.at < CACHE_MS)) return hit.value
-
-  const from = uaeDayStart(year, month, 1) - LEAD_SEC
-  const rows = await prisma.uffizioPosition.findMany({
-    where: { vehicleId, ts: { gte: new Date(from * 1000), lt: new Date(monthEnd * 1000) } },
-    orderBy: { ts: 'asc' },
-    select: { ts: true, lat: true, lng: true, speed: true, heading: true, ign: true, odometerKm: true, driverTag: true, externalVolt: true },
-  })
+/** A vehicle's month, from its samples (ascending), in the route's shape. */
+function monthValue(vehicleId, rows, year, month) {
   const id = liveIdOf(vehicleId)
   const d = deriveUffizioMonth(rows.map(p => positionToMessage(p, id)), year, month)
-  const value = {
+  return {
     deviceId: id,
     distanceKm: d.distanceKm,
     ignitionSec: d.ignitionSec,
@@ -65,16 +55,20 @@ async function vehicleMonth(vehicleId, year, month, nowSec) {
     noData: d.noData,
     source: d.source,
   }
-  if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value)
-  cache.set(key, { at: Date.now(), final: nowSec > monthEnd + SETTLE_SEC, value })
-  return value
 }
 
+const SAMPLE_SELECT = { vehicleId: true, ts: true, lat: true, lng: true, speed: true, heading: true, ign: true, odometerKm: true, driverTag: true, externalVolt: true }
 /**
- * GET /api/reports/uffizio-daywise?year&month[&vehicleIds=a,b] — every Uffizio vehicle the
- * account may see, or only those of `vehicleIds` (a report's selection): each is a month
- * of samples read one after the other, so a Super Admin's ~300 must not be read for a
- * report of three.
+ * Vehicles whose samples are read in one query. A month of 2-minute samples is
+ * ~22 000 rows a vehicle, so a few at a time keeps one answer's memory modest
+ * while ~400 vehicles take ~50 queries instead of 400 one after the other (the
+ * Super Admin's Dashboard waited over a minute for its month).
+ */
+const READ_BATCH = 8
+
+/**
+ * GET /api/reports/uffizio-daywise?year&month[&vehicleIds=a,b] - every Uffizio vehicle the account may see,
+ * or only those of vehicleIds (a report's selection).
  */
 export async function uffizioDaywise(scope, year, month, nowSec = Math.floor(Date.now() / 1000), vehicleIds = null) {
   const vehicles = await prisma.vehicle.findMany({
@@ -82,7 +76,32 @@ export async function uffizioDaywise(scope, year, month, nowSec = Math.floor(Dat
     select: { id: true },
     orderBy: { id: 'asc' },
   })
-  const devices = []
-  for (const v of vehicles) devices.push(await vehicleMonth(v.id, year, month, nowSec))
+  const monthEnd = uaeDayStart(year, month, daysInMonth(year, month)) + 86400
+  const from = uaeDayStart(year, month, 1) - LEAD_SEC
+  const keyOf = id => `${id}|${year}-${month}`
+  const values = new Map()
+  const missing = []
+  for (const v of vehicles) {
+    const hit = cache.get(keyOf(v.id))
+    if (hit && (hit.final || Date.now() - hit.at < CACHE_MS)) values.set(v.id, hit.value)
+    else missing.push(v.id)
+  }
+  for (let i = 0; i < missing.length; i += READ_BATCH) {
+    const ids = missing.slice(i, i + READ_BATCH)
+    const rows = await prisma.uffizioPosition.findMany({
+      where: { vehicleId: { in: ids }, ts: { gte: new Date(from * 1000), lt: new Date(monthEnd * 1000) } },
+      orderBy: [{ vehicleId: 'asc' }, { ts: 'asc' }],
+      select: SAMPLE_SELECT,
+    })
+    const byVehicle = new Map(ids.map(id => [id, []]))
+    for (const r of rows) byVehicle.get(r.vehicleId)?.push(r)
+    for (const id of ids) {
+      const value = monthValue(id, byVehicle.get(id), year, month)
+      if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value)
+      cache.set(keyOf(id), { at: Date.now(), final: nowSec > monthEnd + SETTLE_SEC, value })
+      values.set(id, value)
+    }
+  }
+  const devices = vehicles.map(v => values.get(v.id))
   return { year, month, devices, capped: false }
 }
