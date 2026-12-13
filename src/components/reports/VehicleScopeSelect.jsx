@@ -1,9 +1,9 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { MultiSelect, CheckRow } from './controls'
 import { LABEL, FIELD } from './reportStyles'
 import { useVehicleScope } from '../../hooks/useVehicleScope'
-import { hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
+import { findScope, hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
 
 const RULE = <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
 
@@ -53,7 +53,7 @@ export default function VehicleScopeSelect({
     apply([...next])
   }
   const pickScope = key => {
-    const scope = key === 'all' ? null : [...index.bg, ...index.group, ...index.branch].find(s => s.key === key)
+    const scope = findScope(index, key)
     setChosenKey(scope ? scope.key : null)
     setQ('')
     onChange(selectionForScope(scope, allIds))

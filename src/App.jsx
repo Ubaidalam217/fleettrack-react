@@ -48,6 +48,7 @@ import SharedReplay            from './pages/SharedReplay'
 import SharedLocation          from './pages/SharedLocation'
 import VehicleListReport       from './pages/reports/VehicleListReport'
 import DriverListReport        from './pages/reports/DriverListReport'
+import VehicleDriverListReport from './pages/reports/VehicleDriverListReport'
 import ExpiryGatePassReport    from './pages/reports/ExpiryGatePassReport'
 import DriverExpiryReport      from './pages/reports/DriverExpiryReport'
 import EventOccurrenceReport   from './pages/reports/EventOccurrenceReport'
@@ -295,6 +296,7 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/reports/geo-zone"      element={guard(<GeoZoneReport      {...themeProps} />)} />
         <Route path="/reports/time-sheet"    element={guard(<UsageReportPage variant="timeSheet" {...themeProps} />)} />
         <Route path="/reports/drivers"       element={guard(<DriverListReport   {...themeProps} />)} />
+        <Route path="/reports/vehicle-drivers" element={guard(<VehicleDriverListReport {...themeProps} />)} />
         <Route path="/reports/driver-expiry" element={guard(<DriverExpiryReport {...themeProps} />)} />
         <Route path="/reports/expiry-gate-pass" element={guard(<ExpiryGatePassReport {...themeProps} />)} />
         <Route path="/reports/gyr"           element={guard(<UsageReportPage variant="gyr" {...themeProps} />)} />

@@ -5,7 +5,10 @@ import PaperTable from '../../components/reports/PaperTable'
 import ColumnPicker from '../../components/reports/ColumnPicker'
 import { useHiddenColumns, useVisibleColumns } from '../../utils/reportColumns'
 import { LABEL, FIELD, Chip, ToolbarButton } from '../../components/reports/controls'
-import { useDrivers, useVehicles, useCompanies, companyNameFor, vehicleLabel } from '../../data/settings'
+import { useDrivers, useVehicles, companyNameFor, vehicleLabel } from '../../data/settings'
+import OrgScopeField from '../../components/reports/OrgScopeField'
+import { useOrgScope } from '../../hooks/useVehicleScope'
+import { driverInScope, findScope } from '../../utils/reportScope'
 import { licenceExpiryState, formatExpiryDate } from '../../utils/licenceExpiry'
 import { formatPrintDate } from '../../utils/movementReport'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
@@ -14,6 +17,8 @@ import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
  * List of Drivers — the driver register, after Ctrack's Driver List Report:
  * contact, licence (with its expiry state), assigned vehicle and status,
  * grouped per BG with a driver count. Built from Settings > Drivers.
+ * The COMPANY field picks all, or one Company, Group, Branch or GGB
+ * (utils/reportScope.js driverInScope: a driver by its BG, or by its vehicle).
  */
 
 const COLUMNS = [
@@ -41,9 +46,9 @@ export default function DriverListReport(props) {
   const shownCols = useVisibleColumns(COLUMNS, hiddenCols)
   const drivers = useDrivers()
   const vehicles = useVehicles()
-  const companies = useCompanies()
+  const { ctx, index } = useOrgScope()
 
-  const [bg, setBg] = useState('')
+  const [scopeKey, setScopeKey] = useState('all')
   const [status, setStatus] = useState('all')
   const [licence, setLicence] = useState('all')
   const [query, setQuery] = useState('')
@@ -56,6 +61,7 @@ export default function DriverListReport(props) {
       return {
         key: d.id,
         companyId: d.companyId,
+        vehicleId: d.vehicleId,
         name: d.name || '—',
         mobile: d.mobile || '—',
         licenseNo: d.licenseNo || '—',
@@ -71,12 +77,17 @@ export default function DriverListReport(props) {
   }, [drivers, vehicles])
 
   const q = query.trim().toLowerCase()
+  const scope = findScope(index, scopeKey)
+  const driverCount = s => {
+    const n = drivers.filter(d => driverInScope(d, s, ctx)).length
+    return `${n} driver${n === 1 ? '' : 's'}`
+  }
   const rows = useMemo(() => allRows.filter(r =>
-    (!bg || r.companyId === bg) &&
+    driverInScope(r, scope, ctx) &&
     (status === 'all' || r.status === status) &&
     (licence === 'all' || r.licenceKey === licence) &&
     (!q || [r.name, r.mobile, r.licenseNo, r.vehicle].some(v => String(v).toLowerCase().includes(q)))
-  ), [allRows, bg, status, licence, q])
+  ), [allRows, scope, ctx, status, licence, q])
 
   const groups = useMemo(() => {
     const by = new Map()
@@ -89,9 +100,9 @@ export default function DriverListReport(props) {
       .sort((a, b) => a.label.localeCompare(b.label))
   }, [rows])
 
-  const company = bg ? companyNameFor(bg) : companies.length === 1 ? companies[0].name : 'All Business Groups'
+  const company = scope ? scope.label : index.bg.length === 1 ? index.bg[0].label : 'All companies'
   const filters = [
-    ['Business Group', company],
+    ['Company', company],
     ['Status', status === 'all' ? 'All' : status],
     ['Licence', LICENCE_FILTERS.find(f => f.key === licence)?.label],
     ['Total Drivers', String(rows.length)],
@@ -118,21 +129,14 @@ export default function DriverListReport(props) {
     >
       <div className="report-screen-only" style={{ background: 'var(--c-card)', border: '1px solid var(--c-border)', borderRadius: 12, padding: 16, marginBottom: 18 }}>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          {companies.length > 1 && (
-            <label style={{ display: 'flex', flexDirection: 'column', minWidth: 200 }}>
-              <span style={LABEL}>BUSINESS GROUP</span>
-              <select value={bg} onChange={e => setBg(e.target.value)} style={FIELD}>
-                <option value="">All Business Groups</option>
-                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-          )}
+          <OrgScopeField index={index} value={scope ? scopeKey : 'all'} onChange={setScopeKey} countOf={driverCount} />
           <label style={{ display: 'flex', flexDirection: 'column', minWidth: 160 }}>
             <span style={LABEL}>STATUS</span>
             <select value={status} onChange={e => setStatus(e.target.value)} style={FIELD}>
               <option value="all">All</option>
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
+              <option value="Suspended">Suspended</option>
             </select>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 220 }}>

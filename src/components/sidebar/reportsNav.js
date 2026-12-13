@@ -170,6 +170,9 @@ export const REPORT_CATEGORIES = [
     reports: [
       { id: 'vehicle-list',     label: 'List of Vehicles',        icon: Car,           path: '/reports/vehicles',        ready: true,
         desc: 'Every vehicle with its group, device and last report.' },
+      // Client, 2026-12-13: the vehicle-to-driver link for one GGB, Group, Business Group or Branch.
+      { id: 'vehicle-driver-list', label: 'Vehicle & Driver List', icon: Users, since: '2026-12-13', path: '/reports/vehicle-drivers', ready: true,
+        desc: 'Every vehicle with its driver, Driver ID and since when, for one GGB, Group, Business Group or Branch; plus the drivers without a vehicle.' },
       { id: 'driver-list',      label: 'List of Drivers',         icon: IdCard,        path: '/reports/drivers',         ready: true,
         desc: 'Every driver with licence details and assigned vehicle.' },
       { id: 'expiry-gate-pass', label: 'Expiry Gate Pass',        icon: BadgeCheck,    since: '2026-11-27', path: '/reports/expiry-gate-pass', ready: true,

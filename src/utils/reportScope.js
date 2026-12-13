@@ -15,23 +15,40 @@ export const SCOPE_KINDS = [
   { kind: 'bg', title: 'By company' },
   { kind: 'group', title: 'Groups' },
   { kind: 'branch', title: 'Branches' },
+  { kind: 'ggb', title: 'GGB' },
 ]
 
-const EMPTY = { bg: [], group: [], branch: [] }
+const KINDS = ['bg', 'group', 'branch', 'ggb']
 
 /**
- * The company / group / branch index of the vehicles a page lists.
+ * The GGB a placement sits under: its BG's, else its Group's (a "Shared with this
+ * group" placement has only the Group). Only a GGB the viewer can see (`ctx.ggbs`):
+ * the API leaves out the ones it may not, so they never become an option.
+ */
+export function ggbOf(p, ctx) {
+  if (!ctx.ggbs) return null
+  const bg = String(p.bg.id).startsWith('shared:') ? null : ctx.companies.get(p.bg.id)
+  const groupId = p.group?.id || bg?.groupId || ''
+  const id = bg?.resellerId || (groupId ? ctx.groups.get(groupId)?.resellerId : '') || ''
+  const ggb = id ? ctx.ggbs.get(id) : null
+  return ggb ? { id: ggb.id, name: ggb.name || 'GGB' } : null
+}
+
+/**
+ * The company / group / branch / GGB index of the vehicles a page lists.
  * @param {Array} vehicles  the page's vehicles ({ id, ... })
  * @param {(v) => object|null} rowOf  the vehicle's Settings registration, or null
- * @param {{companies: Map, groups: Map, branches: Map}} ctx  Maps by id
- * @returns {{bg: object[], group: object[], branch: object[]}}  each { key, kind, label, ids }, sorted by label
+ * @param {{companies: Map, groups: Map, branches: Map, ggbs?: Map}} ctx  Maps by id;
+ *   without `ggbs` there is no GGB scope
+ * @returns {{bg: object[], group: object[], branch: object[], ggb: object[]}}
+ *   each { key, kind, id, label, ids }, sorted by label
  */
 export function buildScopeIndex(vehicles, rowOf, ctx) {
-  const maps = { bg: new Map(), group: new Map(), branch: new Map() }
+  const maps = Object.fromEntries(KINDS.map(k => [k, new Map()]))
   const add = (kind, part, id) => {
     if (!part?.id) return
     let s = maps[kind].get(part.id)
-    if (!s) { s = { key: `${kind}:${part.id}`, kind, label: part.name, ids: [] }; maps[kind].set(part.id, s) }
+    if (!s) { s = { key: `${kind}:${part.id}`, kind, id: part.id, label: part.name, ids: [] }; maps[kind].set(part.id, s) }
     if (!s.ids.includes(id)) s.ids.push(id)
   }
   for (const v of vehicles ?? []) {
@@ -43,15 +60,19 @@ export function buildScopeIndex(vehicles, rowOf, ctx) {
       if (!String(p.bg.id).startsWith('shared:')) add('bg', p.bg, v.id)
       if (p.group && ctx.groups.has(p.group.id)) add('group', p.group, v.id)
       if (p.branch && !String(p.branch.id).startsWith('bg:')) add('branch', p.branch, v.id)
+      add('ggb', ggbOf(p, ctx), v.id)
     }
   }
   const out = {}
-  for (const k of Object.keys(EMPTY)) out[k] = [...maps[k].values()].sort((a, b) => a.label.localeCompare(b.label))
+  for (const k of KINDS) out[k] = [...maps[k].values()].sort((a, b) => a.label.localeCompare(b.label))
   return out
 }
 
+/** Every scope of the index, one flat list (companies, groups, branches, GGBs). */
+export const allScopes = index => KINDS.flatMap(k => index?.[k] ?? [])
+
 /** Does the index have anything to offer beyond the plain vehicle list? */
-export const hasScopes = index => !!index && (index.bg.length > 0 || index.group.length > 0 || index.branch.length > 0)
+export const hasScopes = index => allScopes(index).length > 0
 
 /** 'all' | 'some' | 'none': how much of the scope is in the selection (a Set of ids). */
 export function scopeState(scope, selected) {
@@ -97,6 +118,11 @@ export function scopeSelectionLabel(index, ids, totalCount) {
     }
     if (best) break
   }
+  // A whole GGB names itself when it is larger than the best company / group / branch.
+  for (const s of index.ggb ?? []) {
+    if (s.ids.length < 2 || scopeState(s, selected) !== 'all') continue
+    if (!best || s.ids.length > best.ids.length) best = s
+  }
   if (!best) return null
   const extra = ids.length - best.ids.length
   if (extra === 0) return `${best.label} (${best.ids.length})`
@@ -105,10 +131,65 @@ export function scopeSelectionLabel(index, ids, totalCount) {
 
 /** Select options of the COMPANY field: [{ title, scopes }] for the kinds that have data. */
 export function scopeOptionGroups(index) {
-  const title = { bg: 'Companies', group: 'Groups', branch: 'Branches' }
-  return ['bg', 'group', 'branch']
+  const title = { bg: 'Companies', group: 'Groups', branch: 'Branches', ggb: 'GGB' }
+  return KINDS
     .map(kind => ({ kind, title: title[kind], scopes: index?.[kind] ?? [] }))
     .filter(g => g.scopes.length > 0)
+}
+
+/** The scope with this key ('bg:<id>', 'ggb:<id>' …), or null ('all', unknown). */
+export const findScope = (index, key) => (key && key !== 'all' ? allScopes(index).find(s => s.key === key) ?? null : null)
+
+/**
+ * Is the vehicle in the scope? null scope = every vehicle. A vehicle shared into a
+ * company, group or branch is in it, as in the index.
+ */
+export const vehicleInScope = (scope, vehicleId) => !scope || scope.ids.includes(vehicleId)
+
+/**
+ * Is the driver in the scope? Drivers belong to a Business Group (no branch), so:
+ * a company, group or GGB scope takes the drivers of its companies; any scope also
+ * takes a driver whose vehicle is in it (a driver of the owner on a vehicle shared
+ * in). A branch scope only has the drivers of its vehicles.
+ * @param {{companyId: string, vehicleId?: string}} driver
+ * @param {object|null} scope  an index entry ({ kind, id, ids }), null = all
+ * @param {{companies: Map, groups: Map}} ctx
+ */
+export function driverInScope(driver, scope, ctx) {
+  if (!scope) return true
+  if (driver?.vehicleId && scope.ids.includes(driver.vehicleId)) return true
+  const bg = ctx?.companies?.get(driver?.companyId)
+  switch (scope.kind) {
+    case 'bg': return driver?.companyId === scope.id
+    case 'group': return !!bg && bg.groupId === scope.id
+    case 'ggb': return !!bg && (bg.resellerId || ctx.groups?.get(bg.groupId)?.resellerId) === scope.id
+    default: return false
+  }
+}
+
+/**
+ * The index with every company the viewer can see, also those without a vehicle
+ * yet, so a driver report can still pick them (their scope has no vehicle ids).
+ * A company's Group and GGB are added the same way when they are missing.
+ * @param {{companies: Map, groups: Map, ggbs?: Map}} ctx
+ */
+export function withEmptyCompanies(index, ctx) {
+  const out = Object.fromEntries(KINDS.map(k => [k, [...(index?.[k] ?? [])]]))
+  const have = kind => new Set(out[kind].map(s => s.id))
+  const add = (kind, id, name) => {
+    if (!id || have(kind).has(id)) return
+    out[kind].push({ key: `${kind}:${id}`, kind, id, label: name || '—', ids: [] })
+  }
+  for (const c of ctx.companies.values()) {
+    add('bg', c.id, c.name)
+    const g = c.groupId ? ctx.groups.get(c.groupId) : null
+    if (g) add('group', g.id, g.name)
+    const ggbId = c.resellerId || g?.resellerId
+    const ggb = ggbId ? ctx.ggbs?.get(ggbId) : null
+    if (ggb) add('ggb', ggb.id, ggb.name)
+  }
+  for (const k of KINDS) out[k].sort((a, b) => a.label.localeCompare(b.label))
+  return out
 }
 
 const sameIds = (a, b) => a.size === b.size && [...a].every(x => b.has(x))
@@ -122,7 +203,7 @@ const sameIds = (a, b) => a.size === b.size && [...a].every(x => b.has(x))
  */
 export function resolveScopeView(index, selectedIds, allIds, chosenKey) {
   const sel = new Set(selectedIds ?? allIds)
-  const all = ['bg', 'group', 'branch'].flatMap(k => index?.[k] ?? [])
+  const all = allScopes(index)
   const result = (key, scope) => ({ key, scope, listIds: scope ? allIds.filter(id => scope.ids.includes(id)) : allIds, selectedCount: sel.size })
   const chosen = chosenKey ? all.find(s => s.key === chosenKey) : null
   // Ticks inside a chosen scope keep it (shown as "k of n"); a selection reaching outside it does not.

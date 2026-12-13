@@ -4,11 +4,8 @@
  */
 import { matchesSearch } from './reportScope.js'
 
-/** Look a scope up by key in the index ({bg, group, branch}). */
-export function findScope(index, key) {
-  if (!key || key === 'all') return null
-  return ['bg', 'group', 'branch'].flatMap(k => index?.[k] ?? []).find(s => s.key === key) ?? null
-}
+/** Look a scope up by key in the index (company, group, branch or GGB). */
+export { findScope } from './reportScope.js'
 
 /**
  * The vehicles the picker lists: inside the scope, matching the search, sorted by label.
