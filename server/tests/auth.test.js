@@ -79,6 +79,21 @@ describe('POST /api/auth/login', () => {
       .send({ email: 'retired@alhabtoorlog.ae', password: TEST_PASSWORD })
     expect(res.status).toBe(401)
   })
+
+  it('issues a 30-day token for "Remember me", the default lifetime otherwise', async () => {
+    const life = t => { const p = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString()); return p.exp - p.iat }
+    const plain = await request(app).post('/api/auth/login').send({ email: 'hassan@alhabtoorlog.ae', password: TEST_PASSWORD })
+    const remembered = await request(app).post('/api/auth/login').send({ email: 'hassan@alhabtoorlog.ae', password: TEST_PASSWORD, remember: true })
+    expect(plain.status).toBe(200)
+    expect(remembered.status).toBe(200)
+    expect(life(remembered.body.token)).toBe(30 * 86400)
+    expect(life(plain.body.token)).toBeLessThan(life(remembered.body.token))
+    // A remembered session stays remembered when the password change re-issues the token.
+    const changed = await request(app).post('/api/auth/change-password').set(auth(remembered.body.token))
+      .send({ currentPassword: TEST_PASSWORD, newPassword: 'Another-Pass-77' })
+    expect(changed.status).toBe(200)
+    expect(life(changed.body.token)).toBe(30 * 86400)
+  })
 })
 
 describe('authentication', () => {

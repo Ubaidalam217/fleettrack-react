@@ -11,16 +11,23 @@
 import jwt from 'jsonwebtoken'
 import env from '../env.js'
 
-export function signToken(user) {
+/**
+ * `remember`: the login screen's "Remember me for 30 days" — a longer-lived
+ * token (JWT_REMEMBER_EXPIRES_IN). A deactivated account is still refused at
+ * once, since the user row is re-read on every request.
+ */
+export function signToken(user, { remember = false } = {}) {
   return jwt.sign(
     {
       sub: user.id,
       // Display hints only. Nothing server-side reads these back.
       role: user.role,
       email: user.email,
+      // So a token re-issued on a password change keeps the same lifetime.
+      ...(remember ? { rem: true } : {}),
     },
     env.JWT_SECRET,
-    { expiresIn: env.JWT_EXPIRES_IN }
+    { expiresIn: remember ? env.JWT_REMEMBER_EXPIRES_IN : env.JWT_EXPIRES_IN }
   )
 }
 
