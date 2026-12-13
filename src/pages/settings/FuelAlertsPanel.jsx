@@ -27,7 +27,7 @@ const CSS = `
 .fa-sw:disabled{opacity:.5;cursor:not-allowed}
 .fa-sw:focus-visible,.fa-in:focus-visible,.fa-sel:focus-visible{outline:2px solid var(--ft-accent);outline-offset:2px}
 .fa-field{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--c-text3)}
-.fa-in{height:32px;width:110px;box-sizing:border-box;padding:0 9px;border-radius:8px;border:1px solid var(--c-border2);background:var(--c-input);color:var(--c-text1);font-size:12.5px}
+.fa-in{height:32px;width:160px;max-width:100%;box-sizing:border-box;padding:0 9px;border-radius:8px;border:1px solid var(--c-border2);background:var(--c-input);color:var(--c-text1);font-size:12.5px}
 .fa-in[aria-invalid="true"]{border-color:#dc2626}
 .fa-sel{height:32px;width:100%;box-sizing:border-box;padding:0 8px;border-radius:8px;border:1px solid var(--c-border2);background:var(--c-input);color:var(--c-text1);font-size:12.5px}
 .fa-err{font-size:11px;color:#dc2626;margin-top:3px}
