@@ -21,6 +21,7 @@ import { scopedWhere } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import { journeysLevel } from '../lib/permissions.js'
+import { collapseTwins, seesSeveralBgs, twinExcess, withTwinIds } from '../lib/alertTwins.js'
 
 const router = Router()
 
@@ -48,7 +49,8 @@ function journeyFilter(req, where) {
 }
 
 const INCLUDE = {
-  vehicle: { select: { id: true, plateNo: true, fleetNo: true, imei: true } },
+  // bgId: the owner BG, which of two twin events is kept (lib/alertTwins.js).
+  vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true } },
   driver: { select: { id: true, name: true } },
   bg: { select: { id: true, name: true } },
 }
@@ -72,10 +74,18 @@ router.get(
         byDevice && byVehicle ? { OR: [byDevice, byVehicle] } : byDevice ?? byVehicle ?? {},
       ],
     }
-    const [rows, unreadCount] = await Promise.all([
-      prisma.alertEvent.findMany({ where, orderBy: { occurredAt: 'desc' }, take: limit, include: INCLUDE }),
-      prisma.alertEvent.count({ where: { AND: [scope, { readAt: null }] } }),
+    // An account that sees several BGs gets one row per happening: a vehicle
+    // shared into a second BG raises the same alert in both (lib/alertTwins.js).
+    // Twice the rows are read so a page is still `limit` long after that.
+    const several = seesSeveralBgs(req.scope)
+    const unreadWhere = { AND: [scope, { readAt: null }] }
+    const [found, unreadTotal, excess] = await Promise.all([
+      prisma.alertEvent.findMany({ where, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }], take: several ? limit * 2 : limit, include: INCLUDE }),
+      prisma.alertEvent.count({ where: unreadWhere }),
+      several ? twinExcess(unreadWhere) : 0,
     ])
+    const rows = several ? collapseTwins(found).slice(0, limit) : found
+    const unreadCount = Math.max(0, unreadTotal - excess)
     res.set('Cache-Control', 'no-store')
     // The vehicle's name now, not as it was when the alert fired: the message
     // keeps that (it is what the e-mail and push said); this is for the
@@ -88,9 +98,11 @@ router.post(
   '/read',
   validate(readBody),
   asyncHandler(async (req, res) => {
-    const { ids } = req.body
+    const scope = journeyFilter(req, scopedWhere('alertEvent', req.scope))
+    // The same happening raised in another BG the caller also sees is read with it.
+    const ids = req.body.ids && seesSeveralBgs(req.scope) ? await withTwinIds(scope, req.body.ids) : req.body.ids
     const { count } = await prisma.alertEvent.updateMany({
-      where: { AND: [journeyFilter(req, scopedWhere('alertEvent', req.scope)), { readAt: null }, ids ? { id: { in: ids } } : {}] },
+      where: { AND: [scope, { readAt: null }, ids ? { id: { in: ids } } : {}] },
       data: { readAt: new Date() },
     })
     res.json({ data: { updated: count } })

@@ -106,6 +106,49 @@ describe('fuel theft', () => {
   })
 })
 
+describe('a vehicle shared into a second BG (both BGs have a drain rule)', () => {
+  it('each BG gets its event; an account that sees both BGs sees the drain ONCE and reads both at once', async () => {
+    const v = fx.vehicles.v1 // owned by Al Habtoor (A1a), shared into Desert Rose (A1b)
+    await prisma.vehicleShare.create({ data: { vehicleId: v.id, level: 'bg', targetId: fx.bgA1b.id, bgId: fx.bgA1b.id } })
+    await calibrate(v.id)
+    await rule('fuel_theft', { litres: 15 })
+    await rule('fuel_theft', { litres: 15 }, { bgId: fx.bgA1b.id, name: 'Drain B' })
+    await readings(v.id, [80, 80, 80, 70, 60, 50, 50, 50, 50])
+    const raised = await runFuelAlertPass(NOW)
+    expect(raised.map(e => e.bgId).sort()).toEqual([fx.bgA1a.id, fx.bgA1b.id].sort())
+
+    const get = token => request(app).get('/api/alert-events').set(auth(token))
+    // The owner BG's user: its own one.
+    const own = await get(fx.tokens.bgUserA1a)
+    expect(own.body.data).toHaveLength(1)
+    expect(own.body.unreadCount).toBe(1)
+    // The Group admin and the Super Admin see both BGs: one row, the owner's, one unread.
+    for (const token of [fx.tokens.groupAdminA1, fx.tokens.superAdmin]) {
+      const both = await get(token)
+      expect(both.body.data.filter(e => e.type === 'fuel_theft')).toHaveLength(1)
+      expect(both.body.data.find(e => e.type === 'fuel_theft').bgId).toBe(fx.bgA1a.id)
+      expect(both.body.unreadCount).toBe(1)
+    }
+    // Reading it there reads the twin too.
+    const kept = (await get(fx.tokens.groupAdminA1)).body.data.find(e => e.type === 'fuel_theft')
+    const read = await request(app).post('/api/alert-events/read').set(auth(fx.tokens.groupAdminA1)).send({ ids: [kept.id] })
+    expect(read.body.data.updated).toBe(2)
+    expect((await get(fx.tokens.superAdmin)).body.unreadCount).toBe(0)
+  })
+
+  it('two rules of ONE BG firing together stay two alerts', async () => {
+    const v = fx.vehicles.v1
+    await calibrate(v.id)
+    await rule('fuel_theft', { litres: 15 })
+    await rule('fuel_theft', { litres: 20 }, { name: 'Big drain' })
+    await readings(v.id, [80, 80, 80, 70, 60, 50, 50, 50, 50])
+    expect(await runFuelAlertPass(NOW)).toHaveLength(2)
+    const both = await request(app).get('/api/alert-events').set(auth(fx.tokens.superAdmin))
+    expect(both.body.data.filter(e => e.type === 'fuel_theft')).toHaveLength(2)
+    expect(both.body.unreadCount).toBe(2)
+  })
+})
+
 describe('fuel fill', () => {
   it('raises a fill once, moving or not', async () => {
     const v = fx.vehicles.v1
