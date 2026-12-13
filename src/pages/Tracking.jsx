@@ -2112,7 +2112,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                     zIndex: 890, backgroundColor: '#ef4444', color: '#fff',
                     padding: '8px 18px', borderRadius: 8, fontSize: 13, fontWeight: 600,
                     boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
-                    whiteSpace: 'nowrap',
+                    maxWidth: 'calc(100% - 32px)', textAlign: 'center',
                   }}>
                     {statusMessage}
                   </div>

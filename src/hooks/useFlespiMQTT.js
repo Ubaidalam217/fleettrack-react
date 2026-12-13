@@ -27,7 +27,9 @@ const RATE_LIMIT_MS    = 60_000
 const META_REFRESH_MS  = 5 * 60_000
 const TEARDOWN_GRACE_MS = 300
 const TOKEN_WAIT_MS    = 1_000
-const RATE_NOTICE      = 'Rate limited, retrying...'
+// Shown to users: plain words, never an HTTP status or a service name.
+const RATE_NOTICE      = 'Live positions are busy and will update again in a minute.'
+const FAIL_NOTICE      = 'Live positions could not be updated. Retrying automatically.'
 
 const warn = (...a) => { if (import.meta.env.DEV) console.warn('[FlespiLive]', ...a) }
 
@@ -264,7 +266,9 @@ async function pollOnce() {
       schedule(RATE_LIMIT_MS)
     } else {
       warn('poll failed —', e.message)
-      publish({ isConnected: false, error: e.message, connecting: false })
+      // The technical reason ("Devices API 503: Service Unavailable") stays in
+      // the console; the Live Map's banner shows FAIL_NOTICE.
+      publish({ isConnected: false, error: FAIL_NOTICE, connecting: false })
       schedule(POLL_MS * 3)
     }
   }
