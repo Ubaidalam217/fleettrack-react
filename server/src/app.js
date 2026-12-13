@@ -79,7 +79,10 @@ function corsOptions() {
   return {
     origin(origin, callback) {
       if (!origin || allowed.has(origin)) return callback(null, true)
-      callback(new Error(`Origin ${origin} is not allowed by CORS`))
+      // 403, not the error handler's default 500: a foreign page is refused, nothing broke.
+      const err = new Error('This origin is not allowed')
+      err.status = 403
+      callback(err)
     },
     credentials: true,
   }

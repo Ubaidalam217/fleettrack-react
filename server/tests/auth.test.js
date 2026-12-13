@@ -34,6 +34,12 @@ describe('GET /api/health', () => {
     expect(loginRateKey({ ip: '10.0.0.2', body: { email: 'hassan@x.ae' } })).not.toBe(a)
     expect(a).not.toContain('[object')
   })
+
+  it('refuses a browser origin outside FRONTEND_ORIGINS with 403, not 500', async () => {
+    const res = await request(app).get('/api/health').set('Origin', 'https://not-ours.example')
+    expect(res.status).toBe(403)
+    expect(res.headers['access-control-allow-origin']).toBeUndefined()
+  })
 })
 
 describe('POST /api/auth/login', () => {
