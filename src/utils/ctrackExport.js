@@ -10,6 +10,7 @@
 // Column widths are weights, scaled to the page, as in geoZoneExport.js.
 import { loadLogo, fileStamp, download } from './reportExport'
 import { loadAccountLogo, drawAccountLogo, addExcelLogoRow } from './reportLogo'
+import { withPdfSafeText } from './pdfText'
 import { dateBarColor, dateLabelEvery } from './dateBarColors'
 
 export const CTRACK_RED = [139, 0, 0]
@@ -103,7 +104,7 @@ export async function buildCtrackPdf(o) {
   const [{ jsPDF }, logo, account] = await Promise.all([import('jspdf'), loadLogo(), loadAccountLogo()])
   const P = o.pageSize ?? PAGE[o.orientation ?? 'landscape']
   const orientation = o.pageSize ? (P.w > P.h ? 'landscape' : 'portrait') : (o.orientation ?? 'landscape')
-  const doc = new jsPDF({ orientation, unit: 'pt', format: o.pageSize ? [P.w, P.h] : 'a4' })
+  const doc = withPdfSafeText(new jsPDF({ orientation, unit: 'pt', format: o.pageSize ? [P.w, P.h] : 'a4' }))
   const usable = P.w - 2 * M
   const BOTTOM = P.h - 34
   let y = 0

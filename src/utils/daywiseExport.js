@@ -16,6 +16,7 @@
 
 import { drawLogo, drawAccountSlot, fileStamp, download, loadLogo } from './reportExport'
 import { loadAccountLogo, addExcelLogoRow } from './reportLogo'
+import { withPdfSafeText } from './pdfText'
 import { formatPrintDate } from './movementReport'
 
 // ── geometry (A4 landscape, points) ────────────────────────────────────────
@@ -67,7 +68,7 @@ export async function buildDaywisePdf(model, meta) {
   const { rows, days, lastElapsed, columns, format, valueOf, totalOf } = model
   const printDate = meta.printDate ?? formatPrintDate()
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+  const doc = withPdfSafeText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }))
   const { idCols, dayX, dayW } = layout(columns, days)
 
   // A day column is ~17-19pt wide in a 31-day month, and "122.62" at 6pt is

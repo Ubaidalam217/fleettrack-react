@@ -26,6 +26,7 @@
 import { rowLocation, formatPrintDate, formatDateTime, MOVEMENT_COLUMNS } from './movementReport'
 import { locationUrl } from './mapLink'
 import { loadAccountLogo, drawAccountLogo, addExcelLogoRow } from './reportLogo'
+import { withPdfSafeText } from './pdfText'
 
 // ── geometry ──────────────────────────────────────────────────────────────
 
@@ -316,7 +317,7 @@ export async function buildMovementPdf(report, filters, meta = {}) {
     printDate:  meta.printDate  ?? formatPrintDate(),
   }
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+  const doc = withPdfSafeText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }))
 
   let pageNo = 0
   let y = BODY_TOP

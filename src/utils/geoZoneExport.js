@@ -14,6 +14,7 @@
 // one with 26 both fill the page edge-to-edge without per-report tuning.
 import { loadLogo, drawLogo, drawAccountSlot, fileStamp, download } from './reportExport'
 import { loadAccountLogo, addExcelLogoRow } from './reportLogo'
+import { withPdfSafeText } from './pdfText'
 import { locationText } from './geoZoneReports'
 
 // Page geometry and colours are the Movement Report PDF's (reportExport.js),
@@ -200,7 +201,7 @@ export async function buildGeoZonePdf(opts) {
   const pairs = filterPairs(opts)
   const tables = shownTables(opts)
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+  const doc = withPdfSafeText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }))
   let pageNo = 0
   let y = 0
   let stamped = null // the column set whose header row is on this page
