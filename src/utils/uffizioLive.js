@@ -72,7 +72,9 @@ export function uffizioToLive(row, baseMaster, nowSec) {
   const base = baseMaster ?? { plateNo: '', fleetNo: '', vehicleType: '', driver: {}, sensors: {} }
   const lastTs = fin(row?.ts) ? row.ts : null
   const ignition = typeof row?.ign === 'boolean' ? row.ign : null
-  const speed = fin(row?.speed) ? row.speed : null
+  // Whole km/h, like a Flespi tracker's position.speed: a decimal speed
+  // printed "42.35134207936966 km/h" on the cards and lists.
+  const speed = fin(row?.speed) ? Math.round(row.speed) : null
   const litres = fuelLitresOf(row?.fuel)
   const v = {
     id: row.id,
