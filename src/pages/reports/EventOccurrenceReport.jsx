@@ -417,7 +417,7 @@ export default function EventOccurrenceReport(props) {
             <div style={{ fontSize: 12.5, color: 'var(--c-text2)' }}>
               <strong style={{ color: 'var(--c-text1)' }}>{total.toLocaleString()}</strong> alert{total === 1 ? '' : 's'}
               {' · '}{report.vehicles.length} vehicle{report.vehicles.length === 1 ? '' : 's'}
-              {raw.truncated && <span style={{ color: '#f97316' }}> · only the first 2,000 alerts — narrow the range for the rest</span>}
+              {raw.truncated && <span style={{ color: '#f97316' }}> · only the latest 2,000 alerts — narrow the range for the rest</span>}
               {report.untracked > 0 && (
                 <span style={{ color: 'var(--c-text3)' }}> · {report.untracked} without tracking near that time</span>
               )}

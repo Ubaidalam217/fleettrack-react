@@ -550,7 +550,7 @@ export default function ViolationReportPage({ variant = 'details', ...props }) {
             <div style={{ fontSize: 12.5, color: 'var(--c-text2)' }}>
               <strong style={{ color: 'var(--c-text1)' }}>{total.toLocaleString()}</strong> violation{total === 1 ? '' : 's'}
               {' · '}{built.days.length} day{built.days.length === 1 ? '' : 's'}
-              {raw.truncated && <span style={{ color: '#f97316' }}> · only the first {REPORT_EVENT_LIMIT.toLocaleString()} alerts — narrow the range for the rest</span>}
+              {raw.truncated && <span style={{ color: '#f97316' }}> · only the latest {REPORT_EVENT_LIMIT.toLocaleString()} alerts — narrow the range for the rest</span>}
               {geoProgress && <span style={{ color: 'var(--ft-accent)' }}> · Resolving addresses {geoProgress.done}/{geoProgress.total}…</span>}
               {truncated && <span style={{ color: '#f97316' }}> · some days hit the message limit — spans there may be cut short</span>}
             </div>
