@@ -85,7 +85,7 @@ function Addresses({ opts, canEdit, canDelete, onError }) {
   const geofences = opts?.geofences ?? []
 
   async function save() {
-    setBusy(true); setErrs({})
+    setBusy(true); setErrs({}); onError(null)
     try {
       const g = edit.arrivalType === 'GEOFENCE' ? geofences.find(x => x.id === edit.geofenceId) : null
       const pos = g ? (g.shape === 'CIRCLE' ? { lat: g.centerLat, lng: g.centerLng, radiusM: Math.round(g.radius) } : { lat: g.points.reduce((a, p) => a + p.lat, 0) / g.points.length, lng: g.points.reduce((a, p) => a + p.lng, 0) / g.points.length }) : {}
@@ -258,7 +258,7 @@ function Forms({ canEdit, canDelete, onError }) {
   const setField = (i, patch) => setEdit(x => ({ ...x, fields: x.fields.map((f, k) => (k === i ? { ...f, ...patch } : f)) }))
   const move = (i, d) => setEdit(x => { const f = [...x.fields]; const j = i + d; if (j < 0 || j >= f.length) return x; [f[i], f[j]] = [f[j], f[i]]; return { ...x, fields: f } })
   async function save() {
-    setBusy(true); setErrs({})
+    setBusy(true); setErrs({}); onError(null)
     try {
       await saveForm({ name: edit.name, fields: edit.fields.map(f => ({ ...f, options: typeof f.options === 'string' ? f.options.split(',') : f.options })) }, edit.id)
       setEdit(null); load()
