@@ -456,12 +456,26 @@ async function fetchUffizioMonth(ids, year, month, signal) {
   return { byDevice, capped }
 }
 
-/** Real mode: the server's derivation of every Uffizio vehicle in scope (null when it cannot answer). */
-async function uffizioFromServer(year, month) {
+/** Uffizio vehicles per /api/reports/uffizio-daywise request (the server reads each one's month). */
+export const UFFIZIO_DAYWISE_BATCH = 50
+
+/**
+ * Real mode: the server's derivation of the given Uffizio vehicles ("uffizio:<id>"), asked
+ * for by id in batches, so a report of a few vehicles does not make the server read the
+ * month of every one in scope (null when it cannot answer).
+ */
+export async function uffizioFromServer(year, month, ids) {
   try {
-    const data = await apiGet('/api/reports/uffizio-daywise', { year, month })
-    if (!data || !Array.isArray(data.devices)) return null
-    return { derived: new Map(data.devices.map(d => [d.deviceId, d])), capped: !!data.capped }
+    const vehicleIds = ids.map(id => String(id).slice('uffizio:'.length))
+    const derived = new Map()
+    let capped = false
+    for (let i = 0; i < vehicleIds.length; i += UFFIZIO_DAYWISE_BATCH) {
+      const data = await apiGet('/api/reports/uffizio-daywise', { year, month, vehicleIds: vehicleIds.slice(i, i + UFFIZIO_DAYWISE_BATCH).join(',') })
+      if (!data || !Array.isArray(data.devices)) return null
+      for (const d of data.devices) derived.set(d.deviceId, d)
+      if (data.capped) capped = true
+    }
+    return { derived, capped }
   } catch {
     return null
   }
@@ -493,7 +507,7 @@ function loadUffizioMonth(deviceIds, year, month, opts = {}) {
     for (const id of ids) derived.set(id, deriveUffizioMonth(byDevice.get(id) ?? [], year, month))
     return { derived, capped }
   })
-  entry.promise = (IS_REAL ? uffizioFromServer(year, month) : Promise.resolve(null))
+  entry.promise = (IS_REAL ? uffizioFromServer(year, month, ids) : Promise.resolve(null))
     .then(server => {
       entry.fromServer = !!server
       return server ? { derived: pick(server.derived), capped: server.capped } : inBrowser()

@@ -70,10 +70,15 @@ async function vehicleMonth(vehicleId, year, month, nowSec) {
   return value
 }
 
-/** GET /api/reports/uffizio-daywise?year&month — every Uffizio vehicle the account may see. */
-export async function uffizioDaywise(scope, year, month, nowSec = Math.floor(Date.now() / 1000)) {
+/**
+ * GET /api/reports/uffizio-daywise?year&month[&vehicleIds=a,b] — every Uffizio vehicle the
+ * account may see, or only those of `vehicleIds` (a report's selection): each is a month
+ * of samples read one after the other, so a Super Admin's ~300 must not be read for a
+ * report of three.
+ */
+export async function uffizioDaywise(scope, year, month, nowSec = Math.floor(Date.now() / 1000), vehicleIds = null) {
   const vehicles = await prisma.vehicle.findMany({
-    where: scopedWhere('vehicle', scope, { dataSource: 'UFFIZIO' }),
+    where: scopedWhere('vehicle', scope, { dataSource: 'UFFIZIO', ...(vehicleIds ? { id: { in: vehicleIds } } : {}) }),
     select: { id: true },
     orderBy: { id: 'asc' },
   })

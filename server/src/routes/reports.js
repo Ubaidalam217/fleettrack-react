@@ -53,13 +53,18 @@ router.get(
  * The Uffizio vehicles' months (client, 2026-11-26), from their own samples
  * (lib/uffizioReports.js), scoped like every vehicle read.
  */
+// Optional: only these vehicles (ids, comma separated), the report's selection.
+const uffizioMonthQuery = monthQuery.extend({
+  vehicleIds: z.string().trim().regex(/^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$/).max(4000).optional(),
+})
+
 router.get(
   '/uffizio-daywise',
-  validate(monthQuery, 'query'),
+  validate(uffizioMonthQuery, 'query'),
   asyncHandler(async (req, res) => {
-    const { year, month } = req.validatedQuery
+    const { year, month, vehicleIds } = req.validatedQuery
     res.set('Cache-Control', 'no-store')
-    res.json({ data: await uffizioDaywise(req.scope, year, month) })
+    res.json({ data: await uffizioDaywise(req.scope, year, month, undefined, vehicleIds ? vehicleIds.split(',') : null) })
   })
 )
 

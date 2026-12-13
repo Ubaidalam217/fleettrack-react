@@ -64,6 +64,21 @@ describe('GET /api/reports/uffizio-daywise', () => {
     expect(mine.body.data.devices.map(x => x.deviceId)).toEqual([`uffizio:${veh.id}`])
   })
 
+  it('reads only the vehicles asked for when vehicleIds is given', async () => {
+    const two = await prisma.vehicle.create({
+      data: { bgId: fx.bgA2.id, imei: '359990000000102', plateNo: 'ZZ 7002 Q9', dataSource: 'UFFIZIO', uffizioName: 'ZZ 7002 Q9' },
+    })
+    const all = await request(app).get('/api/reports/uffizio-daywise?year=2026&month=10').set(auth(fx.tokens.superAdmin))
+    expect(all.body.data.devices.map(d => d.deviceId).sort()).toEqual([`uffizio:${veh.id}`, `uffizio:${two.id}`].sort())
+    const one = await request(app).get(`/api/reports/uffizio-daywise?year=2026&month=10&vehicleIds=${veh.id}`).set(auth(fx.tokens.superAdmin))
+    expect(one.body.data.devices.map(d => d.deviceId)).toEqual([`uffizio:${veh.id}`])
+    expect(one.body.data.devices[0].totalKm).toBeCloseTo(20, 6)
+    // Out of scope stays out, whatever is asked for.
+    const other = await request(app).get(`/api/reports/uffizio-daywise?year=2026&month=10&vehicleIds=${veh.id}`).set(auth(fx.tokens.bgUserA1a))
+    expect(other.body.data.devices).toEqual([])
+    expect((await request(app).get('/api/reports/uffizio-daywise?year=2026&month=10&vehicleIds=a;b').set(auth(fx.tokens.superAdmin))).status).toBe(400)
+  })
+
   it('rejects a bad month', async () => {
     expect((await request(app).get('/api/reports/uffizio-daywise?year=2026&month=13').set(auth(fx.tokens.superAdmin))).status).toBe(400)
   })

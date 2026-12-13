@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadDaywiseMonth, fetchDaywiseMonth, uaeDayStart } from './daywise'
+import { loadDaywiseMonth, fetchDaywiseMonth, uaeDayStart, uffizioFromServer, UFFIZIO_DAYWISE_BATCH } from './daywise'
+import { IS_REAL } from '../data/mode'
 
 // The Daywise loaders read an Uffizio vehicle's month from our own copy of its
 // samples (never Flespi). Invented ids and data only.
@@ -47,5 +48,21 @@ describe('Daywise months of Uffizio vehicles', () => {
     const { byDevice, capped } = await fetchDaywiseMonth(['uffizio:v-b'], 2026, 10)
     expect(byDevice.get('uffizio:v-b')).toHaveLength(1)
     expect(capped).toBe(true)
+  })
+})
+
+describe.runIf(IS_REAL)('the server month of Uffizio vehicles', () => {
+  it('asks for the chosen vehicles only, in batches, and puts the answers together', async () => {
+    const urls = []
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      urls.push(String(url))
+      const ids = decodeURIComponent(/vehicleIds=([^&]+)/.exec(String(url))[1]).split(',')
+      return json({ data: { year: 2026, month: 10, capped: false, devices: ids.map(id => ({ deviceId: `uffizio:${id}`, totalKm: 1 })) } })
+    }))
+    const ids = Array.from({ length: UFFIZIO_DAYWISE_BATCH + 3 }, (_, i) => `uffizio:v${i}`)
+    const r = await uffizioFromServer(2026, 10, ids)
+    expect(urls).toHaveLength(2)
+    expect(urls.every(u => u.includes('/api/reports/uffizio-daywise') && u.includes('vehicleIds='))).toBe(true)
+    expect([...r.derived.keys()]).toEqual(ids)
   })
 })
