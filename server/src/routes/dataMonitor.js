@@ -17,7 +17,8 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { asyncHandler, forbidden } from '../lib/http.js'
-import { isSuperAdmin, ROLES } from '../lib/scope.js'
+import prisma from '../prisma.js'
+import { isSuperAdmin, ROLES, vehicleWhere, userWhere } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
 import { SETTINGS_SPEC, DEFAULT_SETTINGS, getSettings, saveSettings } from '../lib/trafficMonitor.js'
 import { devicesView, requestsView } from '../lib/dataMonitor.js'
@@ -48,10 +49,26 @@ const send = (res, data) => {
   res.json({ data })
 }
 
-router.get('/devices', asyncHandler(async (_req, res) => send(res, await devicesView())))
-router.get('/requests', asyncHandler(async (_req, res) => send(res, await requestsView())))
+/**
+ * What a Group Global Admin may see: the trackers of its own vehicles and the
+ * calls of its own users. Without this the page listed every tracker of every
+ * GGB (the hidden fuel GGB included) and every user's e-mail. A Super Admin
+ * gets null — everything.
+ */
+async function visibleTo(scope) {
+  if (isSuperAdmin(scope)) return null
+  const [vehicles, users] = await Promise.all([
+    prisma.vehicle.findMany({ where: vehicleWhere(scope), select: { imei: true } }),
+    prisma.user.findMany({ where: userWhere(scope), select: { id: true } }),
+  ])
+  return { imeis: new Set(vehicles.map(v => v.imei).filter(Boolean)), userIds: new Set(users.map(u => u.id)) }
+}
+
+router.get('/devices', asyncHandler(async (req, res) => send(res, await devicesView(Date.now(), { only: await visibleTo(req.scope) }))))
+router.get('/requests', asyncHandler(async (req, res) => send(res, await requestsView(Date.now(), { only: await visibleTo(req.scope) }))))
 router.get('/settings', (_req, res) => send(res, { settings: getSettings(), defaults: DEFAULT_SETTINGS, spec: SETTINGS_SPEC }))
-router.put('/settings', validate(settingsBody), asyncHandler(async (req, res) => {
+// The thresholds apply to every account's trackers, so only a Super Admin changes them.
+router.put('/settings', (req, _res, next) => next(isSuperAdmin(req.scope) ? undefined : forbidden('Only a Super Admin can change the thresholds')), validate(settingsBody), asyncHandler(async (req, res) => {
   const settings = await saveSettings(req.body)
   send(res, { settings, defaults: DEFAULT_SETTINGS, spec: SETTINGS_SPEC })
 }))

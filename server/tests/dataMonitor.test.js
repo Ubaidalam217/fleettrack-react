@@ -21,7 +21,7 @@ const T = await import('../src/lib/telemetry.js')
 const TM = await import('../src/lib/trafficMonitor.js')
 const DM = await import('../src/lib/dataMonitor.js')
 const flespi = await import('../src/lib/flespi.js')
-const { runAsJob } = await import('../src/lib/requestSource.js')
+const { runAsJob, tagUserSource } = await import('../src/lib/requestSource.js')
 import { auth, resetDb, seedFixture } from './factories.js'
 
 const app = createApp()
@@ -464,6 +464,26 @@ describe('/api/data-monitor', () => {
     expect(second).toMatchObject({ deviceId: 502, status: 'normal', recommendation: null })
     expect(second.lastHour.avgIntervalSec).toBe(30)
     expect(res.body.data.totals).toMatchObject({ overload: 1, normal: 1 })
+  })
+
+  it('shows a GGB admin only its own trackers and users, and keeps the thresholds for a Super Admin', async () => {
+    const t = Math.floor(Date.now() / MIN) * MIN + 1000
+    feed(501, { startMs: t - 5 * MIN, minutes: 5, perMinute: 2 }) // v1, GGB A
+    feed(508, { startMs: t - 5 * MIN, minutes: 5, perMinute: 2, ident: '863071011234508' }) // v8, GGB B
+    await DM.monitorTick(t)
+    const ids = async who => (await request(app).get('/api/data-monitor/devices').set(auth(fx.tokens[who]))).body.data.devices.map(d => d.deviceId).sort()
+    expect(await ids('superAdmin')).toEqual([501, 508])
+    expect(await ids('ggbAdminA')).toEqual([501])
+    expect(await ids('ggbAdminB')).toEqual([508])
+    const asUser = (u, fn) => tagUserSource({ user: u }, null, fn)
+    asUser(fx.users.bgUserB1a, () => TM.recordFlespiCall({ method: 'GET', path: '/gw/devices/508/messages', status: 200, bytes: 10 }))
+    asUser(fx.users.bgUserA1a, () => TM.recordFlespiCall({ method: 'GET', path: '/gw/devices/501/messages', status: 200, bytes: 10 }))
+    const reqA = (await request(app).get('/api/data-monitor/requests').set(auth(fx.tokens.ggbAdminA))).body.data
+    expect(reqA.bySource.map(r => r.label)).toEqual([fx.users.bgUserA1a.email])
+    expect(JSON.stringify(reqA)).not.toContain(fx.users.bgUserB1a.email)
+    expect(reqA.byDevice.map(d => d.key)).not.toContain('508')
+    const put = await request(app).put('/api/data-monitor/settings').set(auth(fx.tokens.ggbAdminA)).send({ rateFloorPerHour: 1000 })
+    expect(put.status).toBe(403)
   })
 
   it('saves thresholds within their ranges', async () => {

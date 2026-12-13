@@ -586,7 +586,8 @@ export default function DataMonitor(props) {
         <div className="dm">
           <div className="dm-bar">
             <div className="dm-tabs" role="tablist" aria-label="Device Data Monitor">
-              {TABS.map(t => (
+              {/* The thresholds apply to every account's trackers: a Super Admin's to change. */}
+              {TABS.filter(t => t.id !== 'thresholds' || user?.role === 'SUPER_ADMIN').map(t => (
                 <button key={t.id} type="button" role="tab" className="dm-tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
                   <t.icon size={14} aria-hidden="true" />{t.label}
                   {t.id === 'devices' && overload > 0 && <span className="dm-badge" aria-label={`${overload} in overload`}>{overload}</span>}
@@ -605,7 +606,7 @@ export default function DataMonitor(props) {
           </div>
           {tab === 'devices' && <DevicesTab q={devices} />}
           {tab === 'requests' && <RequestsTab q={requests} />}
-          {tab === 'thresholds' && <ThresholdsTab push={push} />}
+          {tab === 'thresholds' && user?.role === 'SUPER_ADMIN' && <ThresholdsTab push={push} />}
         </div>
       )}
       <ToastStack toasts={toasts} onDismiss={dismiss} />
