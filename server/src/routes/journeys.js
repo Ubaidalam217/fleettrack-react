@@ -819,6 +819,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const j = await loadJourney(req, { full: false })
     assertApprover(req, j)
+    // As on sending: a start long gone would be Scheduled but never watched (the engine gives up), then force closed.
+    if (j.plannedStart.getTime() < Date.now() - 6 * 3600 * 1000) throw badRequest('This journey was planned for the past — the planner must change its start time first')
     if (j.driverId) await checkDriver(await prisma.driver.findUnique({ where: { id: j.driverId } }), j.plannedStart)
     const row = await withVehicleCheck({ ...j, excludeId: j.id }, tx => tx.journey.update({
       where: { id: j.id },

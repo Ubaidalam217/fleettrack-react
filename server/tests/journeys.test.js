@@ -218,6 +218,15 @@ describe('HSE approval and one vehicle, one journey', () => {
     expect(res.body.error.message).toMatch(/suspended/)
   })
 
+  it('does not approve a journey whose start is long gone (it would never be watched)', async () => {
+    const c = await post('/api/journeys', fx.tokens.bgUserA1a, body(fx.vehicles.v1.id, { submit: true }))
+    await prisma.journey.update({ where: { id: c.body.data.id }, data: { plannedStart: new Date(Date.now() - 2 * 86_400_000), expectedArrival: new Date(Date.now() - 2 * 86_400_000 + 4 * HOUR) } })
+    const res = await post(`/api/journeys/${c.body.data.id}/approve`, approver.token)
+    expect(res.status).toBe(400)
+    expect(res.body.error.message).toMatch(/planned for the past/)
+    expect((await prisma.journey.findUnique({ where: { id: c.body.data.id } })).approvalStatus).toBe('PENDING')
+  })
+
   it('a change of plan after approval goes back to HSE; a new name does not', async () => {
     const c = await post('/api/journeys', fx.tokens.bgUserA1a, body(fx.vehicles.v1.id, { submit: true }))
     const id = c.body.data.id
