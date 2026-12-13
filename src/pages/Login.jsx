@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import proudOfUae from '../assets/proud-of-uae.webp'
 import proudOfUaeDark from '../assets/proud-of-uae-dark.webp'
-import { useNavigate, Navigate } from 'react-router-dom'
+import { useNavigate, Navigate, useLocation } from 'react-router-dom'
 import { setCurrentUser } from '../services/authUser'
 import { IS_REAL } from '../data/mode'
 import { login as realLogin, useSession, PHASE } from '../data/session'
 import { errorMessage } from '../data/http'
+import { afterLoginPath } from '../utils/afterLoginPath'
 
 const PHASE_ANON = PHASE.ANON
 const PHASE_LOADING = PHASE.LOADING
@@ -28,6 +29,9 @@ const VALID_CREDENTIALS = [
 export default function Login() {
   const navigate = useNavigate()
   const session  = useSession()
+  const location = useLocation()
+  const target   = afterLoginPath(location.state?.from)
+  const [forgotOpen, setForgotOpen] = useState(false)
 
   const [email,        setEmail]        = useState('')
   const [password,     setPassword]     = useState('')
@@ -49,12 +53,11 @@ export default function Login() {
 
     if (IS_REAL) {
       try {
-        await realLogin(email.trim(), password)
-        // Where to go next is not decided here. If the account is still on the
-        // password it was handed, AuthGate renders the change-password screen over
-        // whatever route this lands on — so this navigate is just "somewhere
-        // inside the app" rather than a decision about first-login state.
-        navigate('/dashboard')
+        await realLogin(email.trim(), password, remember)
+        // If the account is still on the password it was handed, AuthGate renders
+        // the change-password screen over whatever route this lands on — so this
+        // is only "where they were headed", not a decision about first-login state.
+        navigate(target, { replace: true })
       } catch (err) {
         setError(errorMessage(err, 'Invalid email or password. Please try again.'))
         setLoading(false)
@@ -88,7 +91,7 @@ export default function Login() {
    * destination, which is the screen that account actually needs.
    */
   if (IS_REAL && session.phase !== PHASE_ANON && session.phase !== PHASE_LOADING) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={target} replace />
   }
 
   return (
@@ -229,15 +232,22 @@ export default function Login() {
                 <label htmlFor="login-pw" style={{ fontSize: 13, fontWeight: 600, color: 'var(--c-text1)' }}>
                   Password
                 </label>
-                <a
-                  href="#"
+                <button
+                  type="button"
                   className="l-fp"
-                  style={{ fontSize: 12, color: 'var(--ft-accent)', fontWeight: 600, textDecoration: 'none' }}
-                  onClick={e => e.preventDefault()}
+                  aria-expanded={forgotOpen}
+                  aria-controls="login-forgot"
+                  style={{ fontSize: 12, color: 'var(--ft-accent)', fontWeight: 600, textDecoration: 'none', background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }}
+                  onClick={() => setForgotOpen(o => !o)}
                 >
                   Forgot Password?
-                </a>
+                </button>
               </div>
+              {forgotOpen && (
+                <div id="login-forgot" role="status" style={{ fontSize: 12.5, color: 'var(--c-text2)', lineHeight: 1.5, marginBottom: 10, padding: '9px 12px', borderRadius: 10, background: 'color-mix(in srgb, var(--ft-accent) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--ft-accent) 22%, transparent)' }}>
+                  Ask your company administrator to reset your password. You will be asked to choose a new one when you next sign in.
+                </div>
+              )}
               <div style={{ position: 'relative' }}>
                 <svg
                   style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: pwFocused ? 'var(--ft-accent)' : 'var(--c-text3)', transition: 'color .2s' }}
