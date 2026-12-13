@@ -923,6 +923,9 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
   const tagDriverFor = (v, tagDriver) => (tagDriver && inFleet(v, tagDriver.bgId) ? tagDriver : v.driver)
 
   const stateOf = new Map(states.map(r => [`${r.alertId}|${r.subject}`, r.state]))
+  const alertById = new Map(alerts.map(a => [a.id, a]))
+  /** "<alertId>|d:<deviceId>" of every tracker a rule covers this pass. */
+  const covered = new Set()
   const changed = []
   const events = []
   const closes = []
@@ -1068,6 +1071,33 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
         lat: num(tel.lat), lng: num(tel.lng),
       })
     }
+    for (const v of targets) {
+      const deviceId = deviceByImei.get(digits(v.imei))
+      if (deviceId !== undefined) covered.add(`${alert.id}|d:${deviceId}`)
+    }
+  }
+
+  // A tracker the rule no longer covers — its vehicle moved to another BG, was
+  // muted, taken off the rule's list, or removed — ends the violation it had
+  // open, rather than leaving that event "still going on" for ever: closed
+  // (read off the messages where they show it) and its state dropped. Only a
+  // tracker the platform still lists, so a failed device read closes nothing.
+  const knownDevices = new Set(deviceByImei.values())
+  for (const st of states) {
+    const alert = alertById.get(st.alertId)
+    if (!alert || HARSH_KIND[alert.type] || !st.subject.startsWith('d:') || covered.has(`${st.alertId}|${st.subject}`)) continue
+    const deviceId = Number(st.subject.slice(2))
+    if (!knownDevices.has(deviceId)) continue
+    const s = st.state ?? {}
+    const lastTs = Math.min(num(telemetry.get(deviceId)?.ts) ?? now, now)
+    const ends = []
+    if (s.ep && num(s.ep.at) !== null) ends.push({ at: s.ep.at, since: s.ep.since, endTs: Math.max(num(s.ep.since) ?? lastTs, lastTs), peak: s.ep.peak })
+    for (const z of Object.values(s.zones ?? {})) {
+      if (z?.fired && num(z.at) !== null) ends.push({ at: z.at, since: z.since, endTs: Math.max(z.since, num(z.lastTs) ?? lastTs), peak: z.peak })
+    }
+    if (!ends.length) continue
+    for (const end of ends) closes.push({ alert, deviceId, ...end })
+    changed.push({ alertId: st.alertId, subject: st.subject, state: {} })
   }
 
   if (changed.length) {

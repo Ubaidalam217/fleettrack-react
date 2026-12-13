@@ -644,6 +644,24 @@ describe('violation episodes', () => {
     expect(row).toMatchObject({ durationSec: 360, peakValue: null })
   })
 
+  it('a vehicle moved to another BG mid-violation: the old BG’s event is closed, not left going on', async () => {
+    await overspeedRule(fx.bgA1a.id)
+    const at = (ts, speed) => ({ 101: { 'position.speed': speed, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: ts } })
+    telemetry = at(NOW - 20, 142)
+    const [opened] = await runAlertPass(NOW)
+    expect(opened).toMatchObject({ bgId: fx.bgA1a.id, endedAt: null })
+    // Moved to Desert Rose while still speeding: Al Habtoor's rule no longer covers it.
+    await prisma.vehicle.update({ where: { id: fx.vehicles.v1.id }, data: { bgId: fx.bgA1b.id, branchId: null } })
+    telemetry = at(NOW + 40, 150)
+    expect(await runAlertPass(NOW + 60)).toHaveLength(0)
+    const row = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(row.endedAt).not.toBeNull()
+    expect(row.durationSec).toBeGreaterThanOrEqual(0)
+    expect(await prisma.alertState.findMany({ where: { alertId: opened.alertId, subject: 'd:101' } })).toEqual([
+      expect.objectContaining({ state: {} }),
+    ])
+  })
+
   it('a tracker without the flag never raises Tamper', async () => {
     await prisma.alert.create({ data: { name: 'Tamper', type: 'tamper', bgId: fx.bgA1a.id, severity: 'High', params: {}, allVehicles: true } })
     telemetry = { 101: { 'position.speed': 40, timestamp: NOW - 20 } }
