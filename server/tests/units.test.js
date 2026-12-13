@@ -13,6 +13,7 @@ import {
   imeiField,
   jsonObject,
   jsonValue,
+  optionalDate,
   optionalEmail,
   optionalId,
   optionalNumber,
@@ -147,6 +148,15 @@ describe('field normalisers', () => {
     expect(optionalNumber().parse(45)).toBe(45)
     expect(optionalNumber().parse('0')).toBe(0) // not null — 0°C is a real bound
     expect(optionalNumber().safeParse('warm').success).toBe(false)
+  })
+
+  it('refuses a calendar date that does not exist instead of rolling it into the next month', () => {
+    expect(optionalDate().parse('2027-03-31')).toEqual(new Date('2027-03-31T00:00:00Z'))
+    expect(optionalDate().parse('2028-02-29')).toEqual(new Date('2028-02-29T00:00:00Z'))
+    expect(optionalDate().parse('')).toBeNull()
+    for (const bad of ['2026-02-31', '2027-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '31-12-2026']) {
+      expect(optionalDate().safeParse(bad).success, bad).toBe(false)
+    }
   })
 })
 

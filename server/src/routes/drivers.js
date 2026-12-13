@@ -554,7 +554,7 @@ const incidentSchema = z.object({
   description: optionalText(1000),
   cost: z.union([z.number(), z.string(), z.null()]).default(null)
     .transform(v => (v === null || v === '' ? null : Number(v)))
-    .refine(v => v === null || (Number.isFinite(v) && v >= 0), 'Must be a number'),
+    .refine(v => v === null || (Number.isFinite(v) && v >= 0), 'Enter an amount of 0 or more'),
 })
 const publicIncident = i => ({ ...i, date: day(i.date) })
 

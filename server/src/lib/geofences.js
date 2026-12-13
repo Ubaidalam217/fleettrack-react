@@ -120,10 +120,14 @@ export function assertValidGeometry({ shape, points, centerLat, centerLng, radiu
   }
 }
 
-/** Throws 409 if another geofence in the same BG already uses this name. */
+/**
+ * Throws 409 if another geofence in the same BG already uses this name. Capitals
+ * do not make a new name: "Depot" and "depot" side by side in an alert's zone
+ * picker cannot be told apart.
+ */
 export async function assertNameFree(bgId, name, exceptId = null) {
   const clash = await prisma.geofence.findFirst({
-    where: { bgId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    where: { bgId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   })
   if (clash) {

@@ -102,6 +102,12 @@ export function apiFieldErrors(err) {
   return Object.keys(out).length ? out : null
 }
 
+/** "validTo" / "vehicle_ids.0" → "Valid to" / "Vehicle ids": a server field name a person can read. */
+export function fieldLabel(key) {
+  const words = String(key).split('.')[0].replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim().toLowerCase()
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Value'
+}
+
 /**
  * The standard failure handling for a page's submit/delete.
  *
@@ -111,10 +117,17 @@ export function handleApiError(err, { push, setErrors } = {}) {
   const fields = apiFieldErrors(err)
   if (fields && setErrors) setErrors(prev => ({ ...prev, ...fields }))
 
-  const message =
+  let message =
     err instanceof ApiError
       ? err.message
       : (err?.message ?? 'Something went wrong')
+
+  // With no form to annotate (a tab's small add row, say), a bare "Validation
+  // failed" tells the user nothing: name the first field and what is wrong with it.
+  if (fields && !setErrors && /^validation failed$/i.test(message)) {
+    const [key, text] = Object.entries(err.details)[0]
+    message = `${fieldLabel(key)}: ${text}`
+  }
 
   // Toast even when a field was annotated: a 409 on a field that is scrolled out
   // of view would otherwise look like the Save button simply did nothing.

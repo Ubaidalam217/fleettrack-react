@@ -259,6 +259,15 @@ describe('unique name per BG', () => {
     expect(res.body.error.details.name).toBeTruthy()
   })
 
+  it('treats a name that differs only in capitals as the same name', async () => {
+    await request(app).post('/api/geofences').set(auth(fx.tokens.bgUserA1a)).send({ ...polygonBody(), bgId: fx.bgA1a.id })
+    const res = await request(app)
+      .post('/api/geofences')
+      .set(auth(fx.tokens.bgUserA1a))
+      .send({ ...polygonBody({ name: '  kizad YARD ' }), bgId: fx.bgA1a.id })
+    expect(res.status).toBe(409)
+  })
+
   it('allows the same name in a different BG', async () => {
     await seedGeofence(fx.bgA1a.id, { name: 'Main Gate' })
     const res = await request(app)

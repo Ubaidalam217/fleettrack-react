@@ -107,6 +107,10 @@ function nextExpiry(d) {
   return dated.sort((a, b) => a.date.localeCompare(b.date))[0]
 }
 
+// A long name (up to 120 characters) is cut with an ellipsis, so it cannot push
+// the other columns off the table; the full name is in the tooltip.
+const NAME_CELL = { fontWeight: 700, color: 'var(--c-text1)', display: 'inline-block', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle' }
+
 // A function of the vehicle lookup rather than a constant, so the Vehicle column
 // re-renders when a vehicle is renamed on its own page.
 const columnsFor = vehicleById => [
@@ -117,7 +121,7 @@ const columnsFor = vehicleById => [
     render: row => (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <Avatar driver={row} />
-        <span style={{ fontWeight: 700, color: 'var(--c-text1)' }}>{row.name}</span>
+        <span title={row.name} style={NAME_CELL}>{row.name}</span>
       </span>
     ),
   },
@@ -173,7 +177,7 @@ const removedColumnsFor = ({ canWrite, onRestore }) => [
     render: row => (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <Avatar driver={row} />
-        <span style={{ fontWeight: 700, color: 'var(--c-text1)' }}>{row.name}</span>
+        <span title={row.name} style={NAME_CELL}>{row.name}</span>
       </span>
     ),
   },

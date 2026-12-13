@@ -176,6 +176,25 @@ describe('Reminder Status, Mark done and history', () => {
     expect((await request(app).get('/api/reminders/acks').set(auth(fx.tokens.bgUserB1a))).body.data).toHaveLength(0)
     expect((await request(app).post('/api/reminders/ack').set(auth(fx.tokens.subUserA1a)).send({ ruleId: rule.id, vehicleId: fx.vehicles.v1.id })).status).toBe(403)
   })
+
+  it('takes "today" as the UAE day: marked done at 01:30 in the UAE, while the UTC date is still yesterday', async () => {
+    telemetry = { 101: { 'vehicle.mileage': 50000, timestamp: Math.floor(Date.now() / 1000) - 30 } }
+    const rule = (await post(ruleBody())).body.data
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-13T21:30:00Z') }) // 14 Dec, 01:30 UAE
+    try {
+      const ok = await request(app).post('/api/reminders/ack').set(auth(fx.tokens.bgUserA1a))
+        .send({ ruleId: rule.id, vehicleId: fx.vehicles.v1.id, doneAt: '2026-12-14' })
+      expect(ok.status).toBe(201)
+      const ahead = await request(app).post('/api/reminders/ack').set(auth(fx.tokens.bgUserA1a))
+        .send({ ruleId: rule.id, vehicleId: fx.vehicles.v1.id, doneAt: '2026-12-15' })
+      expect(ahead.status).toBe(400)
+      const plain = await request(app).post('/api/reminders/ack').set(auth(fx.tokens.bgUserA1a))
+        .send({ ruleId: rule.id, vehicleId: fx.vehicles.v1.id })
+      expect(plain.body.data.doneAt).toBe('2026-12-14')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('runReminderPass', () => {

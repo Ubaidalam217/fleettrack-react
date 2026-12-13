@@ -74,6 +74,7 @@ const today = () => new Date().toLocaleDateString('en-CA')
 const aed = n => `AED ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const fmtSize = n => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 const MAX_BILL_BYTES = 5 * 1024 * 1024
+const BILL_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 
 function emptyExpense(companyId = '') {
   return {
@@ -267,12 +268,12 @@ export default function Expense(props) {
           handleApiError(err, { push })
         }
       }
-      let failed = 0
+      const failed = []
       for (const f of staged) {
-        try { await uploadExpenseBill(row.id, { fileName: f.name, data: await fileToBase64(f) }) } catch { failed += 1 }
+        try { await uploadExpenseBill(row.id, { fileName: f.name, data: await fileToBase64(f) }) } catch (err) { failed.push(`${f.name} (${err?.message || 'failed'})`) }
       }
       push(`${draft.type} expense ${draft.id ? 'updated' : 'added'}`, { tone: 'success' })
-      if (failed) push(`${failed} bill${failed === 1 ? '' : 's'} could not be uploaded`, { tone: 'error' })
+      if (failed.length) push(`Bill not uploaded: ${failed.join(', ')}. Open the expense to add it again.`, { tone: 'error' })
       closeForm()
       reload()
     } catch (err) {
@@ -294,6 +295,8 @@ export default function Expense(props) {
     if (billRef.current) billRef.current.value = ''
     if (!file) return
     if (file.size > MAX_BILL_BYTES) { push('The file is too large (max 5 MB)', { tone: 'error' }); return }
+    // Told now, not after Save: the server takes only these.
+    if (!BILL_TYPES.includes(file.type)) { push(`${file.name}: upload a PDF, JPEG, PNG or WebP file`, { tone: 'error' }); return }
     if (!draft.id) { setStaged(s => [...s, file].slice(0, MAX_BILLS)); return }
     try {
       const bill = await uploadExpenseBill(draft.id, { fileName: file.name, data: await fileToBase64(file) })
@@ -462,7 +465,7 @@ export default function Expense(props) {
               {text('referenceNo', 'Reference number', { placeholder: 'INV-10425', max: 60 })}
               {draft.type === 'Fuel' && (
                 <>
-                  {text('fuelSource', 'Fuel source', { placeholder: 'Fuel card', max: 40, list: 'exp-fuel-sources' })}
+                  {text('fuelSource', 'Fuel paid by', { placeholder: 'Fuel card', max: 40, list: 'exp-fuel-sources' })}
                   <datalist id="exp-fuel-sources">{FUEL_SOURCES.map(s => <option key={s} value={s} />)}</datalist>
                 </>
               )}

@@ -264,7 +264,7 @@ export default function FuelCalibrationDialog({ vehicles, initialIds = [], curre
 
                 {input.points.length > 0 && (
                   <div style={{ marginTop: 14 }}>
-                    <div className="fc-lbl">Preview — {check?.points.length ?? 0} points{check?.direction ? `, voltage ${check.direction === 'rising' ? 'rises' : 'falls'} as the tank fills` : ''}</div>
+                    <div className="fc-lbl">Preview — {check?.points.length ?? 0} point{(check?.points.length ?? 0) === 1 ? '' : 's'}{check?.direction ? `, voltage ${check.direction === 'rising' ? 'rises' : 'falls'} as the tank fills` : ''}</div>
                     <FuelLineChart
                       height={180}
                       showDots
