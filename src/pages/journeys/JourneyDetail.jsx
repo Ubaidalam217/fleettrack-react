@@ -32,10 +32,12 @@ const FAIL_TYPES = new Set(['OFF_ROUTE', 'UNPLANNED_STOP', 'SKIPPED_STOP', 'BREA
 /** Compliance: on-time departures/arrivals and clean checks, of everything judged. */
 function compliance(j) {
   let checks = 0, pass = 0
-  for (const e of j.events) {
-    if (/^(ARRIVE|DEPART)_/.test(e.type)) { checks++; if (e.type.endsWith('ON_TIME')) pass++ }
-    else if (FAIL_TYPES.has(e.type)) checks++
+  // The stops' own timings: the engine's arrivals and departures, and also a
+  // check-in by the driver or the office (those record no ARRIVE_* event).
+  for (const s of j.stops) {
+    for (const t of [s.arriveTiming, s.departTiming]) if (t) { checks++; if (t === 'ON_TIME') pass++ }
   }
+  for (const e of j.events) if (FAIL_TYPES.has(e.type)) checks++
   if (j.approvalStatus === 'APPROVED') { checks++; pass++ }
   return { checks, pass, pct: checks ? Math.round((pass / checks) * 100) : null }
 }
