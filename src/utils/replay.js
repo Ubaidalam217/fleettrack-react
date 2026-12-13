@@ -183,6 +183,8 @@ export async function fetchUffizioMessages(deviceId, fromTs, toTs, { onStatus, s
 
 /** Days fetched at once by fetchFleetMessages. */
 const FLEET_CONCURRENCY = 4
+/** Uffizio vehicles read at once by fetchFleetMessages (one request each). */
+export const UFFIZIO_FLEET_CONCURRENCY = 4
 
 /**
  * fetchDeviceMessages for a whole fleet: ONE request per day for every device.
@@ -204,9 +206,19 @@ export async function fetchFleetMessages(deviceIds, fromTs, toTs, opts = {}) {
   const uffizio = deviceIds.filter(isUffizioId)
   if (uffizio.length) {
     const flespiIds = deviceIds.filter(id => !isUffizioId(id))
-    const [rest, ...own] = await Promise.all([
+    // A few at a time: a company with hundreds of them would otherwise fire
+    // hundreds of requests at once and starve the API's database pool.
+    const own = new Array(uffizio.length)
+    let next = 0
+    const worker = async () => {
+      for (let i = next++; i < uffizio.length; i = next++) {
+        if (signal?.aborted) throw abortError()
+        own[i] = await fetchUffizioMessages(uffizio[i], fromTs, toTs, { signal })
+      }
+    }
+    const [rest] = await Promise.all([
       fetchFleetMessages(flespiIds, fromTs, toTs, opts),
-      ...uffizio.map(id => fetchUffizioMessages(id, fromTs, toTs, { signal })),
+      ...Array.from({ length: Math.min(UFFIZIO_FLEET_CONCURRENCY, uffizio.length) }, worker),
     ])
     uffizio.forEach((id, i) => rest.set(id, own[i]))
     return rest

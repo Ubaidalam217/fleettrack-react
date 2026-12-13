@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchDeviceMessages, fetchFleetMessages } from './replay'
+import { fetchDeviceMessages, fetchFleetMessages, UFFIZIO_FLEET_CONCURRENCY } from './replay'
 
 // The message readers send an Uffizio vehicle to our own copy, never to Flespi.
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -34,5 +34,22 @@ describe('Uffizio vehicles in the message readers', () => {
     expect(flespi).toHaveLength(1)
     expect(flespi[0]).toContain('/gw/devices/101,102/messages')
     expect(flespi[0]).not.toContain('uffizio')
+  })
+
+  it('reads a large Uffizio fleet a few vehicles at a time, every one of them', async () => {
+    let inFlight = 0
+    let peak = 0
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise(r => setTimeout(r, 1))
+      inFlight--
+      const id = /uffizio\/([^/]+)\/messages/.exec(String(url))[1]
+      return json({ result: [msg(`uffizio:${id}`, 1500)] })
+    }))
+    const ids = Array.from({ length: 40 }, (_, i) => `uffizio:v${i}`)
+    const by = await fetchFleetMessages(ids, 1000, 2000)
+    expect(peak).toBeLessThanOrEqual(UFFIZIO_FLEET_CONCURRENCY)
+    expect(ids.every(id => by.get(id).messages.length === 1)).toBe(true)
   })
 })
