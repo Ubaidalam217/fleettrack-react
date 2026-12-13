@@ -117,6 +117,16 @@ function vehicleIcon(type, color, tint = true) {
  * something non-null — Tracking passes the fly-to counter, so selecting a
  * vehicle in the list pops its marker open, and re-selecting it pops it again.
  */
+/**
+ * Turns the rotation transition back on once the snapped angle has been
+ * painted. Two frames instead of reading offsetWidth: that read forced a
+ * layout per marker, and with ~400 markers added at once (first paint, a
+ * cluster opening) the page froze for a good part of a second.
+ */
+function restoreTransition(el) {
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = '' }))
+}
+
 export default function VehicleMarker({
   position, color, type, heading, autoOpenKey = null, eventHandlers, zIndexOffset, children,
   // false: the photo keeps its own colours and only the ring carries the status (the replay marker).
@@ -157,8 +167,7 @@ export default function VehicleMarker({
     if (fresh) {
       el.style.transition = 'none'
       el.style.transform  = `rotate(${next}deg)`
-      void el.offsetWidth // flush the change before the transition comes back
-      el.style.transition = ''
+      restoreTransition(el)
     } else {
       el.style.transform = `rotate(${next}deg)`
     }
@@ -177,8 +186,7 @@ export default function VehicleMarker({
       nodeRef.current = el
       el.style.transition = 'none'
       el.style.transform  = `rotate(${angleRef.current}deg)`
-      void el.offsetWidth
-      el.style.transition = ''
+      restoreTransition(el)
     }
     marker.on('add', snap)
     return () => { marker.off('add', snap) }
