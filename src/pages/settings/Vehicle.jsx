@@ -842,7 +842,10 @@ export default function Vehicle(props) {
             'It is also unassigned from any sub-user or alert that could see it.',
             pending.dataSource === 'UFFIZIO'
               ? 'It is kept archived so it is not added again, and can be restored in Settings › Master › Fuel.'
-              : modeNote('This cannot be undone.', 'This is mock data — nothing is sent to a server.'),
+              : modeNote(
+                'Its documents, fuel readings and calibration, driver assignments and odometer corrections are deleted with it; the alert history and expenses recorded so far are kept. This cannot be undone.',
+                'This is mock data — nothing is sent to a server.'
+              ),
           ].join(' ')}
           confirmLabel="Delete"
           onConfirm={confirmDelete}
