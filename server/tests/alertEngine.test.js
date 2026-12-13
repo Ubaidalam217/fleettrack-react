@@ -336,6 +336,18 @@ describe('runAlertPass + /api/alert-events', () => {
     expect((await get({ deviceIds: '1,x' })).status).toBe(400)
   })
 
+  it('a fuel alert (vehicle only, no tracker id) is in the range query of its vehicle’s tracker', async () => {
+    await prisma.vehicle.update({ where: { id: fx.vehicles.v1.id }, data: { flespiDeviceId: 101 } })
+    const at = new Date((NOW - 60) * 1000)
+    await prisma.alertEvent.createMany({ data: [
+      { bgId: fx.bgA1a.id, vehicleId: fx.vehicles.v1.id, type: 'fuel_theft', severity: 'High', title: 'Drain', message: 'x', occurredAt: at },
+      { bgId: fx.bgA1a.id, vehicleId: fx.vehicles.v2.id, type: 'fuel_fill', severity: 'Low', title: 'Fill', message: 'y', occurredAt: at },
+    ] })
+    const res = await request(app).get('/api/alert-events').set(auth(fx.tokens.bgUserA1a))
+      .query({ from: new Date((NOW - 600) * 1000).toISOString(), deviceIds: '101', limit: 2000 })
+    expect(res.body.data.map(e => [e.type, e.deviceId])).toEqual([['fuel_theft', 101]])
+  })
+
   it('runs an Other rule on the parameter it names', async () => {
     await prisma.alert.create({
       data: { name: 'Towing', type: 'custom', bgId: fx.bgA1a.id, severity: 'High', params: { parameter: 'towing.alarm.status', operator: 'true', value: '' }, allVehicles: true },

@@ -50,7 +50,8 @@ function journeyFilter(req, where) {
 
 const INCLUDE = {
   // bgId: the owner BG, which of two twin events is kept (lib/alertTwins.js).
-  vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true } },
+  // flespiDeviceId: the tracker a fuel alert (vehicle only) is reported under.
+  vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true, flespiDeviceId: true } },
   driver: { select: { id: true, name: true } },
   bg: { select: { id: true, name: true } },
 }
@@ -60,7 +61,13 @@ router.get(
   validate(listQuery, 'query'),
   asyncHandler(async (req, res) => {
     const { limit, before, unread, type, from, to, deviceIds, vehicleIds } = req.validatedQuery
-    const byDevice = deviceIds ? { deviceId: { in: deviceIds.split(',').map(Number) } } : null
+    const wantedDevices = deviceIds ? deviceIds.split(',').map(Number) : []
+    // The fuel alerts (lib/fuelAlerts.js, fuelAbnormal.js) carry the vehicle,
+    // not the tracker: those of a vehicle on one of these trackers count too,
+    // and are handed back under its tracker id so the reports place them.
+    const byDevice = deviceIds
+      ? { OR: [{ deviceId: { in: wantedDevices } }, { deviceId: null, vehicle: { flespiDeviceId: { in: wantedDevices } } }] }
+      : null
     const byVehicle = vehicleIds ? { vehicleId: { in: vehicleIds.split(',') } } : null
     const scope = journeyFilter(req, scopedWhere('alertEvent', req.scope))
     const where = {
@@ -90,7 +97,8 @@ router.get(
     // The vehicle's name now, not as it was when the alert fired: the message
     // keeps that (it is what the e-mail and push said); this is for the
     // vehicle column and badge, so a rename shows at once.
-    res.json({ data: rows.map(r => ({ ...r, vehicleLabel: r.vehicle ? vehicleLabel(r.vehicle) : null })), unreadCount })
+    const trackerOf = r => (r.deviceId == null && wantedDevices.includes(r.vehicle?.flespiDeviceId) ? { deviceId: r.vehicle.flespiDeviceId } : {})
+    res.json({ data: rows.map(r => ({ ...r, ...trackerOf(r), vehicleLabel: r.vehicle ? vehicleLabel(r.vehicle) : null })), unreadCount })
   })
 )
 
