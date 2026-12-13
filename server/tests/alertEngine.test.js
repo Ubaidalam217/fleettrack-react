@@ -23,7 +23,7 @@ vi.mock('../src/env.js', async importOriginal => {
 
 const { createApp } = await import('../src/app.js')
 const { default: prisma } = await import('../src/prisma.js')
-const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass, closeEpisodes } = await import('../src/lib/alertEngine.js')
+const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass, closeEpisodes, emailEvents } = await import('../src/lib/alertEngine.js')
 const { haversineMeters } = await import('../../src/utils/distance.js')
 import { auth, resetDb, seedFixture } from './factories.js'
 import { clearDeviceCache } from '../src/lib/flespi.js'
@@ -436,6 +436,42 @@ describe('runAlertPass + /api/alert-events', () => {
     telemetry = at(24.42, NOW + 380)
     const left = await runAlertPass(NOW + 400)
     expect(left.map(e => e.message)).toEqual(['FL-01 - PLATE-1: Left Depot'])
+  })
+
+  it('pages with `before`, filters unread and type, and narrows a sub-user to its own vehicles', async () => {
+    const at = k => new Date((NOW - k * 60) * 1000)
+    const row = (k, vehicle, o = {}) => ({ bgId: fx.bgA1a.id, vehicleId: vehicle.id, type: 'idle', severity: 'Low', title: 'Idle', message: 'x', occurredAt: at(k), ...o })
+    const { v1, v3 } = fx.vehicles
+    await prisma.alertEvent.createMany({ data: [
+      row(1, v1), row(2, v3), row(3, v1, { type: 'overspeed', readAt: new Date() }), row(4, v3), row(5, v1),
+    ] })
+    const get = (token, query) => request(app).get('/api/alert-events').query(query).set(auth(token))
+
+    const p1 = await get(fx.tokens.bgUserA1a, { limit: 2 })
+    expect(p1.body.data.map(e => e.occurredAt)).toEqual([at(1), at(2)].map(d => d.toISOString()))
+    expect(p1.body.unreadCount).toBe(4)
+    const p2 = await get(fx.tokens.bgUserA1a, { limit: 2, before: p1.body.data[1].occurredAt })
+    expect(p2.body.data.map(e => e.occurredAt)).toEqual([at(3), at(4)].map(d => d.toISOString()))
+    expect((await get(fx.tokens.bgUserA1a, { unread: 'true' })).body.data).toHaveLength(4)
+    expect((await get(fx.tokens.bgUserA1a, { type: 'overspeed' })).body.data).toHaveLength(1)
+    expect((await get(fx.tokens.bgUserA1a, { limit: 0 })).status).toBe(400)
+    // The sub-user has v1 and v2, not v3.
+    const sub = await get(fx.tokens.subUserA1a, {})
+    expect(sub.body.data.every(e => e.vehicleId === v1.id)).toBe(true)
+    expect(sub.body.data).toHaveLength(3)
+    expect(sub.body.unreadCount).toBe(2)
+    // Marking all read as the sub-user leaves the BG's other vehicles' alerts unread.
+    await request(app).post('/api/alert-events/read').set(auth(fx.tokens.subUserA1a)).send({})
+    expect((await get(fx.tokens.bgUserA1a, {})).body.unreadCount).toBe(2)
+  })
+
+  it('a rule that asks for email, with no mail server set up, still raises its alert and fails soft', async () => {
+    const rule = await overspeedRule(fx.bgA1a.id, { notify: { inApp: true, email: true }, emails: ['ops@example.test'] })
+    telemetry = { 101: { 'position.speed': 142, timestamp: NOW - 20 } }
+    const [e] = await runAlertPass(NOW)
+    expect(e).toMatchObject({ type: 'overspeed', emailedAt: null })
+    await expect(emailEvents([e], [rule])).resolves.toBeUndefined()
+    expect((await prisma.alertEvent.findUnique({ where: { id: e.id } })).emailedAt).toBeNull()
   })
 
   it('does nothing for an inactive rule', async () => {
