@@ -593,6 +593,21 @@ model User {
   /// Tabs 1-2 — share-via flags, security PIN, recovery email, selection mode.
   myAccount Json?
 
+  // ── ERP sign-in (routes/erpVerify.js) ───────────────────────────────────
+  // Set by a Super Admin only (routes/users.js). The ERP asks FleetmaxX to
+  // check the password at each of its sign-ins and takes the role and modules
+  // from here, so a change applies at the account's next ERP sign-in.
+
+  /// May this account open the ERP with its FleetmaxX email and password.
+  erpAccess Boolean @default(false)
+  /// 'master_admin' | 'employee' (lib/erpModules.js ERP_ROLES).
+  erpRole String?
+  /// Employee only: ERP module keys (lib/erpModules.js). Ignored for master_admin.
+  erpModules Json?
+  /// Phase 2, reserved: the ERP companies a company-restricted ERP client user
+  /// may see. Not read or written by anything yet.
+  erpClientIds Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
