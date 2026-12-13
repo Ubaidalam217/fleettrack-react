@@ -58,10 +58,11 @@ export const STATUS_COLUMNS = [
   { key: 'progress', label: 'Km done / planned', width: '8%', pdf: 8, align: 'right' },
   { key: 'status', label: 'Status', width: '8%', pdf: 8 },
 ]
-export function statusRows(journeys) {
+export function statusRows(journeys, { day = null } = {}) {
   return journeys.map(j => ({
     key: j.id, ref: j.ref, title: j.title, vehicle: j.vehicleLabel, driver: j.driverName || '—', route: routeOf(j),
-    plannedStart: hm(j.plannedStart), actualStart: hm(j.actualStart),
+    // A day's list also holds other days' journeys (waiting for approval, still on the road): those carry their date.
+    plannedStart: day && dt(j.plannedStart).slice(0, 10) !== day.split('-').reverse().join('/') ? dt(j.plannedStart) : hm(j.plannedStart), actualStart: hm(j.actualStart),
     eta: j.status === 'Completed' ? hm(j.actualArrival) : hm(j.etaAt ?? j.expectedArrival),
     stops: `${j.stopsDone ?? 0}/${Math.max(0, (j.stops?.length ?? 1) - 1)}`,
     progress: `${km(j.status === 'Completed' ? j.plannedDistanceKm : j.progressKm ?? 0)} / ${km(j.plannedDistanceKm)}`,
@@ -259,7 +260,7 @@ export function listExport(journeys, { dayText }) {
   return {
     title: 'Journeys',
     pairs: [['Day', dayText], ['Journeys', String(journeys.length)]],
-    tables: [{ key: 'list', columns: STATUS_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: statusRows(journeys) }],
+    tables: [{ key: 'list', columns: STATUS_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: statusRows(journeys, { day: dayText }) }],
     summary: statusSummary(journeys),
   }
 }
