@@ -191,6 +191,12 @@ describe('alert events (Alerts Overview, Alert Markers, AI Insights)', () => {
     expect(normalizeAlertEvents(rows, new Set([1])).map(e => e.id)).toEqual(['a', 'c'])
   })
 
+  it('the filter keeps the alerts of a vehicle without a tracker id (matched by vehicle)', () => {
+    const fuel = { id: 'g', occurredAt: at(2), type: 'fuel_drain', severity: 'High', readAt: null, deviceId: null, vehicleId: 'veh9', title: 'Drain' }
+    expect(normalizeAlertEvents([...rows, fuel], new Set(['uffizio:veh9'])).map(e => e.id)).toEqual(['g'])
+    expect(normalizeAlertEvents([...rows, fuel], new Set([2])).map(e => e.id)).toEqual(['b', 'e'])
+  })
+
   it('counts the last 24 h by severity and the week read', () => {
     const o = alertOverview(normalizeAlertEvents(rows), NOW)
     expect(o).toEqual({ critical: 1, high: 2, routine: 1, acknowledged: 2 })

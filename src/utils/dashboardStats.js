@@ -260,7 +260,10 @@ export const isRecordedOnly = e => / · recorded$/.test(e?.title ?? '')
 export function normalizeAlertEvents(rows, deviceIds = null) {
   return (rows ?? [])
     .filter(e => !isRecordedOnly(e))
-    .filter(e => !deviceIds || deviceIds.has(Number(e.deviceId)))
+    // A vehicle without a tracker id (the periodic import, live id
+    // "uffizio:<vehicleId>") is matched by its vehicle, or its alerts (fuel
+    // fill / drain…) vanished as soon as the Dashboard filter was used.
+    .filter(e => !deviceIds || deviceIds.has(Number(e.deviceId)) || (!!e.vehicleId && deviceIds.has(`uffizio:${e.vehicleId}`)))
     .map(e => ({
       id: e.id,
       ts: Date.parse(e.occurredAt),
