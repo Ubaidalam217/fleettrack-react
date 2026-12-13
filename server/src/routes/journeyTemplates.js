@@ -136,8 +136,22 @@ const columns = b => ({
   horizonDays: b.horizonDays,
 })
 
+/**
+ * JSON with every object's keys sorted and undefined left out. The stored body
+ * comes back from Postgres (jsonb) with its keys in jsonb's own order, the
+ * request's in the schema's: a plain JSON.stringify of the two never matched,
+ * so switching a schedule off and on, or renaming it, took its approval away.
+ */
+export function canonicalJson(v) {
+  if (Array.isArray(v)) return `[${v.map(x => (x === undefined ? 'null' : canonicalJson(x))).join(',')}]`
+  if (v && typeof v === 'object' && !(v instanceof Date)) {
+    return `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`
+  }
+  return JSON.stringify(v ?? null)
+}
+
 /** What was approved: everything but the name and the on/off switch. */
-const approvedKey = t => JSON.stringify([t.vehicleId, t.driverId, t.body, t.scheduleKind, t.repeat, t.weekdays, t.monthDays, t.startTime,
+export const approvedKey = t => canonicalJson([t.vehicleId ?? null, t.driverId ?? null, t.body, t.scheduleKind, t.repeat ?? null, t.weekdays ?? [], t.monthDays ?? [], t.startTime ?? null,
   t.validFrom ? new Date(t.validFrom).getTime() : null, t.validTo ? new Date(t.validTo).getTime() : null])
 
 function shape(t, now = Date.now()) {
