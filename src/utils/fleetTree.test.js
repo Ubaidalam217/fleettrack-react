@@ -35,6 +35,18 @@ describe('buildFleetTree', () => {
     expect(vehicleIdsOf(root.children[0])).toEqual([101, 100, 102])
   })
 
+  it('never invents a nameless Group for a vehicle whose own group is gone or stale', () => {
+    const rows = {
+      // No group on its BG; the group it was filed under was deleted.
+      '5': { companyId: 'bgC', groupId: 'deleted', branchId: '' },
+      // Its BG has a group now; an older pick on the vehicle does not win.
+      '6': { companyId: 'bgA', groupId: 'deleted', branchId: '' },
+    }
+    const c = { ...ctx, vehicleByImei: imei => rows[imei] ?? null }
+    const root = buildFleetTree([{ id: 1, ident: '5' }, { id: 2, ident: '6' }], v => placeVehicle(v, c), levelsForRole('SUPER_ADMIN'))
+    expect(root.children.map(n => `${n.level}:${n.label}`)).toEqual(['group:Dubai Metro', 'bg:Northern Gulf Haulage'])
+  })
+
   it('starts lower for lower roles', () => {
     expect(buildFleetTree(V, place, levelsForRole('GROUP_ADMIN')).children.map(c => c.level)).toEqual(['bg', 'bg', 'bg', 'none'])
     const bgUser = buildFleetTree(V.slice(0, 2), place, levelsForRole('BG_USER'))

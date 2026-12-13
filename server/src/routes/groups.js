@@ -118,7 +118,13 @@ router.delete(
     // tokens first, while the rows still exist to find them by.
     await revokeGrantsUnderGroup(existing.id)
 
-    await prisma.group.delete({ where: { id: existing.id } })
+    // Vehicle.groupId is a plain id with no relation (a vehicle outlives its
+    // grouping tier), so nothing cascades: clear it, or the vehicles keep
+    // pointing at a group that no longer exists.
+    await prisma.$transaction([
+      prisma.vehicle.updateMany({ where: { groupId: existing.id }, data: { groupId: null } }),
+      prisma.group.delete({ where: { id: existing.id } }),
+    ])
     res.json({
       data: {
         id: existing.id,
