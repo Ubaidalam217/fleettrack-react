@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildScopeIndex, hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups, scopeSelectionLabel, scopeState, selectionForScope, toggleScope } from './reportScope'
+import {
+  buildScopeIndex, driverInScope, findScope, hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups,
+  scopeSelectionLabel, scopeState, selectionForScope, toggleScope, vehicleInScope, withEmptyCompanies,
+} from './reportScope'
 
 const rows = {
   1: { companyId: 'bgA', branchId: 'brA' },
@@ -27,7 +30,7 @@ describe('buildScopeIndex', () => {
     expect(index.branch.map(s => [s.label, s.ids])).toEqual([['Mussafah', ['1', '5']]])
   })
   it('leaves unregistered vehicles out and is empty without data', () => {
-    expect(buildScopeIndex(V, () => null, ctx)).toEqual({ bg: [], group: [], branch: [] })
+    expect(buildScopeIndex(V, () => null, ctx)).toEqual({ bg: [], group: [], branch: [], ggb: [] })
     expect(hasScopes(buildScopeIndex(V, () => null, ctx))).toBe(false)
     expect(hasScopes(index)).toBe(true)
   })
@@ -75,6 +78,88 @@ describe('matchesSearch', () => {
     expect(matchesSearch('Al Jaber', 'jab')).toBe(true)
     expect(matchesSearch('Al Jaber', 'xyz')).toBe(false)
     expect(matchesSearch('Al Jaber', '  ')).toBe(true)
+  })
+})
+
+describe('GGB scope', () => {
+  // ggX holds grp1 (so bgA); bgB has no group but sits straight under ggY.
+  const gctx = {
+    companies: new Map([
+      ['bgA', { id: 'bgA', name: 'Al Jaber Leasing', groupId: 'grp1', resellerId: '' }],
+      ['bgB', { id: 'bgB', name: 'Desert Rose', groupId: '', resellerId: 'ggY' }],
+    ]),
+    groups: new Map([['grp1', { id: 'grp1', name: 'Dubai Metro', resellerId: 'ggX' }]]),
+    branches: ctx.branches,
+    ggbs: new Map([['ggX', { id: 'ggX', name: 'Emirates GGB' }], ['ggY', { id: 'ggY', name: 'Northern GGB' }]]),
+  }
+  const gi = buildScopeIndex(V, v => rows[v.id] ?? null, gctx)
+
+  it('puts each vehicle under the GGB of every place it shows, shared ones included', () => {
+    expect(gi.ggb.map(s => [s.key, s.ids])).toEqual([['ggb:ggX', ['1', '2', '3', '5']], ['ggb:ggY', ['4', '5']]])
+  })
+  it('offers GGB last and only when GGBs are known', () => {
+    expect(scopeOptionGroups(gi).map(g => g.title)).toEqual(['Companies', 'Groups', 'Branches', 'GGB'])
+    expect(index.ggb).toEqual([])
+  })
+  it('leaves out a GGB the user may not see', () => {
+    const hidden = buildScopeIndex(V, v => rows[v.id] ?? null, { ...gctx, ggbs: new Map([['ggX', { id: 'ggX', name: 'Emirates GGB' }]]) })
+    expect(hidden.ggb.map(s => s.key)).toEqual(['ggb:ggX'])
+  })
+  it('names a whole GGB when it is larger than any company in it', () => {
+    const two = { ...gctx, companies: new Map([...gctx.companies, ['bgC', { id: 'bgC', name: 'Coast', groupId: 'grp1' }]]) }
+    const r = { ...rows, 6: { companyId: 'bgC', branchId: '' } }
+    const i2 = buildScopeIndex(V, v => r[v.id] ?? null, two)
+    expect(i2.ggb[0].ids).toEqual(['1', '2', '3', '5', '6'])
+    // ggX = bgA + bgC: larger than Al Jaber Leasing (4), the best company.
+    expect(scopeSelectionLabel(i2, ['1', '2', '3', '5', '6'], 6)).toBe('Emirates GGB (5)')
+    // Just Al Jaber's vehicles still name Al Jaber.
+    expect(scopeSelectionLabel(i2, ['1', '2', '3', '5'], 6)).toBe('Al Jaber Leasing (4)')
+  })
+  it('finds a scope by key and resolves it in the company field', () => {
+    expect(findScope(gi, 'ggb:ggY').ids).toEqual(['4', '5'])
+    expect(findScope(gi, 'all')).toBeNull()
+    expect(resolveScopeView(gi, ['4', '5'], ALL, 'ggb:ggY').key).toBe('ggb:ggY')
+  })
+})
+
+describe('vehicleInScope / driverInScope', () => {
+  const gctx = {
+    companies: new Map([['bgA', { id: 'bgA', groupId: 'grp1', resellerId: '' }], ['bgB', { id: 'bgB', groupId: '', resellerId: 'ggY' }]]),
+    groups: new Map([['grp1', { id: 'grp1', resellerId: 'ggX' }]]),
+  }
+  const scope = (kind, id, ids) => ({ kind, id, key: `${kind}:${id}`, ids })
+  it('takes every vehicle without a scope and the members with one', () => {
+    expect(vehicleInScope(null, '9')).toBe(true)
+    expect(vehicleInScope(index.branch[0], '5')).toBe(true) // shared into the branch
+    expect(vehicleInScope(index.branch[0], '2')).toBe(false)
+  })
+  it('places a driver by its company, group and GGB', () => {
+    const d = { companyId: 'bgA', vehicleId: '' }
+    expect(driverInScope(d, scope('bg', 'bgA', []), gctx)).toBe(true)
+    expect(driverInScope(d, scope('bg', 'bgB', []), gctx)).toBe(false)
+    expect(driverInScope(d, scope('group', 'grp1', []), gctx)).toBe(true)
+    expect(driverInScope(d, scope('ggb', 'ggX', []), gctx)).toBe(true)
+    expect(driverInScope(d, scope('ggb', 'ggY', []), gctx)).toBe(false)
+    expect(driverInScope({ companyId: 'bgB' }, scope('ggb', 'ggY', []), gctx)).toBe(true)
+  })
+  it('takes a driver whose vehicle is in the scope; a branch only those', () => {
+    expect(driverInScope({ companyId: 'bgB', vehicleId: '5' }, scope('bg', 'bgA', ['5']), gctx)).toBe(true)
+    expect(driverInScope({ companyId: 'bgA', vehicleId: '1' }, scope('branch', 'brA', ['1', '5']), gctx)).toBe(true)
+    expect(driverInScope({ companyId: 'bgA', vehicleId: '' }, scope('branch', 'brA', ['1', '5']), gctx)).toBe(false)
+  })
+})
+
+describe('withEmptyCompanies', () => {
+  it('adds companies (and their group and GGB) that have no vehicle yet', () => {
+    const c = {
+      companies: new Map([['bgA', { id: 'bgA', name: 'Al Jaber Leasing', groupId: 'grp1' }], ['bgZ', { id: 'bgZ', name: 'Zed', groupId: 'grp9' }]]),
+      groups: new Map([['grp1', { id: 'grp1', name: 'Dubai Metro' }], ['grp9', { id: 'grp9', name: 'Nine', resellerId: 'ggX' }]]),
+      ggbs: new Map([['ggX', { id: 'ggX', name: 'Emirates GGB' }]]),
+    }
+    const out = withEmptyCompanies(index, c)
+    expect(out.bg.map(s => [s.label, s.ids.length])).toEqual([['Al Jaber Leasing', 4], ['Desert Rose', 2], ['Zed', 0]])
+    expect(out.group.map(s => s.label)).toEqual(['Dubai Metro', 'Nine'])
+    expect(out.ggb.map(s => s.key)).toEqual(['ggb:ggX'])
   })
 })
 
