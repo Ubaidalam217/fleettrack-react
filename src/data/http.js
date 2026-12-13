@@ -119,10 +119,10 @@ export async function request(
     if (signal?.aborted) throw err
     // fetch only rejects on a network-level failure, and its own message is always
     // the useless "Failed to fetch" — so the original is deliberately discarded in
-    // favour of one that names the actual likely cause.
+    // favour of one a user can act on (no server address: users see this).
     throw new ApiError(
       0,
-      `Cannot reach the FleetmaX API at ${API_URL}. Is the server running?`,
+      'Cannot reach FleetmaxX. Check your internet connection and try again.',
       null,
       'NETWORK'
     )
