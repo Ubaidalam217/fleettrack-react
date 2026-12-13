@@ -334,6 +334,8 @@ export default function VehicleInfoDialog({ vehicle, title, onClose, onSaved, on
   const vehicleTitle = title || vehicleLabel(vehicle)
   const place = [profile.linked && profile.bgName, profile.linked && profile.groupName !== 'Business Group is its own group' && profile.groupName, profile.linked && !profile.branchIsBg && profile.branchName]
     .filter(v => v && v !== '—')
+  // Shared into this account: its owner's name is the company details it shows (client, 2026-11-04).
+  if (sharedIn && row?.ownerName) place.unshift(`Shared from ${row.ownerName}`)
   const validity = row?.validUntil ? validityState(row.validUntil) : null
   const vStyle = VALIDITY_STYLE[validity]
   const color = statusColor(vehicle.status)

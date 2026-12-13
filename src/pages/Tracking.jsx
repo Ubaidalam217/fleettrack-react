@@ -49,6 +49,7 @@ import FleetTreeHeader, { GroupsToggle } from '../components/tracking/FleetTreeH
 import LiveHeatLayer from '../components/tracking/LiveHeatLayer'
 import HeatMapControls from '../components/tracking/HeatMapControls'
 import { useLiveHeat } from '../hooks/useLiveHeat'
+import { markerVisible } from '../utils/liveMarkerVisibility'
 import { buildFleetTree, levelsForRole, placesOf, vehicleIdsOf } from '../utils/fleetTree'
 import { isOwned, sharedFromText } from '../utils/vehiclePlacement'
 import SharedChip from '../components/SharedChip'
@@ -510,6 +511,15 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
     try { localStorage.setItem(clusterKey, on ? '0' : '1') } catch { /* private window */ }
     return !on
   })
+  // Two per-viewer view options (this browser only): "Hide vehicles" while the
+  // heat map is on, and "Only this vehicle" for the selected one.
+  const viewKey = k => `fm.liveMap.${k}.${me?.id ?? 'demo'}`
+  const readFlag = k => { try { return localStorage.getItem(viewKey(k)) === '1' } catch { return false } }
+  const writeFlag = (k, on) => { try { localStorage.setItem(viewKey(k), on ? '1' : '0') } catch { /* private window */ } }
+  const [hideVehicles, setHideVehiclesState] = useState(() => readFlag('hideVehicles'))
+  const [onlyFocus, setOnlyFocusState] = useState(() => readFlag('onlyFocus'))
+  const setHideVehicles = on => { writeFlag('hideVehicles', on); setHideVehiclesState(on) }
+  const setOnlyFocus = on => { writeFlag('onlyFocus', on); setOnlyFocusState(on) }
   // Live vehicle data, shared MQTT session, no REST polling. The map and shell
   // render immediately — nothing here gates the UI. Vehicles appear as MQTT
   // messages arrive; the hook's background REST bootstrap only fills in names
@@ -719,6 +729,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
     clearReplay()
     if (v && v.lat != null && v.lng != null) {
       setFocusId(v.id)
+      setOnlyFocus(true) // "Live" shows only that vehicle (client, 2026-11-04); Show all brings the rest back
       setFlyTarget({ lat: v.lat, lng: v.lng, n: ++flyCount.current })
     } else {
       setLiveViewTick(n => n + 1)
@@ -1145,6 +1156,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
     .filter(v => !hiddenIds.has(v.id))
     .filter(v => !replayActive || (v.id === replayVehicleId && !replayShowing))
     .filter(v => replayActive || heat.showsMarker(v.id))
+    .filter(v => replayActive || markerVisible({ id: v.id, heatOn: heat.on, hideVehicles, onlyFocus, focusId }))
   // Never inside a cluster bubble: the selected vehicle and the followed one.
   const pinnedIds = new Set([focusId, followId].filter(id => id != null))
 
@@ -2068,6 +2080,8 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                   heat={heat}
                   fleet={vehicles}
                   onShowAll={showAllVehicles}
+                  hideVehicles={hideVehicles}
+                  onHideVehicles={setHideVehicles}
                   raised={replayShowing}
                   suspended={replayActive}
                 />
@@ -2076,6 +2090,10 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                 {selected && !replayActive && (
                   <div className="track-focus-chip" data-low={statusMessage || noVehicles ? 'true' : 'false'} role="status">
                     <span title={vehicleName(selected)}>{vehicleName(selected)}</span>
+                    <button type="button" onClick={() => setOnlyFocus(!onlyFocus)} aria-pressed={onlyFocus}
+                      title={onlyFocus ? 'Show the other vehicles again' : 'Hide the other vehicles on the map'}>
+                      {onlyFocus ? 'Show others' : 'Only this vehicle'}
+                    </button>
                     <button type="button" onClick={showAllVehicles} title="Show all vehicles (Esc)" aria-label="Show all vehicles">
                       Show all
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">

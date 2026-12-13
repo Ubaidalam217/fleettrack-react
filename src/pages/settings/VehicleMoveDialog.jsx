@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { ArrowRightLeft, X } from 'lucide-react'
 import { Field } from './FormKit'
 import { PRIMARY_BTN, SECONDARY_BTN, inputStyle } from './formStyles'
-import { useCompanies, useBranches, transferVehicle } from '../../data/settings'
+import { useCompanies, useBranches, transferVehicle, geofenceCopyNote } from '../../data/settings'
 import { handleApiError } from './pageChrome'
 
 /**
@@ -21,6 +21,7 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
   const [branchId, setBranchId] = useState('')
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [copyZones, setCopyZones] = useState(true)
 
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape' && !saving) onClose() }
@@ -44,8 +45,8 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
     if (!bgId) { setError('Choose the Business Group'); return }
     setSaving(true)
     try {
-      await transferVehicle(vehicle.id, { companyId: bgId, branchId })
-      push?.(`${label} moved to ${there}`, { tone: 'success' })
+      const zones = await transferVehicle(vehicle.id, { companyId: bgId, branchId, copyGeofences: copyZones })
+      push?.(`${label} moved to ${there}.${geofenceCopyNote(zones)}`, { tone: 'success' })
       onClose()
     } catch (err) {
       handleApiError(err, { push })
@@ -88,6 +89,12 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
             </select>
           </Field>
         </div>
+        {bgId && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 12.5, color: 'var(--c-text1)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={copyZones} onChange={e => setCopyZones(e.target.checked)} disabled={saving} />
+            <span>Also copy {here} geozones to {there}</span>
+          </label>
+        )}
         {targets.length === 0 && (
           <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>There is no other Business Group you can move it to.</div>
         )}

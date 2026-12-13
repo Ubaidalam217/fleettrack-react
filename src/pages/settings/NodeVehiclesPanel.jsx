@@ -7,7 +7,7 @@ import { PRIMARY_BTN, SECONDARY_BTN, inputStyle } from './formStyles'
 import ConfirmDialog from '../../components/tracking/ConfirmDialog'
 import VehicleMoveDialog from './VehicleMoveDialog'
 import {
-  useVehicles, useCompanies, useBranches, assignVehicleBranch, transferVehicle, branchNameFor,
+  useVehicles, useCompanies, useBranches, assignVehicleBranch, transferVehicle, geofenceCopyNote, branchNameFor,
   SHARING_AVAILABLE, shareVehicles, unshareVehicles,
 } from '../../data/settings'
 import { usePageAccess, handleApiError } from './pageChrome'
@@ -211,7 +211,7 @@ export default function NodeVehiclesPanel({ kind, node, onClose, push }) {
     setBusy(true)
     try {
       await fn()
-      push?.(done, { tone: 'success' })
+      push?.(typeof done === 'function' ? done() : done, { tone: 'success' })
     } catch (err) {
       handleApiError(err, { push })
     } finally {
@@ -234,8 +234,11 @@ export default function NodeVehiclesPanel({ kind, node, onClose, push }) {
     const from = companyOf(v.companyId)?.name ?? 'its Business Group'
     setPending({
       title: `Move ${label(v)} to ${to}?`,
-      body: `It leaves ${from}: its sub-user access, its place in ${from}'s alert and reminder rules and its assigned driver stay behind. Trips and history recorded so far stay with ${from}.`,
-      run: () => run(() => transferVehicle(v.id, { companyId: intoBg, branchId: '' }), `${label(v)} moved to ${to}`),
+      body: `It leaves ${from}: its sub-user access, its place in ${from}'s alert and reminder rules and its assigned driver stay behind. Trips and history recorded so far stay with ${from}. ${from}'s geozones are copied to ${to} (names it already has are skipped).`,
+      run: () => {
+        let zones = null
+        return run(async () => { zones = await transferVehicle(v.id, { companyId: intoBg, branchId: '', copyGeofences: true }) }, () => `${label(v)} moved to ${to}.${geofenceCopyNote(zones)}`)
+      },
     })
   }
 

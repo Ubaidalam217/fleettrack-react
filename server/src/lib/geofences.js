@@ -132,3 +132,31 @@ export async function assertNameFree(bgId, name, exceptId = null) {
     })
   }
 }
+
+/**
+ * Copy every zone a BG owns into another BG (client, 2026-11-04: a moved vehicle
+ * "will not take the geozones" with it). The copies are the destination's own and
+ * editable there; shape, colours, limits and the original creator are kept, and
+ * shares are not. A name the destination already uses is skipped, never
+ * overwritten (names are unique per BG). Returns { copied, skipped }.
+ */
+export async function copyGeofencesBetween(db, fromBgId, toBgId) {
+  const [zones, taken] = await Promise.all([
+    db.geofence.findMany({ where: { bgId: fromBgId }, orderBy: { name: 'asc' } }),
+    db.geofence.findMany({ where: { bgId: toBgId }, select: { name: true } }),
+  ])
+  const used = new Set(taken.map(t => t.name))
+  const fresh = zones.filter(z => !used.has(z.name))
+  if (fresh.length) {
+    await db.geofence.createMany({
+      data: fresh.map(z => ({
+        bgId: toBgId, kind: z.kind, shape: z.shape, name: z.name,
+        points: z.points ?? undefined, centerLat: z.centerLat, centerLng: z.centerLng, radius: z.radius,
+        category: z.category, color: z.color, description: z.description, active: z.active,
+        speedLimitKmh: z.speedLimitKmh, speedGraceSec: z.speedGraceSec,
+        createdById: z.createdById, createdByName: z.createdByName,
+      })),
+    })
+  }
+  return { copied: fresh.length, skipped: zones.length - fresh.length }
+}

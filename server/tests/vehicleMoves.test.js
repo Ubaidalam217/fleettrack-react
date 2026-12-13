@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
+import prisma from '../src/prisma.js'
 import { auth, resetDb, seedFixture } from './factories.js'
 
 const app = createApp()
@@ -93,6 +94,40 @@ describe('POST /api/vehicles/:id/transfer', () => {
     expect((await transfer(fx.tokens.bgUserA1a, fx.vehicles.v1, { bgId: fx.bgB1a.id })).status).toBe(404)
     expect((await transfer(fx.tokens.groupAdminA1, fx.vehicles.v1, { bgId: fx.bgA1a.id })).status).toBe(400)
     expect((await transfer(fx.tokens.subUserA1a, fx.vehicles.v1, { bgId: fx.bgA1b.id })).status).toBe(403)
+  })
+
+  describe('copyGeofences', () => {
+    const zone = (bgId, name, extra = {}) => prisma.geofence.create({
+      data: {
+        bgId, name, kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 25.2, centerLng: 55.3, radius: 400,
+        category: 'Depot', color: '#ff0000', description: 'd', speedLimitKmh: 40, speedGraceSec: 30,
+        createdByName: 'Original Creator', ...extra,
+      },
+    })
+
+    it('copies the source BG zones, skips names already there, keeps the creator and no shares', async () => {
+      const a = await zone(fx.bgA1a.id, 'Main Gate')
+      await zone(fx.bgA1a.id, 'Yard', { active: false })
+      await zone(fx.bgA1b.id, 'Yard') // destination already has this name
+      await prisma.geofenceShare.create({ data: { geofenceId: a.id, bgId: fx.bgB1a.id } })
+
+      const res = await transfer(fx.tokens.groupAdminA1, fx.vehicles.v1, { bgId: fx.bgA1b.id, copyGeofences: true })
+      expect(res.status).toBe(200)
+      expect(res.body.geofences).toEqual({ copied: 1, skipped: 1 })
+      const there = await prisma.geofence.findMany({ where: { bgId: fx.bgA1b.id }, include: { shares: true }, orderBy: { name: 'asc' } })
+      expect(there.map(z => z.name)).toEqual(['Main Gate', 'Yard'])
+      expect(there[0]).toMatchObject({ radius: 400, category: 'Depot', color: '#ff0000', speedLimitKmh: 40, speedGraceSec: 30, createdByName: 'Original Creator' })
+      expect(there[0].shares).toHaveLength(0)
+      expect(await prisma.geofence.count({ where: { bgId: fx.bgA1a.id } })).toBe(2) // originals stay
+    })
+
+    it('copies nothing unless asked', async () => {
+      await zone(fx.bgA1a.id, 'Main Gate')
+      const res = await transfer(fx.tokens.groupAdminA1, fx.vehicles.v1, { bgId: fx.bgA1b.id })
+      expect(res.status).toBe(200)
+      expect(res.body.geofences).toBeNull()
+      expect(await prisma.geofence.count({ where: { bgId: fx.bgA1b.id } })).toBe(0)
+    })
   })
 })
 

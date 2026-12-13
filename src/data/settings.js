@@ -403,9 +403,23 @@ export function assignVehicleBranch(id, branchId) {
  * Move one vehicle to another Business Group (POST /api/vehicles/:id/transfer).
  * Its old BG's sub-user access, rule memberships and driver stay behind.
  */
-export function transferVehicle(id, { companyId, branchId }) {
+export function transferVehicle(id, { companyId, branchId, copyGeofences = false }) {
   if (!IS_REAL) return done(mock.updateVehicle(id, { companyId, branchId: branchId || '' }))
-  return write(() => post(`/api/vehicles/${id}/transfer`, { bgId: companyId, branchId: branchId || null }))
+  // Resolves to { copied, skipped } when copyGeofences was asked for, else null.
+  return write(async () => {
+    const body = await request(`/api/vehicles/${id}/transfer`, {
+      method: 'POST', unwrap: false,
+      body: { bgId: companyId, branchId: branchId || null, ...(copyGeofences ? { copyGeofences: true } : {}) },
+    })
+    return body?.geofences ?? null
+  })
+}
+
+/** The toast text for a move that also copied geo zones. */
+export function geofenceCopyNote(r) {
+  if (!r) return ''
+  const skipped = r.skipped ? `, ${r.skipped} skipped (name already there)` : ''
+  return ` ${r.copied} geo zone${r.copied === 1 ? '' : 's'} copied${skipped}.`
 }
 
 /**

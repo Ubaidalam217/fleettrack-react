@@ -54,6 +54,7 @@ const COLUMNS = [
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {row.shares?.[0] ? placeText(row.shares[0]) : '—'}
           <SharedChip title={`${sharedFromText(row)} — read-only`} />
+          {row.ownerName && <span style={{ fontSize: 11.5, color: 'var(--c-text3)' }}>from {row.ownerName}</span>}
         </span>
       ),
   },

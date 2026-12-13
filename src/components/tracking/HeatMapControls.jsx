@@ -118,7 +118,7 @@ const FlameIcon = () => (
  * @param {boolean}  p.suspended  a replay is open: the heat and its legend give way
  *                                to the replayed vehicle (client, 2026-11-16)
  */
-export default function HeatMapControls({ heat, fleet, onShowAll, raised = false, suspended = false }) {
+export default function HeatMapControls({ heat, fleet, onShowAll, hideVehicles = false, onHideVehicles, raised = false, suspended = false }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [kindsOpen, setKindsOpen] = useState(false)
@@ -270,6 +270,11 @@ export default function HeatMapControls({ heat, fleet, onShowAll, raised = false
               </div>
             </>
           )}
+
+          <div className="lh-sub">
+            <Chip active={!!hideVehicles} onClick={() => onHideVehicles?.(!hideVehicles)}>Hide vehicles</Chip>
+          </div>
+          {hideVehicles && <div className="lh-note">The vehicle markers are hidden while the heat map is on.</div>}
 
           <div className="lh-label">Period</div>
           <Segmented label="Period" value={opts.period} onChange={setPeriod} options={PERIODS} />

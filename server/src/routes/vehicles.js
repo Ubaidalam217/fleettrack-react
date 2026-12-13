@@ -27,6 +27,7 @@ import * as flespi from '../lib/flespi.js'
 import { channelAddresses, deviceById, deviceName, deviceTypes, syncVehicleDevice, unregisteredDevices } from '../lib/flespiDevices.js'
 import { assertSameBg, mergeInto, mergePlan, planView, removeRow, swapRows } from '../lib/trackers.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
+import { copyGeofencesBetween } from '../lib/geofences.js'
 import { TYPES as ALERT_TYPES } from '../lib/alertEngine.js'
 import { applyOdometerReading, deviceOdometers, odometerRow, adjustmentRow } from '../lib/odometer.js'
 import { importVehicles, MAX_IMPORT_ROWS } from '../lib/vehicleImport.js'
@@ -471,11 +472,13 @@ router.put(
  */
 router.post(
   '/:id/transfer',
-  validate(z.object({ bgId: requiredId('Business Group'), branchId: optionalId() })),
+  validate(z.object({ bgId: requiredId('Business Group'), branchId: optionalId(), copyGeofences: z.boolean().optional() })),
   asyncHandler(async (req, res) => {
     assertCanWrite(req.scope, 'vehicle')
     const existing = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope)
     const target = await assertWritableParent(req.scope, 'bg', req.body.bgId)
+    // Copying zones is creating geofences in the destination: same rights.
+    if (req.body.copyGeofences) assertCanWrite(req.scope, 'geofence')
     if (target.id === existing.bgId) throw badRequest('The vehicle is already in this Business Group', { bgId: 'Same Business Group' })
     const branchId = await resolveBranch(req.body.branchId, target.id)
     const [fromBg, branch, reminders, driver] = await Promise.all([
@@ -485,7 +488,7 @@ router.post(
       prisma.driver.findUnique({ where: { vehicleId: existing.id }, select: { id: true, name: true } }),
     ])
     const by = actorOf(req)
-    const { row, lost, sharesRemoved } = await prisma.$transaction(async tx => {
+    const { row, lost, sharesRemoved, geofences } = await prisma.$transaction(async tx => {
       const moved = await tx.vehicle.update({
         where: { id: existing.id },
         data: { bgId: target.id, branchId, groupId: null },
@@ -500,8 +503,9 @@ router.post(
       // The old BG (and any place whose share just went) no longer sees it:
       // its sub-users and alert rules lose it. A BG it is still shared into keeps both.
       const stripped = await stripLostAccess(tx, moved)
+      const geofences = req.body.copyGeofences ? await copyGeofencesBetween(tx, existing.bgId, target.id) : null
       const after = await tx.vehicle.findUnique({ where: { id: existing.id }, include: VEHICLE_INCLUDE })
-      return { row: after, lost: stripped, sharesRemoved: removed }
+      return { row: after, lost: stripped, sharesRemoved: removed, geofences }
     })
     // Both BGs' fleets changed, so their Flespi ACLs are stale.
     await revokeGrantsForBg(existing.bgId)
@@ -509,6 +513,7 @@ router.post(
     res.json({
       data: await withSharesOne(row, req.scope),
       stripped: { ...lost, reminders, driver: driver?.name ?? null, sharesRemoved },
+      geofences,
     })
   })
 )
