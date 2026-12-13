@@ -184,11 +184,14 @@ export function createApp({ erpVerifyLimits } = {}) {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: () => env.isTest,
-    keyGenerator: (req, res) => {
+    keyGenerator: req => {
       // ipKeyGenerator rather than req.ip directly: it normalises IPv6 to a /56
       // prefix, so one client cannot sidestep the limit by walking through the
       // addresses of its own subnet.
-      const ip = ipKeyGenerator(req, res)
+      // It takes the IP STRING (express-rate-limit 8). Passing req itself
+      // returned the object unchanged, so every key was "[object Object]|email"
+      // and the per-IP half of this limit never applied.
+      const ip = ipKeyGenerator(req.ip ?? '')
       const email = String(req.body?.email ?? '').trim().toLowerCase()
       return `${ip}|${email}`
     },
