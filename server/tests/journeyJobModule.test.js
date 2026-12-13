@@ -195,6 +195,19 @@ describe('templates and schedules', () => {
     expect(rows2.length).toBeGreaterThan(0)
     expect(rows2.every(r => r.status === 'Scheduled' && r.approvalStatus === 'APPROVED')).toBe(true)
 
+    // Switching it off and on, or renaming it, keeps the approval (the stored body comes back from
+    // jsonb with its keys reordered; the web sends that body back as it is).
+    const stored = (await get('/api/journey-templates', t)).body.data.find(x => x.id === c2.body.data.id)
+    const same = { name: 'Approved run (renamed)', vehicleId: stored.vehicleId, driverId: stored.driverId, body: stored.body, scheduleKind: stored.scheduleKind, repeat: stored.repeat, weekdays: stored.weekdays, monthDays: stored.monthDays, startTime: stored.startTime, validFrom: stored.validFrom, validTo: stored.validTo, horizonDays: stored.horizonDays }
+    const off = await put(`/api/journey-templates/${c2.body.data.id}`, t, { ...same, active: false })
+    expect(off.status).toBe(200)
+    expect(off.body.data).toMatchObject({ autoApprove: true, active: false })
+    expect(off.body.approvalReset).toBe(false)
+    const on = await put(`/api/journey-templates/${c2.body.data.id}`, t, { ...same, name: 'Approved run', active: true })
+    expect(on.body.data.autoApprove).toBe(true)
+    // …and the days already made are not made again.
+    expect((await prisma.journeyTemplate.findUnique({ where: { id: c2.body.data.id } })).generatedUntil).not.toBeNull()
+
     // A change to the plan takes the approval away.
     const e = await put(`/api/journey-templates/${c2.body.data.id}`, t, daily({ name: 'Approved run', vehicleId: fx.vehicles.v3.id, startTime: '07:00' }))
     expect(e.body.data.autoApprove).toBe(false)

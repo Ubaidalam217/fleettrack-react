@@ -58,10 +58,11 @@ export const STATUS_COLUMNS = [
   { key: 'progress', label: 'Km done / planned', width: '8%', pdf: 8, align: 'right' },
   { key: 'status', label: 'Status', width: '8%', pdf: 8 },
 ]
-export function statusRows(journeys) {
+export function statusRows(journeys, { day = null } = {}) {
   return journeys.map(j => ({
     key: j.id, ref: j.ref, title: j.title, vehicle: j.vehicleLabel, driver: j.driverName || '—', route: routeOf(j),
-    plannedStart: hm(j.plannedStart), actualStart: hm(j.actualStart),
+    // A day's list also holds other days' journeys (waiting for approval, still on the road): those carry their date.
+    plannedStart: day && dt(j.plannedStart).slice(0, 10) !== day.split('-').reverse().join('/') ? dt(j.plannedStart) : hm(j.plannedStart), actualStart: hm(j.actualStart),
     eta: j.status === 'Completed' ? hm(j.actualArrival) : hm(j.etaAt ?? j.expectedArrival),
     stops: `${j.stopsDone ?? 0}/${Math.max(0, (j.stops?.length ?? 1) - 1)}`,
     progress: `${km(j.status === 'Completed' ? j.plannedDistanceKm : j.progressKm ?? 0)} / ${km(j.plannedDistanceKm)}`,
@@ -259,7 +260,7 @@ export function listExport(journeys, { dayText }) {
   return {
     title: 'Journeys',
     pairs: [['Day', dayText], ['Journeys', String(journeys.length)]],
-    tables: [{ key: 'list', columns: STATUS_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: statusRows(journeys) }],
+    tables: [{ key: 'list', columns: STATUS_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: statusRows(journeys, { day: dayText }) }],
     summary: statusSummary(journeys),
   }
 }
@@ -269,6 +270,17 @@ const EVENT_COLUMNS = [
   { key: 'what', label: 'Event', width: 18 },
   { key: 'message', label: 'Details', width: 60 },
 ]
+
+/** The approval line in words (the stored codes PENDING / NONE / REJECTED are not for a reader). */
+export function approvalText(j) {
+  switch (j.approvalStatus) {
+    case 'APPROVED': return `Approved by ${j.decidedByName ?? '—'}`
+    case 'NOT_REQUIRED': return 'No approval needed'
+    case 'PENDING': return 'Waiting for approval'
+    case 'REJECTED': return `Rejected${j.decidedByName ? ` by ${j.decidedByName}` : ''}`
+    default: return 'Not sent for approval'
+  }
+}
 
 /** One journey: its facts, its stops planned vs actual, its events. */
 export function detailExport(j, { eventLabel = t => t } = {}) {
@@ -282,7 +294,7 @@ export function detailExport(j, { eventLabel = t => t } = {}) {
       ['Planned start', dt(j.plannedStart)], ['Actual start', dt(j.actualStart)],
       ['Planned arrival', dt(j.expectedArrival)], ['Actual arrival', dt(j.actualArrival)],
       ['Planned km', km(j.plannedDistanceKm)], ['Driven km', km(drivenKm(j))],
-      ['Approval', j.approvalStatus === 'APPROVED' ? `Approved by ${j.decidedByName ?? '—'}` : j.approvalStatus === 'NOT_REQUIRED' ? 'No approval needed' : j.approvalStatus], ['Cost', money(j.cost?.total ?? j.cost)],
+      ['Approval', approvalText(j)], ['Cost', money(j.cost?.total ?? j.cost)],
     ],
     tables: [
       { key: 'stops', heading: 'Stops: planned vs actual', columns: DETAIL_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: stops.rows },

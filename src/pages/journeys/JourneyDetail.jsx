@@ -4,6 +4,7 @@ import { ChevronLeft, Phone, MapPinned, Pencil, Send, Check, X, Ban, Trash2, Pen
 import { LinksCard, ExpensesCard, StopExtras, ConvoyTempCard } from '../../components/journeys/JourneyExtras'
 import { exportCtrackPdf, exportCtrackExcel } from '../../utils/ctrackExport'
 import { detailExport } from '../../utils/journeyReports'
+import { formatPrintDate } from '../../utils/movementReport'
 import JourneyShell from './JourneyShell'
 import JourneyMap from '../../components/journeys/JourneyMap'
 import SignaturePad from '../../components/journeys/SignaturePad'
@@ -31,10 +32,12 @@ const FAIL_TYPES = new Set(['OFF_ROUTE', 'UNPLANNED_STOP', 'SKIPPED_STOP', 'BREA
 /** Compliance: on-time departures/arrivals and clean checks, of everything judged. */
 function compliance(j) {
   let checks = 0, pass = 0
-  for (const e of j.events) {
-    if (/^(ARRIVE|DEPART)_/.test(e.type)) { checks++; if (e.type.endsWith('ON_TIME')) pass++ }
-    else if (FAIL_TYPES.has(e.type)) checks++
+  // The stops' own timings: the engine's arrivals and departures, and also a
+  // check-in by the driver or the office (those record no ARRIVE_* event).
+  for (const s of j.stops) {
+    for (const t of [s.arriveTiming, s.departTiming]) if (t) { checks++; if (t === 'ON_TIME') pass++ }
   }
+  for (const e of j.events) if (FAIL_TYPES.has(e.type)) checks++
   if (j.approvalStatus === 'APPROVED') { checks++; pass++ }
   return { checks, pass, pct: checks ? Math.round((pass / checks) * 100) : null }
 }
@@ -51,6 +54,7 @@ export default function JourneyDetail(props) {
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [cancelling, setCancelling] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
   const [signing, setSigning] = useState(null)
   const [note, setNote] = useState('')
   const [sigImg, setSigImg] = useState({})
@@ -79,13 +83,14 @@ export default function JourneyDetail(props) {
     }
   }, [j, sigImg])
 
-  const act = async (fn, after) => {
+  const act = async (fn, after, { reload = true } = {}) => {
     setBusy(true)
     setError(null)
     try {
       await fn()
       if (after) after()
-      await load()
+      // A deleted journey is gone: reading it again only answers 404.
+      if (reload) await load()
     } catch (e) {
       setError(errorMessage(e, 'That did not work'))
     } finally {
@@ -96,7 +101,7 @@ export default function JourneyDetail(props) {
   const comp = useMemo(() => (j ? compliance(j) : null), [j])
   const onError = useCallback(msg => setError(msg), [])
   const download = kind => {
-    const o = detailExport(j, { eventLabel: e => (e.type === 'STATUS' ? STATUS_META[e.toStatus]?.label ?? e.toStatus : EVENT_LABEL[e.type] ?? e.type) })
+    const o = { ...detailExport(j, { eventLabel: e => (e.type === 'STATUS' ? STATUS_META[e.toStatus]?.label ?? e.toStatus : EVENT_LABEL[e.type] ?? e.type) }), printDate: formatPrintDate() }
     const name = `Journey_${j.ref}`
     ;(kind === 'pdf' ? exportCtrackPdf(o, name) : exportCtrackExcel(o, name)).catch(e => setError(e.message))
   }
@@ -130,7 +135,7 @@ export default function JourneyDetail(props) {
         <div style={{ flex: 1, minWidth: 220 }}>
           <h1 className="j-title" style={{ fontSize: 22 }}><b>{j.vehicleLabel}</b> · {j.title}</h1>
           <div className="j-label" style={{ marginTop: 4, fontSize: 12.5 }}>
-            {j.ref} · {j.driverName || 'No driver'}{hse ? ` · ${hse}` : ''}{j.customer ? ` · ${j.customer}` : ''}{j.priority !== 'Normal' ? ` · ${j.priority}` : ''}
+            {j.ref} · {dayTime(j.plannedStart)} · {j.driverName || 'No driver'}{hse ? ` · ${hse}` : ''}{j.customer ? ` · ${j.customer}` : ''}{j.priority !== 'Normal' ? ` · ${j.priority}` : ''}
           </div>
         </div>
         <StatusPill journey={j} /><NoApprovalChip journey={j} />
@@ -138,7 +143,7 @@ export default function JourneyDetail(props) {
           {j.can.edit && <Link to={`/journeys/${j.id}/edit`} className="j-btn j-btn--sm" style={{ textDecoration: 'none' }}><Pencil size={13} /> Edit</Link>}
           {j.can.submit && <button type="button" className="j-btn j-btn--sm j-btn--primary" disabled={busy} onClick={() => act(() => submitJourney(j.id))}><Send size={13} /> Send for approval</button>}
           {j.can.cancel && <button type="button" className="j-btn j-btn--sm" disabled={busy} onClick={() => setCancelling(c => !c)}><Ban size={13} /> Cancel journey</button>}
-          {j.can.delete && <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => deleteJourney(j.id), () => navigate('/journeys'))}><Trash2 size={13} /> Delete</button>}
+          {j.can.delete && <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => deleteJourney(j.id), () => navigate('/journeys'), { reload: false })}><Trash2 size={13} /> Delete</button>}
           <button type="button" className="j-btn j-btn--sm" onClick={() => download('pdf')} title="Download PDF"><FileDown size={13} /> PDF</button>
           <button type="button" className="j-btn j-btn--sm" onClick={() => download('xlsx')} title="Download Excel"><FileSpreadsheet size={13} /> Excel</button>
         </div>
@@ -153,11 +158,11 @@ export default function JourneyDetail(props) {
       {cancelling && (
         <div className="j-card" style={{ marginBottom: 16 }}>
           <div className="j-field"><span>Why is it cancelled?{onRoad ? '' : ' (optional)'}</span>
-            <textarea className="j-textarea" rows={2} value={reason} onChange={e => setReason(e.target.value)} />
+            <textarea className="j-textarea" rows={2} value={cancelReason} onChange={e => setCancelReason(e.target.value)} />
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
             <button type="button" className="j-btn j-btn--sm" onClick={() => setCancelling(false)}>Back</button>
-            <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => act(() => cancelJourney(j.id, reason.trim() || null), () => setCancelling(false))}>Cancel journey</button>
+            <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || (onRoad && cancelReason.trim().length < 1)} onClick={() => act(() => cancelJourney(j.id, cancelReason.trim() || null), () => { setCancelling(false); setCancelReason('') })}>Cancel journey</button>
           </div>
         </div>
       )}
@@ -179,7 +184,7 @@ export default function JourneyDetail(props) {
               <textarea className="j-textarea" rows={2} placeholder="Why are you rejecting it? The creator will see this." value={reason} onChange={e => setReason(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
                 <button type="button" className="j-btn j-btn--sm" onClick={() => setRejecting(false)}>Back</button>
-                <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || reason.trim().length < 3} onClick={() => act(() => rejectJourney(j.id, reason.trim()), () => setRejecting(false))}><X size={13} /> Send rejection</button>
+                <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || reason.trim().length < 3} onClick={() => act(() => rejectJourney(j.id, reason.trim()), () => { setRejecting(false); setReason('') })}><X size={13} /> Send rejection</button>
               </div>
             </div>
           )}
@@ -265,7 +270,7 @@ export default function JourneyDetail(props) {
       {/* Row 3: map */}
       <div className="j-card j-card--flush" style={{ position: 'relative', marginBottom: 16 }}>
         <JourneyMap path={j.plannedPath} stops={j.stops} progressKm={j.status === 'Completed' ? 1e9 : j.progressKm ?? 0} vehicle={vehicle} height={440} fitKey={j.id} />
-        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 14, fontSize: 12 }} className="j-pill j-pill--plain">
+        <div style={{ position: 'absolute', top: 12, left: 56, zIndex: 500, display: 'flex', gap: 14, fontSize: 12 }} className="j-pill j-pill--plain">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 3, background: 'var(--j-text1)', display: 'inline-block' }} /> Driven</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 0, borderTop: '2px dashed var(--j-text1)', display: 'inline-block' }} /> Planned, still to go</span>
         </div>

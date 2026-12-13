@@ -275,7 +275,8 @@ describe('one pass against the database', () => {
   })
 
   it('writes the stops, the events, the bell entries per the settings, and escalates unread ones', async () => {
-    const start = Math.floor(Date.now() / 1000) + 3600
+    // The pass runs at about the real time (stage 2 counts from when stage 1 went out).
+    const start = Math.floor(Date.now() / 1000) - 2400
     const c = await request(app).post('/api/journeys').set(auth(fx.tokens.bgUserA1a)).send({
       title: 'Engine pass', vehicleId: fx.vehicles.v1.id, plannedStart: new Date(start * 1000).toISOString(), submit: true,
       stops: [
@@ -322,6 +323,33 @@ describe('one pass against the database', () => {
     expect(n2.length).toBeGreaterThan(0)
     expect(n2.some(n => n.userId === fx.users.bgUserA1a.id)).toBe(false) // already told in stage 1
     expect(await escalate(now + 30 * 60)).toBe(0) // once
+  })
+
+  it('stage 2 waits from when the alert went out, not from when it happened, and skips accounts without Journeys', async () => {
+    // The pass reads the departure ~20 min after it happened (data that came in late).
+    const now = Math.floor(Date.now() / 1000)
+    const start = now - 2400
+    const noJourneys = await prisma.user.create({ data: { email: 'nojourneys@alhabtoorlog.ae', passwordHash: 'x', role: 'BG_USER', bgId: fx.bgA1a.id, mustChangePassword: false, screenAccess: { journeys: 'none' } } })
+    const c = await request(app).post('/api/journeys').set(auth(fx.tokens.bgUserA1a)).send({
+      title: 'Late data', vehicleId: fx.vehicles.v1.id, plannedStart: new Date(start * 1000).toISOString(), submit: true,
+      stops: [
+        { name: 'Depot', lat: LAT, lng: A },
+        { name: 'Site C', lat: LAT, lng: C, legDriveMin: 60, legSource: 'MANUAL' },
+      ],
+    })
+    expect(c.status).toBe(201)
+    expect((await request(app).post(`/api/journeys/${c.body.data.id}/approve`).set(auth(signToken(approver)))).status).toBe(200)
+    const msgs = [...park(start - 600, 22, A), ...drive(start + 720, 20, A, B)]
+    await runJourneyPass(now, { deviceByImei: new Map([[fx.vehicles.v1.imei, 101]]), fetchMessages: async () => new Map([[101, msgs]]) })
+    const late = await prisma.journeyEvent.findFirst({ where: { journeyId: c.body.data.id, type: 'DEPART_LATE' } })
+    expect(late.alertEventId).toBeTruthy()
+    expect(now - late.occurredAt.getTime() / 1000).toBeGreaterThan(15 * 60)
+    // Just sent to the creator and the approver: not yet the BG admins.
+    expect(await escalate(now + 60)).toBe(0)
+    expect(await escalate(now + 16 * 60)).toBeGreaterThan(0)
+    const n2 = await prisma.journeyNotice.findMany({ where: { stage: 2, journeyEventId: late.id } })
+    expect(n2.length).toBeGreaterThan(0)
+    expect(n2.some(n => n.userId === noJourneys.id)).toBe(false)
   })
 
   it('a journey shows in the detail with its timing chips', async () => {

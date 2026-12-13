@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Search, ShieldCheck, CalendarClock, Truck, Clock, Flag, X, RefreshCw, FileDown, FileSpreadsheet } from 'lucide-react'
 import { exportCtrackPdf, exportCtrackExcel } from '../../utils/ctrackExport'
 import { listExport } from '../../utils/journeyReports'
+import { formatPrintDate } from '../../utils/movementReport'
 import JourneyShell from './JourneyShell'
 import { StatusPill, StopDots, ErrorNote, NoApprovalChip } from '../../components/journeys/JourneyBits'
-import { listJourneys, hhmm, uaeDate, dayRange } from '../../data/journeys'
+import { listJourneys, hhmm, uaeDate, dayRange, timeOnDay } from '../../data/journeys'
 import { errorMessage } from '../../data/http'
 import { useScreenLevel, atLeast } from '../../data/screens'
 
@@ -99,8 +100,8 @@ export default function JourneyList(props) {
             <input className="j-input j-input--sm" type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} aria-label="Pick a day" />
           </div>
           <button type="button" className="j-iconbtn" onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={15} /></button>
-          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackPdf(listExport(shown, { dayText: day }), `Journeys_${day}`).catch(e => setError(e.message))} title="Download PDF" aria-label="Download PDF"><FileDown size={15} /></button>
-          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackExcel(listExport(shown, { dayText: day }), `Journeys_${day}`).catch(e => setError(e.message))} title="Download Excel" aria-label="Download Excel"><FileSpreadsheet size={15} /></button>
+          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackPdf({ ...listExport(shown, { dayText: day }), printDate: formatPrintDate() }, `Journeys_${day}`).catch(e => setError(e.message))} title="Download PDF" aria-label="Download PDF"><FileDown size={15} /></button>
+          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackExcel({ ...listExport(shown, { dayText: day }), printDate: formatPrintDate() }, `Journeys_${day}`).catch(e => setError(e.message))} title="Download Excel" aria-label="Download Excel"><FileSpreadsheet size={15} /></button>
           {atLeast(level, 'modify') && (
             <button type="button" className="j-btn j-btn--primary" onClick={() => navigate('/journeys/new')}><Plus size={16} /> New journey</button>
           )}
@@ -156,12 +157,12 @@ export default function JourneyList(props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map(j => <Row key={j.id} j={j} onOpen={() => navigate(`/journeys/${j.id}`)} />)}
+                  {shown.map(j => <Row key={j.id} j={j} day={day} onOpen={() => navigate(`/journeys/${j.id}`)} />)}
                 </tbody>
               </table>
             </div>
             <div className="j-list-cards">
-              {shown.map(j => <MobileCard key={j.id} j={j} onOpen={() => navigate(`/journeys/${j.id}`)} />)}
+              {shown.map(j => <MobileCard key={j.id} j={j} day={day} onOpen={() => navigate(`/journeys/${j.id}`)} />)}
             </div>
           </>
         )}
@@ -170,7 +171,7 @@ export default function JourneyList(props) {
   )
 }
 
-function Row({ j, onOpen }) {
+function Row({ j, day, onOpen }) {
   const first = j.stops[0], last = j.stops[j.stops.length - 1]
   const p = progressOf(j)
   const sub = timesLine(j)
@@ -191,8 +192,8 @@ function Row({ j, onOpen }) {
         <div className="j-route" title={`${first?.name} → ${last?.name}`}><span>{first?.name}</span><span className="j-muted">→</span><span>{last?.name}</span></div>
         {j.stops.length > 2 && <div className="j-label">{j.stops.length - 2} stop{j.stops.length > 3 ? 's' : ''} in between</div>}
       </td>
-      <td style={{ whiteSpace: 'nowrap' }}>
-        <div className="j-strong">{hhmm(j.plannedStart)} <span className="j-muted">→</span> {hhmm(j.expectedArrival)}</div>
+      <td>
+        <div className="j-strong">{timeOnDay(j.plannedStart, day)} <span className="j-muted">→</span> {hhmm(j.expectedArrival)}</div>
         {sub && <div className="j-label">{sub}</div>}
       </td>
       <td className="j-col-stops" style={{ whiteSpace: 'nowrap' }}>
@@ -208,7 +209,7 @@ function Row({ j, onOpen }) {
   )
 }
 
-function MobileCard({ j, onOpen }) {
+function MobileCard({ j, day, onOpen }) {
   const first = j.stops[0], last = j.stops[j.stops.length - 1]
   const p = progressOf(j)
   const sub = timesLine(j)
@@ -225,7 +226,7 @@ function MobileCard({ j, onOpen }) {
       <div className="j-route j-route--wrap"><span>{first?.name}</span><span className="j-muted">→</span><span>{last?.name}</span></div>
       <div className="j-mcard-foot">
         <StopDots stops={j.stops} />
-        <span className="j-label">{hhmm(j.plannedStart)} → {hhmm(j.expectedArrival)}</span>
+        <span className="j-label">{timeOnDay(j.plannedStart, day)} → {hhmm(j.expectedArrival)}</span>
       </div>
       {sub && <div className="j-label">{sub}</div>}
       <div className="j-bar"><i style={{ width: `${p.ratio * 100}%` }} /></div>

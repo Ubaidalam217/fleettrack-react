@@ -151,13 +151,29 @@ export function useScreenLevel() {
   return screenId => sessionLevel(user, screenId)
 }
 
+/**
+ * Journey pages that also need a level on Journeys itself (their data comes
+ * from /api/journeys, which checks Journeys: server lib/permissions.js
+ * journeysLevel): planning pages need Edit, Checkpoints & Alerts need View.
+ */
+export function journeysNeed(pathname) {
+  if (pathname === '/journeys/new' || pathname === '/journeys/optimize' || /^\/journeys\/[^/]+\/edit$/.test(pathname)) return 'modify'
+  if (pathname === '/journeys/checkpoints' || pathname === '/journeys/alerts') return 'view'
+  return null
+}
+
+/** May this user open this path? Its screen is not "No Access", and Journeys is high enough where it must be. */
+export function pathOpen(user, pathname) {
+  const screen = screenForPath(pathname)
+  if (screen && sessionLevel(user, screen) === 'none') return false
+  const need = journeysNeed(pathname)
+  return !need || atLeast(sessionLevel(user, 'journeys'), need)
+}
+
 /** Can the signed-in user open this route? */
 export function useCanOpen() {
-  const level = useScreenLevel()
-  return path => {
-    const screen = screenForPath(path)
-    return !screen || level(screen) !== 'none'
-  }
+  const { user } = useSession()
+  return path => pathOpen(user, path)
 }
 
 /** The first screen this user may open, for when the one they asked for is closed. */

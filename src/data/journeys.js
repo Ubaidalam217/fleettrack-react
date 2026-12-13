@@ -159,6 +159,10 @@ export function eventTone(type) {
 const UAE_MS = 4 * 3600 * 1000
 /** "10:05" in UAE time. */
 export const hhmm = v => (v ? new Date(new Date(v).getTime() + UAE_MS).toISOString().slice(11, 16) : '—')
+/** The UAE day 'YYYY-MM-DD' of a time. */
+export const uaeDayOf = v => (v ? new Date(new Date(v).getTime() + UAE_MS).toISOString().slice(0, 10) : null)
+/** "10:05" on `day` (UAE 'YYYY-MM-DD'), else "Tue 18 Nov · 10:05": a list of one day also holds other days' journeys. */
+export const timeOnDay = (v, day) => (v && uaeDayOf(v) !== day ? dayTime(v) : hhmm(v))
 /** "Tue 18 Nov · 10:05" in UAE time. */
 export function dayTime(v) {
   if (!v) return '—'

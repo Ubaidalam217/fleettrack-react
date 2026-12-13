@@ -43,8 +43,19 @@ describe('journey reports', () => {
   it('the list and one journey as papers', () => {
     expect(statusRows([j()])[0]).toMatchObject({ stops: '2/2', eta: '08:25' })
     expect(listExport([j()], { dayText: '2026-11-22' }).tables[0].rows).toHaveLength(1)
+    // A journey of another day in that day's list carries its date.
+    expect(listExport([j()], { dayText: '2026-11-22' }).tables[0].rows[0].plannedStart).toBe('06:00')
+    expect(listExport([j()], { dayText: '2026-11-23' }).tables[0].rows[0].plannedStart).toBe('22/11/2026 06:00')
     const d = detailExport({ ...j(), approvalStatus: 'APPROVED', decidedByName: 'HSE', priority: 'Normal', cost: { total: 50 } })
     expect(d.tables.map(t => t.key)).toEqual(['stops', 'events'])
     expect(d.pairs.filter(Boolean).find(p => p[0] === 'Cost')[1]).toBe('50.00')
+  })
+
+  it('writes the approval in words, never the stored code', () => {
+    const approval = over => detailExport({ ...j(), priority: 'Normal', ...over }).pairs.filter(Boolean).find(p => p[0] === 'Approval')[1]
+    expect(approval({ approvalStatus: 'PENDING' })).toBe('Waiting for approval')
+    expect(approval({ approvalStatus: 'NONE' })).toBe('Not sent for approval')
+    expect(approval({ approvalStatus: 'REJECTED', decidedByName: 'HSE' })).toBe('Rejected by HSE')
+    expect(approval({ approvalStatus: 'NOT_REQUIRED' })).toBe('No approval needed')
   })
 })

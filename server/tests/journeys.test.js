@@ -218,6 +218,15 @@ describe('HSE approval and one vehicle, one journey', () => {
     expect(res.body.error.message).toMatch(/suspended/)
   })
 
+  it('does not approve a journey whose start is long gone (it would never be watched)', async () => {
+    const c = await post('/api/journeys', fx.tokens.bgUserA1a, body(fx.vehicles.v1.id, { submit: true }))
+    await prisma.journey.update({ where: { id: c.body.data.id }, data: { plannedStart: new Date(Date.now() - 2 * 86_400_000), expectedArrival: new Date(Date.now() - 2 * 86_400_000 + 4 * HOUR) } })
+    const res = await post(`/api/journeys/${c.body.data.id}/approve`, approver.token)
+    expect(res.status).toBe(400)
+    expect(res.body.error.message).toMatch(/planned for the past/)
+    expect((await prisma.journey.findUnique({ where: { id: c.body.data.id } })).approvalStatus).toBe('PENDING')
+  })
+
   it('a change of plan after approval goes back to HSE; a new name does not', async () => {
     const c = await post('/api/journeys', fx.tokens.bgUserA1a, body(fx.vehicles.v1.id, { submit: true }))
     const id = c.body.data.id
@@ -359,6 +368,16 @@ describe('settings and saved routes', () => {
 
   it('clamps nonsense values', () => {
     expect(mergeSettings({ onTimeMin: -5, plannedSpeedKmh: 'x' })).toMatchObject({ onTimeMin: 0, plannedSpeedKmh: 70 })
+  })
+
+  it('a cleared box is the default, not the lowest limit', () => {
+    // The settings page sends '' for an emptied number box; Number('') is 0.
+    const s = mergeSettings({ noSignalMin: '', lateDepartureMin: null, forceCloseHours: '', recipients: { bgAdminsAfterMin: '' }, routing: { roadFactor: null } })
+    expect(s).toMatchObject({ noSignalMin: 30, lateDepartureMin: 10, forceCloseHours: 12 })
+    expect(s.recipients.bgAdminsAfterMin).toBe(15)
+    expect(s.routing.roadFactor).toBe(1.3)
+    // A real 0 is still 0 where it is allowed.
+    expect(mergeSettings({ lateDepartureMin: 0, forceCloseHours: '0' })).toMatchObject({ lateDepartureMin: 0, forceCloseHours: 0 })
   })
 
   it('saves, lists and deletes a route, BG-wide', async () => {
