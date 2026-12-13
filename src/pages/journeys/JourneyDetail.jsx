@@ -4,6 +4,7 @@ import { ChevronLeft, Phone, MapPinned, Pencil, Send, Check, X, Ban, Trash2, Pen
 import { LinksCard, ExpensesCard, StopExtras, ConvoyTempCard } from '../../components/journeys/JourneyExtras'
 import { exportCtrackPdf, exportCtrackExcel } from '../../utils/ctrackExport'
 import { detailExport } from '../../utils/journeyReports'
+import { formatPrintDate } from '../../utils/movementReport'
 import JourneyShell from './JourneyShell'
 import JourneyMap from '../../components/journeys/JourneyMap'
 import SignaturePad from '../../components/journeys/SignaturePad'
@@ -97,7 +98,7 @@ export default function JourneyDetail(props) {
   const comp = useMemo(() => (j ? compliance(j) : null), [j])
   const onError = useCallback(msg => setError(msg), [])
   const download = kind => {
-    const o = detailExport(j, { eventLabel: e => (e.type === 'STATUS' ? STATUS_META[e.toStatus]?.label ?? e.toStatus : EVENT_LABEL[e.type] ?? e.type) })
+    const o = { ...detailExport(j, { eventLabel: e => (e.type === 'STATUS' ? STATUS_META[e.toStatus]?.label ?? e.toStatus : EVENT_LABEL[e.type] ?? e.type) }), printDate: formatPrintDate() }
     const name = `Journey_${j.ref}`
     ;(kind === 'pdf' ? exportCtrackPdf(o, name) : exportCtrackExcel(o, name)).catch(e => setError(e.message))
   }

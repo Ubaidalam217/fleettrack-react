@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Search, ShieldCheck, CalendarClock, Truck, Clock, Flag, X, RefreshCw, FileDown, FileSpreadsheet } from 'lucide-react'
 import { exportCtrackPdf, exportCtrackExcel } from '../../utils/ctrackExport'
 import { listExport } from '../../utils/journeyReports'
+import { formatPrintDate } from '../../utils/movementReport'
 import JourneyShell from './JourneyShell'
 import { StatusPill, StopDots, ErrorNote, NoApprovalChip } from '../../components/journeys/JourneyBits'
 import { listJourneys, hhmm, uaeDate, dayRange, timeOnDay } from '../../data/journeys'
@@ -99,8 +100,8 @@ export default function JourneyList(props) {
             <input className="j-input j-input--sm" type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} aria-label="Pick a day" />
           </div>
           <button type="button" className="j-iconbtn" onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={15} /></button>
-          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackPdf(listExport(shown, { dayText: day }), `Journeys_${day}`).catch(e => setError(e.message))} title="Download PDF" aria-label="Download PDF"><FileDown size={15} /></button>
-          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackExcel(listExport(shown, { dayText: day }), `Journeys_${day}`).catch(e => setError(e.message))} title="Download Excel" aria-label="Download Excel"><FileSpreadsheet size={15} /></button>
+          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackPdf({ ...listExport(shown, { dayText: day }), printDate: formatPrintDate() }, `Journeys_${day}`).catch(e => setError(e.message))} title="Download PDF" aria-label="Download PDF"><FileDown size={15} /></button>
+          <button type="button" className="j-iconbtn" disabled={!shown.length} onClick={() => exportCtrackExcel({ ...listExport(shown, { dayText: day }), printDate: formatPrintDate() }, `Journeys_${day}`).catch(e => setError(e.message))} title="Download Excel" aria-label="Download Excel"><FileSpreadsheet size={15} /></button>
           {atLeast(level, 'modify') && (
             <button type="button" className="j-btn j-btn--primary" onClick={() => navigate('/journeys/new')}><Plus size={16} /> New journey</button>
           )}
