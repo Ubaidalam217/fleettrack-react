@@ -17,11 +17,17 @@ import { validate } from '../middleware/validate.js'
 import { fetchTelemetry } from '../lib/alertEngine.js'
 import { describe as describeStatus, metersFor, reminderStatus, REMINDER_TYPES } from '../lib/reminders.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
+import { uaeDayOf } from '../../../src/utils/uaeCalendar.js'
 
 export const ruleRouter = Router()
 export const router = Router()
 
 const day = d => (d ? d.toISOString().slice(0, 10) : null)
+/**
+ * Today as the UAE calendar day (client: "Today" is the UAE day), as stored dates are: midnight
+ * UTC of that day. The UTC date is still yesterday from 00:00 to 04:00 in the UAE.
+ */
+const uaeToday = () => new Date(`${uaeDayOf()}T00:00:00Z`)
 const positive = msg => optionalNumber().refine(v => v === null || v > 0, msg)
 const zeroOrMore = optionalNumber().refine(v => v === null || v >= 0, 'Zero or more')
 
@@ -108,8 +114,8 @@ async function writeVehicles(ruleId, bgId, rows, scope) {
   if (vehicles.length !== new Set(ids).size) throw badRequest('Choose vehicles of this Business Group', { vehicles: 'Not all of these vehicles are yours' })
   const meters = await readMeters(vehicles)
   const existing = new Map((await prisma.reminderVehicle.findMany({ where: { ruleId } })).map(r => [r.vehicleId, r]))
-  const today = new Date(new Date().toISOString().slice(0, 10))
-  const same = (a, b) => (a ? a.getTime() : null) === (b ? b.getTime() : null)
+  const today = uaeToday()
+  const same =(a, b) => (a ? a.getTime() : null) === (b ? b.getTime() : null)
 
   await prisma.reminderVehicle.deleteMany({ where: { ruleId, vehicleId: { notIn: ids } } })
   for (const r of rows) {
@@ -289,8 +295,8 @@ router.post(
     const rv = await prisma.reminderVehicle.findUnique({ where: { ruleId_vehicleId: { ruleId: rule.id, vehicleId: req.body.vehicleId } } })
     if (!rv) throw badRequest('That vehicle is not on this reminder', { vehicleId: 'Not on this reminder' })
     const vehicle = await findScopedOrThrow('vehicle', rv.vehicleId, req.scope)
-    const doneAt = req.body.doneAt ?? new Date(new Date().toISOString().slice(0, 10))
-    if (doneAt > new Date()) throw badRequest('The date is in the future', { doneAt: 'Today or earlier' })
+    const doneAt = req.body.doneAt ?? uaeToday()
+    if (doneAt > uaeToday()) throw badRequest('The date is in the future', { doneAt: 'Today or earlier' })
     const meter = (await readMeters([vehicle])).get(vehicle.id) ?? {}
     // Done some km ago: those km already count towards the next cycle.
     const kmBefore = req.body.odometer != null && meter.odometer != null ? Math.max(0, meter.odometer - req.body.odometer) : 0
