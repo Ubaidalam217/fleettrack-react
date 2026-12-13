@@ -621,6 +621,8 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
             <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--c-text1)' }}>Filter Vehicles</span>
           </div>
           <button
+            type="button"
+            aria-label="Close the filter"
             onClick={() => setFilterPanelOpen(false)}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text3)', display: 'flex', alignItems: 'center', padding: 4, borderRadius: 5 }}
             onMouseEnter={e => e.currentTarget.style.background = 'var(--c-hover)'}
@@ -822,6 +824,8 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setCustomizeOpen(false)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text3)', display: 'flex', padding: 4, borderRadius: 5 }}
                 onMouseEnter={e => e.currentTarget.style.background = 'var(--c-hover)'}
