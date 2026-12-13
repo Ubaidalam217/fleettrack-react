@@ -25,7 +25,7 @@ const KINDS = ['bg', 'group', 'branch', 'ggb']
  * group" placement has only the Group). Only a GGB the viewer can see (`ctx.ggbs`):
  * the API leaves out the ones it may not, so they never become an option.
  */
-function ggbOf(p, ctx) {
+export function ggbOf(p, ctx) {
   if (!ctx.ggbs) return null
   const bg = String(p.bg.id).startsWith('shared:') ? null : ctx.companies.get(p.bg.id)
   const groupId = p.group?.id || bg?.groupId || ''

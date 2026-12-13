@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useBranches, useCompanies, useGroups, useResellers, useVehicles, vehicleByImei } from '../data/settings'
-import { buildScopeIndex, scopeSelectionLabel } from '../utils/reportScope'
+import { buildScopeIndex, scopeSelectionLabel, withEmptyCompanies } from '../utils/reportScope'
 
 /**
  * The company / group / branch / GGB index of the vehicles a report lists (utils/reportScope.js).
@@ -27,6 +27,28 @@ export function useVehicleScope(vehicles, rowOf) {
   // settingsVehicles: vehicleByImei reads that store, so a registration edit re-groups the vehicle.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [vehicles, rowOf, companies, groups, branches, ggbs, settingsVehicles])
+}
+
+/**
+ * The org Maps ({ companies, groups, branches, ggbs }) and the scope index of the Settings
+ * vehicles, for the list reports that start from Settings (Vehicle & Driver List, the driver
+ * lists). Every company the user can see is a scope, also one with no vehicle yet.
+ */
+export function useOrgScope() {
+  const companies = useCompanies()
+  const groups = useGroups()
+  const branches = useBranches()
+  const ggbs = useResellers()
+  const vehicles = useVehicles()
+  return useMemo(() => {
+    const ctx = {
+      companies: new Map(companies.map(c => [c.id, c])),
+      groups: new Map(groups.map(g => [g.id, g])),
+      branches: new Map(branches.map(b => [b.id, b])),
+      ggbs: new Map(ggbs.map(r => [r.id, r])),
+    }
+    return { ctx, index: withEmptyCompanies(buildScopeIndex(vehicles, v => v, ctx), ctx) }
+  }, [companies, groups, branches, ggbs, vehicles])
 }
 
 /**
