@@ -255,7 +255,7 @@ function CardBody({ point, fields, prefs, onPrefs, docked, driver }) {
         {fields.status ? stateLine : <span />}
         {onPrefs && <CardTools prefs={prefs} onPrefs={onPrefs} docked={docked} />}
       </div>
-      {fields.speed     && <Line label="Speed">{point.speed ?? 0} km/h</Line>}
+      {fields.speed     && <Line label="Speed">{Math.round(point.speed ?? 0)} km/h</Line>}
       {fields.timestamp && <Line label="Time">{fmtClock(point.ts)}</Line>}
       {fields.driver    && <Line label="Driver">{driver?.name ?? '—'}</Line>}
       {fields.mobile    && driver?.mobile && (
