@@ -23,7 +23,7 @@ vi.mock('../src/env.js', async importOriginal => {
 
 const { createApp } = await import('../src/app.js')
 const { default: prisma } = await import('../src/prisma.js')
-const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass, closeEpisodes } = await import('../src/lib/alertEngine.js')
+const { customMatches, evaluate, evaluateLicence, episodeRule, nightWindow, refineEpisode, runAlertPass, closeEpisodes, emailEvents } = await import('../src/lib/alertEngine.js')
 const { haversineMeters } = await import('../../src/utils/distance.js')
 import { auth, resetDb, seedFixture } from './factories.js'
 import { clearDeviceCache } from '../src/lib/flespi.js'
@@ -136,6 +136,29 @@ describe('evaluate', () => {
     expect(evaluate(rule('both'), away, inside, NOW, ctx).fire.message).toBe('Left Mussafah Depot')
     // The default is both.
     expect(evaluate({ type: 'geofence', params: {} }, away, inside, NOW, ctx).fire.message).toBe('Left Mussafah Depot')
+  })
+
+  it('Geo Zone: each zone has its own cooldown — a quick exit is deferred, not lost, and two zones fire together', () => {
+    const depot = { id: 'g1', name: 'Depot', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 500 }
+    const city = { id: 'g2', name: 'City', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 5000 }
+    const a = { type: 'geofence', params: { geofenceIds: [], direction: 'both' } }
+    const far = tel({ lat: 24.6 }), inDepot = tel(), outOfDepot = tel({ lat: 24.42 }) // 2.2 km: in City, out of Depot
+    let r = evaluate(a, far, {}, NOW, { geofences: [depot, city] })
+    expect(r.fire).toBeNull() // baseline
+    // Into both zones in one pass: both are raised.
+    r = evaluate(a, inDepot, r.state, NOW + 60, { geofences: [depot, city] })
+    expect(r.fires.map(f => f.message)).toEqual(['Entered Depot', 'Entered City'])
+    // Out of the Depot 3 min later: inside its cooldown, held back, not dropped.
+    r = evaluate(a, outOfDepot, r.state, NOW + 240, { geofences: [depot, city] })
+    expect(r.fires).toEqual([])
+    expect(r.state.inside.g1).toBe(true)
+    // Once the cooldown is over, the exit is raised.
+    r = evaluate(a, outOfDepot, r.state, NOW + 400, { geofences: [depot, city] })
+    expect(r.fires.map(f => f.message)).toEqual(['Left Depot'])
+    // A wobble back and forth inside the cooldown raises nothing.
+    r = evaluate(a, inDepot, r.state, NOW + 420, { geofences: [depot, city] })
+    r = evaluate(a, outOfDepot, r.state, NOW + 480, { geofences: [depot, city] })
+    expect(r.fires).toEqual([])
   })
 
   it('Geo Zone Speed Violation: within the grace is a record, past it an alert, grace 0 at once', () => {
@@ -313,6 +336,18 @@ describe('runAlertPass + /api/alert-events', () => {
     expect((await get({ deviceIds: '1,x' })).status).toBe(400)
   })
 
+  it('a fuel alert (vehicle only, no tracker id) is in the range query of its vehicle’s tracker', async () => {
+    await prisma.vehicle.update({ where: { id: fx.vehicles.v1.id }, data: { flespiDeviceId: 101 } })
+    const at = new Date((NOW - 60) * 1000)
+    await prisma.alertEvent.createMany({ data: [
+      { bgId: fx.bgA1a.id, vehicleId: fx.vehicles.v1.id, type: 'fuel_theft', severity: 'High', title: 'Drain', message: 'x', occurredAt: at },
+      { bgId: fx.bgA1a.id, vehicleId: fx.vehicles.v2.id, type: 'fuel_fill', severity: 'Low', title: 'Fill', message: 'y', occurredAt: at },
+    ] })
+    const res = await request(app).get('/api/alert-events').set(auth(fx.tokens.bgUserA1a))
+      .query({ from: new Date((NOW - 600) * 1000).toISOString(), deviceIds: '101', limit: 2000 })
+    expect(res.body.data.map(e => [e.type, e.deviceId])).toEqual([['fuel_theft', 101]])
+  })
+
   it('runs an Other rule on the parameter it names', async () => {
     await prisma.alert.create({
       data: { name: 'Towing', type: 'custom', bgId: fx.bgA1a.id, severity: 'High', params: { parameter: 'towing.alarm.status', operator: 'true', value: '' }, allVehicles: true },
@@ -381,6 +416,62 @@ describe('runAlertPass + /api/alert-events', () => {
     telemetry = { 101: { 'position.speed': 0, 'ble.sensor.temperature.1': 0.5, 'ble.sensor.humidity.1': 60, timestamp: NOW - 10 } }
     // A real 0.5 °C does alert (the fixture's own reefer rule fires too).
     expect((await runAlertPass(NOW + 30)).map(e => e.title)).toContain('Cold chain')
+  })
+
+  it('a Geo Zone rule raises one event per zone entered in the same pass, and the exit minutes later', async () => {
+    const zone = (name, radius) => prisma.geofence.create({ data: { bgId: fx.bgA1a.id, name, kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius } })
+    await zone('Depot', 500)
+    await zone('City', 5000)
+    await prisma.alert.create({ data: { name: 'Zones', type: 'geofence', bgId: fx.bgA1a.id, severity: 'Medium', params: { geofenceIds: [], direction: 'both' }, allVehicles: true } })
+    const at = (lat, ts) => ({ 101: { 'position.speed': 30, 'position.latitude': lat, 'position.longitude': 54.4, timestamp: ts } })
+
+    telemetry = at(24.6, NOW - 20)
+    expect(await runAlertPass(NOW)).toHaveLength(0) // baseline
+    telemetry = at(24.4, NOW + 40)
+    const entered = await runAlertPass(NOW + 60)
+    expect(entered.map(e => e.message).sort()).toEqual(['FL-01 - PLATE-1: Entered City', 'FL-01 - PLATE-1: Entered Depot'])
+    // Out of the Depot (still in the City) 3 min later: held until the Depot's cooldown is over, then raised.
+    telemetry = at(24.42, NOW + 220)
+    expect(await runAlertPass(NOW + 240)).toHaveLength(0)
+    telemetry = at(24.42, NOW + 380)
+    const left = await runAlertPass(NOW + 400)
+    expect(left.map(e => e.message)).toEqual(['FL-01 - PLATE-1: Left Depot'])
+  })
+
+  it('pages with `before`, filters unread and type, and narrows a sub-user to its own vehicles', async () => {
+    const at = k => new Date((NOW - k * 60) * 1000)
+    const row = (k, vehicle, o = {}) => ({ bgId: fx.bgA1a.id, vehicleId: vehicle.id, type: 'idle', severity: 'Low', title: 'Idle', message: 'x', occurredAt: at(k), ...o })
+    const { v1, v3 } = fx.vehicles
+    await prisma.alertEvent.createMany({ data: [
+      row(1, v1), row(2, v3), row(3, v1, { type: 'overspeed', readAt: new Date() }), row(4, v3), row(5, v1),
+    ] })
+    const get = (token, query) => request(app).get('/api/alert-events').query(query).set(auth(token))
+
+    const p1 = await get(fx.tokens.bgUserA1a, { limit: 2 })
+    expect(p1.body.data.map(e => e.occurredAt)).toEqual([at(1), at(2)].map(d => d.toISOString()))
+    expect(p1.body.unreadCount).toBe(4)
+    const p2 = await get(fx.tokens.bgUserA1a, { limit: 2, before: p1.body.data[1].occurredAt })
+    expect(p2.body.data.map(e => e.occurredAt)).toEqual([at(3), at(4)].map(d => d.toISOString()))
+    expect((await get(fx.tokens.bgUserA1a, { unread: 'true' })).body.data).toHaveLength(4)
+    expect((await get(fx.tokens.bgUserA1a, { type: 'overspeed' })).body.data).toHaveLength(1)
+    expect((await get(fx.tokens.bgUserA1a, { limit: 0 })).status).toBe(400)
+    // The sub-user has v1 and v2, not v3.
+    const sub = await get(fx.tokens.subUserA1a, {})
+    expect(sub.body.data.every(e => e.vehicleId === v1.id)).toBe(true)
+    expect(sub.body.data).toHaveLength(3)
+    expect(sub.body.unreadCount).toBe(2)
+    // Marking all read as the sub-user leaves the BG's other vehicles' alerts unread.
+    await request(app).post('/api/alert-events/read').set(auth(fx.tokens.subUserA1a)).send({})
+    expect((await get(fx.tokens.bgUserA1a, {})).body.unreadCount).toBe(2)
+  })
+
+  it('a rule that asks for email, with no mail server set up, still raises its alert and fails soft', async () => {
+    const rule = await overspeedRule(fx.bgA1a.id, { notify: { inApp: true, email: true }, emails: ['ops@example.test'] })
+    telemetry = { 101: { 'position.speed': 142, timestamp: NOW - 20 } }
+    const [e] = await runAlertPass(NOW)
+    expect(e).toMatchObject({ type: 'overspeed', emailedAt: null })
+    await expect(emailEvents([e], [rule])).resolves.toBeUndefined()
+    expect((await prisma.alertEvent.findUnique({ where: { id: e.id } })).emailedAt).toBeNull()
   })
 
   it('does nothing for an inactive rule', async () => {
@@ -599,6 +690,41 @@ describe('violation episodes', () => {
     const row = await prisma.alertEvent.findUnique({ where: { id: cut.id } })
     expect(row.occurredAt.getTime()).toBe((NOW + 40) * 1000)
     expect(row).toMatchObject({ durationSec: 360, peakValue: null })
+  })
+
+  it('a vehicle moved to another BG mid-violation: the old BG’s event is closed, not left going on', async () => {
+    await overspeedRule(fx.bgA1a.id)
+    const at = (ts, speed) => ({ 101: { 'position.speed': speed, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: ts } })
+    telemetry = at(NOW - 20, 142)
+    const [opened] = await runAlertPass(NOW)
+    expect(opened).toMatchObject({ bgId: fx.bgA1a.id, endedAt: null })
+    // Moved to Desert Rose while still speeding: Al Habtoor's rule no longer covers it.
+    await prisma.vehicle.update({ where: { id: fx.vehicles.v1.id }, data: { bgId: fx.bgA1b.id, branchId: null } })
+    telemetry = at(NOW + 40, 150)
+    expect(await runAlertPass(NOW + 60)).toHaveLength(0)
+    const row = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(row.endedAt).not.toBeNull()
+    expect(row.durationSec).toBeGreaterThanOrEqual(0)
+    expect(await prisma.alertState.findMany({ where: { alertId: opened.alertId, subject: 'd:101' } })).toEqual([
+      expect.objectContaining({ state: {} }),
+    ])
+  })
+
+  it('editing or deleting a rule mid-violation ends the event it had open', async () => {
+    const rule = await overspeedRule(fx.bgA1a.id)
+    telemetry = { 101: { 'position.speed': 142, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: NOW - 20 } }
+    const [opened] = await runAlertPass(NOW)
+    const edit = await request(app).put(`/api/alerts/${rule.id}`).set(auth(fx.tokens.bgUserA1a))
+      .send({ name: 'Speeding', type: 'overspeed', severity: 'High', params: { speedKmh: 130 }, allVehicles: true })
+    expect(edit.status).toBe(200)
+    const row = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(row.endedAt).not.toBeNull()
+    expect(row.occurredAt.getTime()).toBe((NOW - 20) * 1000)
+
+    // Opened again under the new limit, then the rule is deleted: ended too, history kept.
+    const [again] = await runAlertPass(NOW + 60)
+    expect((await request(app).delete(`/api/alerts/${rule.id}`).set(auth(fx.tokens.bgUserA1a))).status).toBe(200)
+    expect(await prisma.alertEvent.findUnique({ where: { id: again.id } })).toMatchObject({ alertId: null, endedAt: expect.any(Date) })
   })
 
   it('a tracker without the flag never raises Tamper', async () => {

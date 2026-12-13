@@ -22,7 +22,7 @@ import {
   statusField,
 } from '../lib/fields.js'
 import { publicAlert } from '../lib/serialize.js'
-import { CUSTOM_OPERATORS, PARAMETER_NAME, SEVERITIES, TYPES } from '../lib/alertEngine.js'
+import { CUSTOM_OPERATORS, PARAMETER_NAME, SEVERITIES, TYPES, endOpenEpisodes } from '../lib/alertEngine.js'
 import { assertCanWrite, assertWritableParent, bgFleetWhere, findScopedOrThrow, scopedWhere } from '../lib/scope.js'
 import { SHARED_BG_RULES_APPLY } from '../lib/sharePolicy.js'
 import { validate } from '../middleware/validate.js'
@@ -287,6 +287,8 @@ router.put(
       await tx.alertVehicle.deleteMany({ where: { alertId: existing.id } })
       // A changed rule starts over: what the engine remembered under the old
       // settings (inside which fence, over which limit) no longer applies.
+      // What it had open ends here, rather than staying "going on" for ever.
+      await endOpenEpisodes(existing.id, undefined, tx)
       await tx.alertState.deleteMany({ where: { alertId: existing.id } })
       if (vehicleIds.length) {
         await tx.alertVehicle.createMany({
@@ -320,6 +322,8 @@ router.delete(
   asyncHandler(async (req, res) => {
     assertCanWrite(req.scope, 'alert')
     const existing = await findScopedOrThrow('alert', req.params.id, req.scope)
+    // Its history stays (alertId set null); what it had open is ended first.
+    await endOpenEpisodes(existing.id)
     await prisma.alert.delete({ where: { id: existing.id } })
     res.json({ data: { id: existing.id } })
   })

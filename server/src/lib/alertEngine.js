@@ -342,16 +342,29 @@ export function evaluate(alert, tel, state, now, ctx = {}) {
       const fences = (ctx.geofences ?? []).filter(g => !wanted || wanted.has(g.id))
       const prev = s.inside ?? {}
       const next = {}
-      let fire = null
+      // The cooldown is per zone, kept here (s.zoneFiredAt), not the rule's
+      // one for the whole vehicle: entering zone A must not swallow leaving it
+      // three minutes later, nor entering zone B. A crossing inside a zone's
+      // cooldown is deferred, not dropped — that zone keeps its old side until
+      // the cooldown is over, so the alert comes then if the vehicle is still
+      // across, and a GPS wobble on the boundary is absorbed.
+      const firedAt = {}
+      for (const [id, at] of Object.entries(s.zoneFiredAt ?? {})) if (now - at < COOLDOWN_SEC) firedAt[id] = at
+      const fires = []
       for (const g of fences) {
         const inside = inGeofence(lat, lng, g)
+        if (!(g.id in prev)) { next[g.id] = inside; continue } // baseline
+        const crossing = inside !== prev[g.id] && (inside ? onEnter : onExit)
+        if (crossing && g.id in firedAt) { next[g.id] = prev[g.id]; continue }
         next[g.id] = inside
-        if (!(g.id in prev) || fire) continue // baseline, or one event per pass
-        if (onEnter && inside && !prev[g.id]) fire = { message: `Entered ${zoneLabel(g, alert.bgId)}`, value: null }
-        else if (onExit && !inside && prev[g.id]) fire = { message: `Left ${zoneLabel(g, alert.bgId)}`, value: null }
+        if (!crossing) continue
+        firedAt[g.id] = now
+        fires.push({ message: `${inside ? 'Entered' : 'Left'} ${zoneLabel(g, alert.bgId)}`, value: null, ownCooldown: true })
       }
       s.inside = next
-      return { state: s, fire }
+      if (Object.keys(firedAt).length) s.zoneFiredAt = firedAt
+      else delete s.zoneFiredAt
+      return { state: s, fire: fires[0] ?? null, fires }
     }
 
     case 'geofence_speed': {
@@ -805,6 +818,28 @@ export async function closeEpisodes(closes, now) {
   }
 }
 
+/**
+ * A rule that is edited, switched off or deleted forgets what it was watching
+ * (its AlertState), so the violations it had open would stay "still going on"
+ * for ever: each is ended now, from the time it began. `db` may be a transaction.
+ */
+export async function endOpenEpisodes(alertId, nowSec = Math.floor(Date.now() / 1000), db = prisma) {
+  const states = await db.alertState.findMany({ where: { alertId, subject: { startsWith: 'd:' } } })
+  for (const { subject, state } of states) {
+    const s = state ?? {}
+    const open = []
+    if (s.ep && num(s.ep.at) !== null) open.push({ at: s.ep.at, since: num(s.ep.since) ?? s.ep.at })
+    for (const z of Object.values(s.zones ?? {})) if (z?.fired && num(z.at) !== null) open.push({ at: z.at, since: z.since })
+    for (const ep of open) {
+      const endTs = Math.max(nowSec, ep.since)
+      await db.alertEvent.updateMany({
+        where: { alertId, deviceId: Number(subject.slice(2)), occurredAt: new Date(ep.at * 1000), endedAt: null },
+        data: { occurredAt: new Date(ep.since * 1000), endedAt: new Date(endTs * 1000), durationSec: Math.round(endTs - ep.since) },
+      })
+    }
+  }
+}
+
 /** One own-history read per device, from its oldest episode start. Never throws. */
 async function ownEpisodeMessages(closes, now) {
   const fromOf = new Map()
@@ -888,7 +923,8 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       : [],
     alerts.some(a => a.type === 'license_expiry')
       ? prisma.vehicleDocument.findMany({
-        where: { expiryDate: { not: null }, vehicle: { bgId: { in: bgIds } } },
+        // An archived vehicle (removed, kept for its history) has no papers to watch.
+        where: { expiryDate: { not: null }, vehicle: { bgId: { in: bgIds }, deletedAt: null } },
         select: { id: true, name: true, expiryDate: true, notifyBeforeDays: true, vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true } } },
       })
       : [],
@@ -909,6 +945,9 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
   const tagDriverFor = (v, tagDriver) => (tagDriver && inFleet(v, tagDriver.bgId) ? tagDriver : v.driver)
 
   const stateOf = new Map(states.map(r => [`${r.alertId}|${r.subject}`, r.state]))
+  const alertById = new Map(alerts.map(a => [a.id, a]))
+  /** "<alertId>|d:<deviceId>" of every tracker a rule covers this pass. */
+  const covered = new Set()
   const changed = []
   const events = []
   const closes = []
@@ -953,6 +992,11 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       })
       // Its end place and distance are filled with the closing episodes, after it is stored.
       if (ep && event.deviceId != null) closes.push({ alert, deviceId: event.deviceId, at: ep.startTs, since: ep.startTs, endTs: ep.endTs, peak: ep.peak, recorded: true })
+    } else if (result.fire?.ownCooldown) {
+      // Geo zones: one event per zone crossed, each zone with its own cooldown (evaluate()).
+      for (const f of result.fires ?? [result.fire]) {
+        events.push({ ...event, alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, message: f.message, value: f.value ?? null, occurredAt: new Date(now * 1000) })
+      }
     } else if (result.fire && now - last >= COOLDOWN_SEC) {
       next = { ...next, lastFiredAt: now }
       events.push({ ...event, alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, message: result.fire.message, value: result.fire.value ?? null, occurredAt: new Date(now * 1000) })
@@ -1041,13 +1085,41 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       const who = tagDriverFor(v, tagDriver)
       if (result.fire) {
         const driver = who ? ` · Driver: ${who.name}` : ''
-        result.fire.message = `${vehicleName(v)}: ${result.fire.message}${driver}`
+        // `fires` (geo zones) holds `fire` as its first entry: each is named once.
+        for (const f of result.fires ?? [result.fire]) f.message = `${vehicleName(v)}: ${f.message}${driver}`
       }
       record(alert, subject, prev, result, {
         vehicleId: v.id, deviceId, driverId: who?.id ?? null,
         lat: num(tel.lat), lng: num(tel.lng),
       })
     }
+    for (const v of targets) {
+      const deviceId = deviceByImei.get(digits(v.imei))
+      if (deviceId !== undefined) covered.add(`${alert.id}|d:${deviceId}`)
+    }
+  }
+
+  // A tracker the rule no longer covers — its vehicle moved to another BG, was
+  // muted, taken off the rule's list, or removed — ends the violation it had
+  // open, rather than leaving that event "still going on" for ever: closed
+  // (read off the messages where they show it) and its state dropped. Only a
+  // tracker the platform still lists, so a failed device read closes nothing.
+  const knownDevices = new Set(deviceByImei.values())
+  for (const st of states) {
+    const alert = alertById.get(st.alertId)
+    if (!alert || HARSH_KIND[alert.type] || !st.subject.startsWith('d:') || covered.has(`${st.alertId}|${st.subject}`)) continue
+    const deviceId = Number(st.subject.slice(2))
+    if (!knownDevices.has(deviceId)) continue
+    const s = st.state ?? {}
+    const lastTs = Math.min(num(telemetry.get(deviceId)?.ts) ?? now, now)
+    const ends = []
+    if (s.ep && num(s.ep.at) !== null) ends.push({ at: s.ep.at, since: s.ep.since, endTs: Math.max(num(s.ep.since) ?? lastTs, lastTs), peak: s.ep.peak })
+    for (const z of Object.values(s.zones ?? {})) {
+      if (z?.fired && num(z.at) !== null) ends.push({ at: z.at, since: z.since, endTs: Math.max(z.since, num(z.lastTs) ?? lastTs), peak: z.peak })
+    }
+    if (!ends.length) continue
+    for (const end of ends) closes.push({ alert, deviceId, ...end })
+    changed.push({ alertId: st.alertId, subject: st.subject, state: {} })
   }
 
   if (changed.length) {

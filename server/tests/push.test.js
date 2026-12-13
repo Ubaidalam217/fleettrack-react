@@ -145,6 +145,16 @@ describe('pushEvents', () => {
     expect(sent).toEqual([])
   })
 
+  it('the same alert raised in two BGs (a shared vehicle) rings an account that sees both once', async () => {
+    for (const who of ['superAdmin', 'bgUserA1a']) await register(who)
+    const at = new Date('2026-12-01T08:00:00Z')
+    const twin = bgId => prisma.alertEvent.create({
+      data: { bgId, vehicleId: fx.vehicles.v1.id, type: 'fuel_theft', severity: 'High', title: 'Drain', message: 'PLATE-1: Fuel drained', occurredAt: at },
+    })
+    await pushEvents([await twin(fx.bgA1a.id), await twin(fx.bgA1b.id)])
+    expect(sent.map(s => s.token).sort()).toEqual([tokenOf('bgUserA1a'), tokenOf('superAdmin')].sort())
+  })
+
   it('does nothing without a service account', async () => {
     fs.rmSync(KEY_FILE, { force: true })
     __resetPush()

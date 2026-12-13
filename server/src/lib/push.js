@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import prisma from '../prisma.js'
 import env from '../env.js'
 import { buildScope, ROLES, scopedWhere, vehiclesInBranches } from './scope.js'
+import { twinKey } from './alertTwins.js'
 
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -173,15 +174,23 @@ export async function pushEvents(events) {
   let sent = 0
   try {
     const people = await recipients()
+    // Per account, the BGs each happening was already sent for: the same alert
+    // raised in two BGs (a shared vehicle, lib/alertTwins.js) rings an account
+    // that sees both once, not twice.
+    const sentFor = new Map(people.map(p => [p.id, new Map()]))
     for (const e of due) {
       const body = e.message || e.title
       const data = {
         kind: 'alert', eventId: String(e.id), type: String(e.type ?? ''),
         ...(e.deviceId != null ? { deviceId: String(e.deviceId) } : {}),
       }
+      const key = twinKey(e)
       for (const p of people) {
+        const seen = key === null ? null : sentFor.get(p.id).get(key)
+        if (seen && [...seen].some(bg => bg !== e.bgId)) continue
         const visible = await prisma.alertEvent.count({ where: { AND: [{ id: e.id }, scopedWhere('alertEvent', p.scope)] } })
         if (!visible) continue
+        if (key !== null) sentFor.get(p.id).set(key, new Set([...(seen ?? []), e.bgId]))
         for (const token of p.tokens) {
           const result = await sendToToken(token, { title: e.title, body, data })
           if (result === 'sent') sent++
