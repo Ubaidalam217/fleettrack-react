@@ -360,7 +360,7 @@ export default function JourneyDetail(props) {
           {j.can.note && (
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               <input className="j-input" value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (a call with the driver…)" aria-label="Note" />
-              <button type="button" className="j-btn" disabled={!note.trim() || busy} onClick={() => act(() => addJourneyNote(j.id, note.trim()), () => setNote(''))}><MessageSquarePlus size={14} /></button>
+              <button type="button" className="j-btn" aria-label="Add note" title="Add note" disabled={!note.trim() || busy} onClick={() => act(() => addJourneyNote(j.id, note.trim()), () => setNote(''))}><MessageSquarePlus size={14} aria-hidden="true" /></button>
             </div>
           )}
           {j.events.length === 0 && <div className="j-empty" style={{ padding: 20 }}>Nothing yet.</div>}

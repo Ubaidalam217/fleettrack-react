@@ -83,32 +83,46 @@ export const getUser = () => state.user
 
 // ── Storage ─────────────────────────────────────────────────────────────────
 
+/**
+ * "Remember me for 30 days" keeps the (30-day) token in localStorage so it
+ * survives closing the browser; otherwise sessionStorage, as described above.
+ * `remembered` says which one the current session lives in.
+ */
+let remembered = false
+
 function readStored() {
-  try {
-    const token = sessionStorage.getItem(TOKEN_KEY)
-    const user = JSON.parse(sessionStorage.getItem(USER_KEY) || 'null')
-    return token ? { token, user } : null
-  } catch {
-    // Private mode or a locked-down browser: no stored session is a valid answer.
-    return null
+  for (const [store, isLocal] of [[globalThis.sessionStorage, false], [globalThis.localStorage, true]]) {
+    try {
+      const token = store?.getItem(TOKEN_KEY)
+      if (!token) continue
+      const user = JSON.parse(store.getItem(USER_KEY) || 'null')
+      remembered = isLocal
+      return { token, user }
+    } catch {
+      // Private mode or a locked-down browser: no stored session is a valid answer.
+    }
   }
+  return null
 }
 
 function writeStored(token, user) {
   try {
-    sessionStorage.setItem(TOKEN_KEY, token)
-    sessionStorage.setItem(USER_KEY, JSON.stringify(user ?? null))
+    const store = remembered ? localStorage : sessionStorage
+    store.setItem(TOKEN_KEY, token)
+    store.setItem(USER_KEY, JSON.stringify(user ?? null))
   } catch {
     /* in-memory session still works for this tab */
   }
 }
 
 function clearStored() {
-  try {
-    sessionStorage.removeItem(TOKEN_KEY)
-    sessionStorage.removeItem(USER_KEY)
-  } catch {
-    /* nothing to clear */
+  for (const store of [globalThis.sessionStorage, globalThis.localStorage]) {
+    try {
+      store?.removeItem(TOKEN_KEY)
+      store?.removeItem(USER_KEY)
+    } catch {
+      /* nothing to clear */
+    }
   }
 }
 
@@ -127,13 +141,16 @@ function phaseFor(user) {
  */
 export function logout(notice = null) {
   clearStored()
+  remembered = false
   setState({ phase: PHASE.ANON, token: null, user: null, expiredNotice: notice })
 }
 
-export async function login(email, password) {
-  const data = await authPost('/api/auth/login', { email, password })
+export async function login(email, password, remember = false) {
+  const data = await authPost('/api/auth/login', { email, password, ...(remember ? { remember: true } : {}) })
   // The token has to be live before any follow-up call, and setState is what the
   // http layer's getToken() reads.
+  clearStored()
+  remembered = !!remember
   writeStored(data.token, data.user)
   setState({
     phase: phaseFor(data.user),

@@ -1892,6 +1892,8 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                     {replayActive ? 'Replay' : `Vehicles (${filtered.length})`}
                   </span>
                   <button
+                    type="button"
+                    aria-label="Close the vehicle list"
                     onClick={() => setListOpen(false)}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text3)', padding: 4, display: 'flex' }}
                   >

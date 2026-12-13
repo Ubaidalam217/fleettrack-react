@@ -65,6 +65,13 @@ function eventsOf(kind, windowMs, alerts, stats, now) {
   return alerts.filter(n => n.ruleId === ruleId && now - n.timestamp < windowMs)
 }
 
+/** Real mode: is the alert history in ('ready'), loading ('pending') or unreadable ('failed')? */
+function alertsStateOf(stats) {
+  if (!IS_REAL) return 'ready'
+  if (stats?.alerts === undefined) return 'pending'
+  return stats.alerts === null ? 'failed' : 'ready'
+}
+
 // Every insight is read off recorded data: the alert events, the live feed and
 // the Dashboard's figures (hooks/useDashboardStats.js). None is a template.
 // Priority: 0 = critical, 1 = warning, 2 = info/success
@@ -139,7 +146,14 @@ function buildInsights(alerts, fleetData, stats) {
   pool.sort((a, b) => a.priority - b.priority)
 
   // ── All clear: shown only when nothing is wrong ────────────────────────────
-  if (pool.length === 0) {
+  // …and only once the alert history is in: while it loads (undefined) or when
+  // it could not be read (null) "All Systems Normal" would be a guess.
+  const alertsState = alertsStateOf(stats)
+  if (pool.length === 0 && alertsState !== 'ready') {
+    pool.push(alertsState === 'pending'
+      ? { priority: 2, type: 'info', title: 'Checking your fleet', desc: 'Reading the latest alerts…' }
+      : { priority: 2, type: 'info', title: 'Alerts unavailable', desc: 'The latest alerts could not be read just now. They will show here once they load.' })
+  } else if (pool.length === 0) {
     pool.push({
       priority: 2,
       type: 'success',
@@ -211,7 +225,7 @@ export default function AIInsights({ heroMode = false, fleetData, stats }) {
           </p>
         </div>
         <span className="rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0" style={badgeColor}>
-          {actionable > 0 ? `${actionable} alert${actionable > 1 ? 's' : ''}` : 'all clear'}
+          {actionable > 0 ? `${actionable} alert${actionable > 1 ? 's' : ''}` : alertsStateOf(stats) === 'ready' ? 'all clear' : alertsStateOf(stats) === 'pending' ? 'checking' : 'no data'}
         </span>
       </div>
 

@@ -55,7 +55,7 @@ export default function VehicleStatus({ vehicles, loading }) {
           <h3 className="ft-card-title">Vehicle Status</h3>
           <p className="ft-card-sub">
             {isLive
-              ? `${source.length} vehicles · live data`
+              ? `${source.length} vehicle${source.length === 1 ? '' : 's'} · live data`
               : loading ? 'Fetching live data…' : 'No vehicles reporting'}
           </p>
         </div>

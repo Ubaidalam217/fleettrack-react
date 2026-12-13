@@ -14,6 +14,7 @@ function MapResizer() {
 }
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import VehicleClusterLayer, { VEHICLE_CLUSTER_CSS } from './tracking/VehicleClusterLayer'
 
 // ── Custom div-icon markers (no image imports needed) ─────────────────────
 function makeIcon(color) {
@@ -36,7 +37,17 @@ function makeIcon(color) {
     iconSize:   [22, 22],
     iconAnchor: [11, 11],
     popupAnchor:[0, -14],
+    // Read by the cluster bubbles (VehicleClusterLayer) for their status ring.
+    vehColor: color,
   })
+}
+
+// One icon per colour: a new icon per vehicle per render made every live
+// update rebuild all ~400 marker elements.
+const ICONS = new Map()
+function iconFor(color) {
+  if (!ICONS.has(color)) ICONS.set(color, makeIcon(color))
+  return ICONS.get(color)
 }
 
 const STATUS_COLOR = {
@@ -47,8 +58,8 @@ const STATUS_COLOR = {
   NoData:   '#94a3b8',
 }
 
-// Default center (Karachi) shown before any vehicle data arrives
-const DEFAULT_CENTER = [24.8607, 67.0099]
+// Default center (Dubai) shown before any vehicle data arrives
+const DEFAULT_CENTER = [25.2048, 55.2708]
 
 // Auto-fit bounds whenever the set of positioned vehicles changes
 function AutoFit({ positions }) {
@@ -82,7 +93,7 @@ export default function LiveMap({ fleetData, loading }) {
           <h3 className="ft-card-title">Live Fleet Map</h3>
           <p className="ft-card-sub">
             {located.length > 0
-              ? `${located.length} of ${fleetData?.total ?? 0} vehicles positioned`
+              ? `${located.length} of ${fleetData?.total ?? 0} vehicle${(fleetData?.total ?? 0) === 1 ? '' : 's'} positioned`
               : `${fleetData?.total ?? 0} vehicles tracked live`}
           </p>
         </div>
@@ -130,11 +141,14 @@ export default function LiveMap({ fleetData, loading }) {
           <MapResizer />
           {positions.length > 0 && <AutoFit positions={positions} />}
 
+          {/* Grouped into count bubbles like the Live Map: ~400 single markers
+              kept the dashboard's main thread busy for seconds. */}
+          <VehicleClusterLayer version={fleetData?.vehicles}>
           {located.map(v => (
             <Marker
               key={v.id}
               position={[v.lat, v.lng]}
-              icon={makeIcon(STATUS_COLOR[v.status] ?? '#94a3b8')}
+              icon={iconFor(STATUS_COLOR[v.status] ?? '#94a3b8')}
             >
               <Popup>
                 <div style={{ fontSize: 12, lineHeight: 1.6, minWidth: 130 }}>
@@ -146,7 +160,9 @@ export default function LiveMap({ fleetData, loading }) {
               </Popup>
             </Marker>
           ))}
+          </VehicleClusterLayer>
         </MapContainer>
+        <style>{VEHICLE_CLUSTER_CSS}</style>
       </div>
 
       {/* Legend */}

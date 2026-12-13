@@ -462,8 +462,10 @@ const num = v => (typeof v === 'bigint' ? Number(v) : Number(v ?? 0))
  * Every tracker we know — from the webhook's counts, the hourly rows and the
  * device states — with its last hour, last 24 h, status and the fix to
  * recommend, busiest and worst first.
+ *
+ * `only` (routes/dataMonitor.js): { imeis } a non-Super-Admin may see; null = all.
  */
-export async function devicesView(nowMs = Date.now()) {
+export async function devicesView(nowMs = Date.now(), { only = null } = {}) {
   const s = getSettings()
   const hourNow = Math.floor(nowMs / HOUR_MS) * HOUR_MS
   const since24 = hourNow - 23 * HOUR_MS
@@ -489,9 +491,10 @@ export async function devicesView(nowMs = Date.now()) {
   const snap = deviceSnapshot()
   const stateOf = new Map(states.map(st => [st.deviceId, st]))
   const spikeOf = new Map(spikes.map(r => [r.deviceId, { at: r._max.occurredAt, count: r._count._all }]))
-  const ids = new Set([...snap.keys(), ...hours.keys(), ...stateOf.keys(), ...deviceEpisodes.keys()])
-
   const identOf = id => snap.get(id)?.ident ?? stateOf.get(id)?.ident ?? null
+  const ids = new Set([...snap.keys(), ...hours.keys(), ...stateOf.keys(), ...deviceEpisodes.keys()]
+    .filter(id => !only || only.imeis.has(digits(identOf(id)))))
+
   const imeis = [...ids].map(id => digits(identOf(id))).filter(Boolean)
   const vehicles = imeis.length
     ? await prisma.vehicle.findMany({
@@ -590,8 +593,11 @@ async function sourceLabels(keys, known) {
 /**
  * Our Flespi usage: the last 60 s against the limits, the last hour by
  * source / endpoint / device (memory), and the last 24 h by hour (stored).
+ *
+ * `only` ({ imeis, userIds }, null = all): a Group Global Admin sees the plan's
+ * fleet-wide load, but by name only its own users and its own vehicles.
  */
-export async function requestsView(nowMs = Date.now()) {
+export async function requestsView(nowMs = Date.now(), { only = null } = {}) {
   const s = getSettings()
   const load = flespiLoad(nowMs)
   const { minutes, labels } = requestSnapshot()
@@ -614,6 +620,11 @@ export async function requestsView(nowMs = Date.now()) {
   const hours = []
   for (let h = since24; h <= hourNow; h += HOUR_MS) hours.push({ at: new Date(h).toISOString(), ...(hourly.get(h) ?? { calls: 0, bytes: 0, throttled: 0, shed: 0, local: 0 }) })
 
+  if (only) {
+    const mine = key => key.startsWith('user:') && only.userIds.has(key.slice(5))
+    b.source = b.source.filter(r => mine(r.key))
+    for (const key of [...day.keys()]) if (!mine(key)) day.delete(key)
+  }
   const sourceKeys = [...new Set([...b.source.map(r => r.key), ...day.keys()])]
   const names = await sourceLabels(sourceKeys, labels)
   const named = r => ({ ...r, ...(names.get(r.key) ?? { label: r.key }) })
@@ -650,7 +661,9 @@ export async function requestsView(nowMs = Date.now()) {
     perMinute: b.perMinute,
     bySource: b.source.map(named),
     byEndpoint: b.endpoint,
-    byDevice: b.device.map(r => ({ ...r, label: deviceLabel(r.key) })),
+    byDevice: b.device
+      .filter(r => !only || (/^\d+$/.test(r.key) && only.imeis.has(imeiOf.get(r.key))))
+      .map(r => ({ ...r, label: deviceLabel(r.key) })),
     day: {
       hours,
       bySource: [...day].map(([key, c]) => named({ key, ...c })).sort((x, y) => y.calls - x.calls),

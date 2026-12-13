@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Device Data Monitor (client, 2026-11-16): per-device traffic from the
  * webhook, our own Flespi usage, the overload rules and their episodes, the
  * "busy, retry" protection in the proxy and the Super-Admin-only API.
@@ -21,7 +21,7 @@ const T = await import('../src/lib/telemetry.js')
 const TM = await import('../src/lib/trafficMonitor.js')
 const DM = await import('../src/lib/dataMonitor.js')
 const flespi = await import('../src/lib/flespi.js')
-const { runAsJob } = await import('../src/lib/requestSource.js')
+const { runAsJob, tagUserSource } = await import('../src/lib/requestSource.js')
 import { auth, resetDb, seedFixture } from './factories.js'
 
 const app = createApp()
@@ -478,6 +478,11 @@ describe('/api/data-monitor', () => {
     expect(a.body.data.totals).toMatchObject({ normal: 1, overload: 0, high: 0 })
     const b = await request(app).get('/api/data-monitor/devices').set(auth(fx.tokens.ggbAdminB))
     expect(b.body.data.devices.map(d => d.deviceId)).toEqual([508])
+  })
+
+  it('only a Super Admin changes the thresholds', async () => {
+    const put = await request(app).put('/api/data-monitor/settings').set(auth(fx.tokens.ggbAdminA)).send({ rateFloorPerHour: 1000 })
+    expect(put.status).toBe(403)
   })
 
   it('saves thresholds within their ranges', async () => {

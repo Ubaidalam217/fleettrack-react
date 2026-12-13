@@ -4,7 +4,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { createApp } from '../src/app.js'
+import { createApp, loginRateKey } from '../src/app.js'
 import prisma from '../src/prisma.js'
 import { auth, resetDb, seedFixture, TEST_PASSWORD } from './factories.js'
 
@@ -26,6 +26,19 @@ describe('GET /api/health', () => {
     expect(res.status).toBe(200)
     expect(res.body.status).toBe('ok')
     expect(res.body.database.reachable).toBe(true)
+  })
+
+  it('keys the login limit on the client IP and the email, not on the email alone', () => {
+    const a = loginRateKey({ ip: '10.0.0.1', body: { email: ' Hassan@X.ae ' } })
+    expect(a).toBe('10.0.0.1|hassan@x.ae')
+    expect(loginRateKey({ ip: '10.0.0.2', body: { email: 'hassan@x.ae' } })).not.toBe(a)
+    expect(a).not.toContain('[object')
+  })
+
+  it('refuses a browser origin outside FRONTEND_ORIGINS with 403, not 500', async () => {
+    const res = await request(app).get('/api/health').set('Origin', 'https://not-ours.example')
+    expect(res.status).toBe(403)
+    expect(res.headers['access-control-allow-origin']).toBeUndefined()
   })
 })
 
@@ -78,6 +91,21 @@ describe('POST /api/auth/login', () => {
       .post('/api/auth/login')
       .send({ email: 'retired@alhabtoorlog.ae', password: TEST_PASSWORD })
     expect(res.status).toBe(401)
+  })
+
+  it('issues a 30-day token for "Remember me", the default lifetime otherwise', async () => {
+    const life = t => { const p = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString()); return p.exp - p.iat }
+    const plain = await request(app).post('/api/auth/login').send({ email: 'hassan@alhabtoorlog.ae', password: TEST_PASSWORD })
+    const remembered = await request(app).post('/api/auth/login').send({ email: 'hassan@alhabtoorlog.ae', password: TEST_PASSWORD, remember: true })
+    expect(plain.status).toBe(200)
+    expect(remembered.status).toBe(200)
+    expect(life(remembered.body.token)).toBe(30 * 86400)
+    expect(life(plain.body.token)).toBeLessThan(life(remembered.body.token))
+    // A remembered session stays remembered when the password change re-issues the token.
+    const changed = await request(app).post('/api/auth/change-password').set(auth(remembered.body.token))
+      .send({ currentPassword: TEST_PASSWORD, newPassword: 'Another-Pass-77' })
+    expect(changed.status).toBe(200)
+    expect(life(changed.body.token)).toBe(30 * 86400)
   })
 })
 

@@ -87,7 +87,7 @@ export default function VehicleActivity({ isDark, stats }) {
           ) : <ChartSkeleton label="Loading activity data…" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: -20 }}>
+            <LineChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: -10 }}>
               <CartesianGrid stroke={grid} strokeDasharray="0" />
               <XAxis dataKey="day" tick={{ fontSize: 9, fill: tick }} axisLine={false} tickLine={false} />
               <YAxis domain={[0, 'auto']} width={30} tick={{ fontSize: 9, fill: tick }} />

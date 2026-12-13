@@ -30,7 +30,7 @@ export default function AuthGate({ children }) {
   if (session.phase === PHASE.ANON) {
     // `state.from` lets the login screen send them back where they were trying to
     // go, instead of always dumping them on the dashboard.
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />
   }
 
   /**

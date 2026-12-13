@@ -79,10 +79,28 @@ function corsOptions() {
   return {
     origin(origin, callback) {
       if (!origin || allowed.has(origin)) return callback(null, true)
-      callback(new Error(`Origin ${origin} is not allowed by CORS`))
+      // 403, not the error handler's default 500: a foreign page is refused, nothing broke.
+      const err = new Error('This origin is not allowed')
+      err.status = 403
+      callback(err)
     },
     credentials: true,
   }
+}
+
+/**
+ * The login limiter's key: client IP plus the submitted email.
+ *
+ * ipKeyGenerator takes the IP STRING (express-rate-limit 8) and normalises IPv6
+ * to a /56 prefix, so one client cannot sidestep the limit by walking through
+ * the addresses of its own subnet. Handing it the request object instead made
+ * every key "[object Object]|email": one bucket per email for the whole
+ * internet, so anyone could lock a user out with ten wrong passwords.
+ */
+export function loginRateKey(req) {
+  const ip = ipKeyGenerator(String(req.ip ?? ''))
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
+  return `${ip}|${email}`
 }
 
 export function createApp() {
@@ -166,9 +184,10 @@ export function createApp() {
   /**
    * Rate limit on login only.
    *
-   * Keyed on IP plus the submitted email, so one person fat-fingering their own
-   * password cannot lock out everyone else behind the same office NAT, while a
-   * spray across many accounts from one address still trips the per-IP half.
+   * Keyed on IP plus the submitted email (loginRateKey), so one person
+   * fat-fingering their own password cannot lock out everyone else behind the
+   * same office NAT, and nobody elsewhere can lock an account out by guessing
+   * at it. (A spray across many emails from one address is not limited here.)
    * Disabled under test — the suite makes dozens of deliberate login attempts and
    * a 429 there would be a failure that says nothing about the code.
    */
@@ -178,17 +197,22 @@ export function createApp() {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: () => env.isTest,
-    keyGenerator: (req, res) => {
-      // ipKeyGenerator rather than req.ip directly: it normalises IPv6 to a /56
-      // prefix, so one client cannot sidestep the limit by walking through the
-      // addresses of its own subnet.
-      const ip = ipKeyGenerator(req, res)
-      const email = String(req.body?.email ?? '').trim().toLowerCase()
-      return `${ip}|${email}`
-    },
+    keyGenerator: loginRateKey,
     message: { error: { message: 'Too many login attempts. Try again later.' } },
   })
   app.use('/api/auth/login', loginLimiter)
+  // Change-password checks the current password, so it is a guessing target for
+  // anyone holding a lifted token: the same budget as login, failures only.
+  app.use('/api/auth/change-password', rateLimit({
+    windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
+    max: env.LOGIN_RATE_LIMIT_MAX,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.isTest,
+    skipSuccessfulRequests: true,
+    keyGenerator: req => ipKeyGenerator(String(req.ip ?? '')),
+    message: { error: { message: 'Too many attempts. Try again later.' } },
+  }))
 
   app.use('/api/auth', authRoutes)
 

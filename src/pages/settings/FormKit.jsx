@@ -1,3 +1,4 @@
+import { cloneElement, isValidElement, useId } from 'react'
 import { FIELD_LABEL, inputStyle, PRIMARY_BTN, SECONDARY_BTN, CARD_SURFACE } from './formStyles'
 
 /**
@@ -8,14 +9,21 @@ import { FIELD_LABEL, inputStyle, PRIMARY_BTN, SECONDARY_BTN, CARD_SURFACE } fro
  * controls in a page-width grid rather than a two-column modal.
  */
 
+const NATIVE_CONTROLS = new Set(['input', 'select', 'textarea'])
+
 export function Field({ label, required, error, hint, children }) {
+  // Tie the label to a single native control (screen readers, click-to-focus).
+  const autoId = useId()
+  const native = isValidElement(children) && NATIVE_CONTROLS.has(children.type)
+  const controlId = native ? (children.props.id ?? autoId) : undefined
+  const control = native && !children.props.id ? cloneElement(children, { id: controlId }) : children
   return (
     <div style={{ minWidth: 0 }}>
-      <label style={FIELD_LABEL}>
+      <label style={FIELD_LABEL} htmlFor={controlId}>
         {label}
         {required && <span style={{ color: '#ef4444', marginLeft: 3 }}>*</span>}
       </label>
-      {children}
+      {control}
       {error ? (
         <span style={{ fontSize: 10.5, color: '#ef4444', display: 'block', marginTop: 3 }}>
           {error}

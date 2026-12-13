@@ -9,7 +9,7 @@ import { z } from 'zod'
 import prisma from '../prisma.js'
 import { asyncHandler, unauthorized, badRequest } from '../lib/http.js'
 import { hashPassword, verifyPassword, PASSWORD_MIN_LENGTH } from '../lib/password.js'
-import { signToken } from '../lib/jwt.js'
+import { signToken, verifyToken, bearerFrom } from '../lib/jwt.js'
 import { normalizeEmail } from '../lib/text.js'
 import { publicUser } from '../lib/serialize.js'
 import { validate } from '../middleware/validate.js'
@@ -20,6 +20,8 @@ const router = Router()
 const loginSchema = z.object({
   email: z.string().min(1, 'Email is required').transform(normalizeEmail),
   password: z.string().min(1, 'Password is required'),
+  /** "Remember me for 30 days" on the login screen. */
+  remember: z.boolean().optional().default(false),
 })
 
 /**
@@ -34,7 +36,7 @@ router.post(
   '/login',
   validate(loginSchema),
   asyncHandler(async (req, res) => {
-    const { email, password } = req.body
+    const { email, password, remember } = req.body
 
     const user = await prisma.user.findUnique({ where: { email } })
 
@@ -51,7 +53,7 @@ router.post(
       throw unauthorized('Invalid email or password')
     }
 
-    const token = signToken(user)
+    const token = signToken(user, { remember })
 
     res.json({
       token,
@@ -66,6 +68,9 @@ router.post(
     })
   })
 )
+
+/** Was the caller's token issued with "Remember me"? */
+const rememberedSession = req => verifyToken(bearerFrom(req.headers.authorization))?.rem === true
 
 const changePasswordSchema = z
   .object({
@@ -122,7 +127,8 @@ router.post(
     res.json({
       // A fresh token so the client's cached copy of the profile — the old one
       // claims mustChangePassword — cannot outlive the change.
-      token: signToken(updated),
+      // A remembered session (a token issued for longer than the default) stays remembered.
+      token: signToken(updated, { remember: rememberedSession(req) }),
       tokenType: 'Bearer',
       user: publicUser(updated),
       mustChangePassword: false,

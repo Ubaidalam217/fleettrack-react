@@ -1,4 +1,4 @@
-/**
+﻿/**
  * /api/data-monitor — Settings › Device Data Monitor (client, 2026-11-16).
  * Super Admin and Group Global Admin (GGB_ADMIN) only: it shows every tracker in the account and every user's
  * Flespi usage.
@@ -92,7 +92,8 @@ async function requestsFor(scope) {
 router.get('/devices', asyncHandler(async (req, res) => send(res, await devicesFor(req.scope))))
 router.get('/requests', asyncHandler(async (req, res) => send(res, await requestsFor(req.scope))))
 router.get('/settings', (_req, res) => send(res, { settings: getSettings(), defaults: DEFAULT_SETTINGS, spec: SETTINGS_SPEC }))
-router.put('/settings', validate(settingsBody), asyncHandler(async (req, res) => {
+// The thresholds apply to every account's trackers, so only a Super Admin changes them.
+router.put('/settings', (req, _res, next) => next(isSuperAdmin(req.scope) ? undefined : forbidden('Only a Super Admin can change the thresholds')), validate(settingsBody), asyncHandler(async (req, res) => {
   const settings = await saveSettings(req.body)
   send(res, { settings, defaults: DEFAULT_SETTINGS, spec: SETTINGS_SPEC })
 }))

@@ -115,7 +115,9 @@ function SupportModal({ onClose }) {
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text3)', padding: 4, borderRadius: 6, display: 'flex' }}
             onMouseEnter={e => e.currentTarget.style.background = 'var(--c-hover)'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
