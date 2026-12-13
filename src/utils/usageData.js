@@ -193,7 +193,7 @@ export function computeUsage(messages, nowMs = Date.now()) {
 
     const speed = num(m['position.speed']) ?? 0
     const ignition = m['engine.ignition.status'] ?? null
-    if (speed > result.maxSpeed) result.maxSpeed = speed
+    if (speed > result.maxSpeed) result.maxSpeed = Math.round(speed) // whole km/h on screen
     if (speed > 0) {
       movingSpeedSum += speed
       movingSpeedCount += 1

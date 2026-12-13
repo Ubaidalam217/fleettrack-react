@@ -574,7 +574,7 @@ function DriverInfo({ v }) {
           )}
         </Section>
       ) : (
-        <Section title="Driver" caption="from the device's metadata">
+        <Section title="Driver" caption="not registered under Settings › Driver">
           <Grid>
             <Field label="Name"           value={d.name} />
             <Field label="Mobile"         value={telLink(d.mobile)} />
