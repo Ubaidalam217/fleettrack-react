@@ -13,6 +13,10 @@ describe('pdfSafe', () => {
     expect(pdfSafe('Al Khawānīj')).toBe('Al Khawanij')
     expect(pdfSafe('Driver محمد')).toBe('Driver ????')
   })
+  it('spells out the symbols the report headers use', () => {
+    expect(pdfSafe('Excess Idle :  ≥ 10 min')).toBe('Excess Idle :  >= 10 min')
+    expect(pdfSafe('08:00 → 09:10, ≤ 5')).toBe('08:00 -> 09:10, <= 5')
+  })
   it('passes non-strings through', () => {
     expect(pdfSafe(12)).toBe(12)
     expect(pdfSafe(null)).toBe(null)

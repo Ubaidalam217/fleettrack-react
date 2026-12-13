@@ -22,6 +22,9 @@ const drawable = ch => {
 
 const COMBINING = /[̀-ͯ]/g
 
+// Symbols the reports use that have a plain spelling.
+const PLAIN = { '≥': '>=', '≤': '<=', '→': '->', '←': '<-', '−': '-', ' ': ' ', ' ': ' ', '​': '' }
+
 /** `s` with every character Helvetica cannot draw replaced (see above). Non-strings pass through. */
 export function pdfSafe(s) {
   if (typeof s !== 'string') return s
@@ -31,6 +34,7 @@ export function pdfSafe(s) {
   let out = ''
   for (const ch of s) {
     if (drawable(ch)) { out += ch; continue }
+    if (ch in PLAIN) { out += PLAIN[ch]; continue }
     const base = ch.normalize('NFKD').replace(COMBINING, '')
     out += base && [...base].every(drawable) ? base : '?'
   }
