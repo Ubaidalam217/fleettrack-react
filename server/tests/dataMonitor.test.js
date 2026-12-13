@@ -466,6 +466,20 @@ describe('/api/data-monitor', () => {
     expect(res.body.data.totals).toMatchObject({ overload: 1, normal: 1 })
   })
 
+  it('shows a GGB admin only its own GGB\'s trackers', async () => {
+    const t = Math.floor(Date.now() / MIN) * MIN + 1000
+    feed(501, { startMs: t - 30 * MIN, minutes: 30, perMinute: 2 }) // v1, GGB A
+    feed(508, { startMs: t - 30 * MIN, minutes: 30, perMinute: 2, ident: '863071011234508' }) // v8, GGB B
+    await DM.monitorTick(t)
+    const all = await request(app).get('/api/data-monitor/devices').set(auth(fx.tokens.superAdmin))
+    expect(all.body.data.devices.map(d => d.deviceId).sort()).toEqual([501, 508])
+    const a = await request(app).get('/api/data-monitor/devices').set(auth(fx.tokens.ggbAdminA))
+    expect(a.body.data.devices.map(d => d.deviceId)).toEqual([501])
+    expect(a.body.data.totals).toMatchObject({ normal: 1, overload: 0, high: 0 })
+    const b = await request(app).get('/api/data-monitor/devices').set(auth(fx.tokens.ggbAdminB))
+    expect(b.body.data.devices.map(d => d.deviceId)).toEqual([508])
+  })
+
   it('saves thresholds within their ranges', async () => {
     const ok = await request(app).put('/api/data-monitor/settings').set(auth(fx.tokens.superAdmin)).send({ rateFloorPerHour: 1000, protectFlespi: false })
     expect(ok.status).toBe(200)
