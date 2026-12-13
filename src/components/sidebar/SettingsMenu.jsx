@@ -36,13 +36,14 @@ export default function SettingsMenu() {
   const menu = useMemo(() => {
     const roleKey = IS_REAL ? (session.user?.role ?? null) : null
     // Role, then the user's own permissions: a No Access screen is not listed.
-    const open = id => {
-      const screen = screenForPath(`/settings/${id}`)
+    // By the row's own path: a row id is not always its route ('bulk' opens /settings/bulk-action).
+    const open = (id, node) => {
+      const screen = screenForPath(node?.path ?? `/settings/${id}`)
       return !screen || sessionLevel(session.user, screen) !== 'none'
     }
     const orgPages = visibleOrgPages(session.user)
-    const tree = filterSettingsMenu(SETTINGS_MENU, id =>
-      id === 'users' ? orgPages.length > 0 : !HIDDEN_SETTINGS_PAGES.has(id) && canSeePage(roleKey, id) && open(id))
+    const tree = filterSettingsMenu(SETTINGS_MENU, (id, node) =>
+      id === 'users' ? orgPages.length > 0 : !HIDDEN_SETTINGS_PAGES.has(id) && canSeePage(roleKey, id) && open(id, node))
     // "Users" opens the first of GGB / Group / BG / Branch this user may open.
     const point = nodes => nodes.map(n =>
       n.id === 'users' ? { ...n, path: orgPages[0].path } : n.children ? { ...n, children: point(n.children) } : n)

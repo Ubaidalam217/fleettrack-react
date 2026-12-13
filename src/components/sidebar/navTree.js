@@ -28,7 +28,7 @@ export function filterMenu(nodes, canSee) {
       if (children.length) out.push({ ...node, children })
       continue
     }
-    if (canSee(node.id)) out.push(node)
+    if (canSee(node.id, node)) out.push(node)
   }
   return out
 }
