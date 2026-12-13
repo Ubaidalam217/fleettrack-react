@@ -2,7 +2,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ShieldOff } from 'lucide-react'
 import PageShell from './PageShell'
 import { useSession } from '../data/session'
-import { screenForPath, sessionLevel, firstOpenPath } from '../data/screens'
+import { pathOpen, firstOpenPath } from '../data/screens'
 
 /**
  * Closes a screen the signed-in user has "No Access" to (data/screens.js).
@@ -13,8 +13,7 @@ import { screenForPath, sessionLevel, firstOpenPath } from '../data/screens'
 export default function ScreenGate({ children }) {
   const { pathname } = useLocation()
   const { user } = useSession()
-  const screen = screenForPath(pathname)
-  if (!screen || sessionLevel(user, screen) !== 'none') return children
+  if (pathOpen(user, pathname)) return children
 
   const home = firstOpenPath(user)
   // Sign-in lands on the dashboard; a user without it goes to their first open screen.
