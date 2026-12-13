@@ -806,7 +806,7 @@ export async function escalate(now = Math.floor(Date.now() / 1000)) {
   if (!rows.length) return 0
   const alerts = await prisma.alertEvent.findMany({ where: { id: { in: rows.map(r => r.alertEventId) } }, select: { id: true, readAt: true, title: true, message: true } })
   const alertById = new Map(alerts.map(a => [a.id, a]))
-  const notices = await prisma.journeyNotice.findMany({ where: { journeyEventId: { in: rows.map(r => r.id) } }, select: { journeyEventId: true, userId: true, stage: true } })
+  const notices = await prisma.journeyNotice.findMany({ where: { journeyEventId: { in: rows.map(r => r.id) } }, select: { journeyEventId: true, userId: true, stage: true, sentAt: true } })
   let sent = 0
   for (const r of rows) {
     const a = alertById.get(r.alertEventId)
@@ -815,7 +815,11 @@ export async function escalate(now = Math.floor(Date.now() / 1000)) {
     if (mine.some(n => n.stage === 2)) continue
     const settings = await getJourneySettings(r.bgId)
     if (!settings.recipients.bgAdmins) continue
-    if (now - Math.floor(r.occurredAt.getTime() / 1000) < settings.recipients.bgAdminsAfterMin * 60) continue
+    // "If nobody opens it in N min": counted from when it went out (stage 1), not from when it
+    // happened — an event read late (a vehicle back from no signal) is often already old.
+    const toldAt = mine.filter(n => n.stage === 1).map(n => n.sentAt.getTime())
+    const wentOut = Math.floor((toldAt.length ? Math.min(...toldAt) : r.occurredAt.getTime()) / 1000)
+    if (now - wentOut < settings.recipients.bgAdminsAfterMin * 60) continue
     const told = new Set(mine.map(n => n.userId))
     const admins = (await bgAdminsOf(r.bgId)).map(u => u.id).filter(id => !told.has(id))
     if (!admins.length) continue

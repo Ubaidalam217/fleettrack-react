@@ -11,7 +11,7 @@ import crypto from 'node:crypto'
 import prisma from '../prisma.js'
 import { badRequest, conflict } from './http.js'
 import { pushToUsers } from './push.js'
-import { canApproveJourneys } from './permissions.js'
+import { canApproveJourneys, journeysLevel } from './permissions.js'
 import { getJourneySettings } from './journeySettings.js'
 import { vehicleLabel } from './vehicleLabel.js'
 import { haversineMeters } from '../../../src/utils/distance.js'
@@ -284,9 +284,11 @@ export async function approversOf(bgId) {
   return users.filter(u => canApproveJourneys(u, u.role))
 }
 
-/** The BG's own admin accounts (stage 2 of the escalation). */
+/** The BG's own admin accounts (stage 2 of the escalation) that may see journeys at all. */
 export async function bgAdminsOf(bgId) {
-  return prisma.user.findMany({ where: { bgId, role: 'BG_USER', status: 'Active' }, select: { id: true } })
+  const users = await prisma.user.findMany({ where: { bgId, role: 'BG_USER', status: 'Active' }, select: { id: true, role: true, screenAccess: true } })
+  // Journeys = No Access: the bell already hides journey alerts from it; no push either.
+  return users.filter(u => journeysLevel(u, u.role) !== 'none').map(u => ({ id: u.id }))
 }
 
 /**
