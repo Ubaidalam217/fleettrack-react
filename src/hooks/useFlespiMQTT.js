@@ -402,6 +402,24 @@ function getSnapshot() {
   return snapshot
 }
 
+// Listens without starting the poll loop (the app keeps it running while
+// signed in: useNotificationEngine subscribes on every page).
+function subscribePassive(callback) {
+  listeners.add(callback)
+  return () => listeners.delete(callback)
+}
+
+/**
+ * The live connection's state for the header's LIVE badge on pages that do
+ * not read the fleet themselves (Notifications, Reports, Charts, Settings…).
+ * Those used to show "LIVE" unconditionally, even while the Live Map and the
+ * Dashboard said "Reconnecting...".
+ */
+export function useLiveConnection() {
+  const s = useSyncExternalStore(subscribePassive, getSnapshot)
+  return { isConnected: s.isConnected, connecting: s.connecting }
+}
+
 /**
  * Every live device named the way our register names it (utils/vehicleLabel.js):
  * a registered tracker shows its vehicle's plate (else fleet no.), never the

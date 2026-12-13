@@ -3,6 +3,7 @@ import { Moon, Sun } from 'lucide-react'
 import NotificationDropdown from './topbar/NotificationDropdown'
 import UserDropdown         from './topbar/UserDropdown'
 import AssistantPanel       from './AssistantPanel'
+import { useLiveConnection } from '../hooks/useFlespiMQTT'
 
 // ── Connection badge ───────────────────────────────────────────────────────
 /**
@@ -65,7 +66,10 @@ function DateTime({ time, date }) {
  * owns vehicle search; a third box in the header was a duplicate of one or the
  * other on every page it appeared on.
  */
-export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMenuClick, isConnected = true, noVehicles = false, refreshTag = null, connecting = false }) {
+export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMenuClick, isConnected, noVehicles = false, refreshTag = null, connecting }) {
+  // Pages that read the fleet pass their own state; every other page shows the
+  // shared live connection's, instead of a hard-coded "LIVE".
+  const live = useLiveConnection()
   const [time, setTime] = useState('')
   const [date, setDate] = useState('')
   // Owned here rather than lifted to each page: every page already renders
@@ -123,7 +127,7 @@ export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMen
         </button>
 
         {/* MQTT connection status badge */}
-        <LiveBadge isConnected={isConnected} noVehicles={noVehicles} refreshTag={refreshTag} connecting={connecting} />
+        <LiveBadge isConnected={isConnected ?? live.isConnected} noVehicles={noVehicles} refreshTag={refreshTag} connecting={connecting ?? live.connecting} />
 
         {/* Date/Time */}
         <DateTime time={time} date={date} />
