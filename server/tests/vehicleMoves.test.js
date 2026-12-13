@@ -121,6 +121,15 @@ describe('POST /api/vehicles/:id/transfer', () => {
       expect(await prisma.geofence.count({ where: { bgId: fx.bgA1a.id } })).toBe(2) // originals stay
     })
 
+    it('refuses to copy zones for an account that may not add geozones, and moves nothing', async () => {
+      await zone(fx.bgA1a.id, 'Main Gate')
+      await prisma.user.update({ where: { id: fx.users.groupAdminA1.id }, data: { screenAccess: { '/settings/geofence': 'view' } } })
+      const res = await transfer(fx.tokens.groupAdminA1, fx.vehicles.v1, { bgId: fx.bgA1b.id, copyGeofences: true })
+      expect(res.status).toBe(403)
+      expect(await prisma.geofence.count({ where: { bgId: fx.bgA1b.id } })).toBe(0)
+      expect((await prisma.vehicle.findUnique({ where: { id: fx.vehicles.v1.id } })).bgId).toBe(fx.bgA1a.id)
+    })
+
     it('copies nothing unless asked', async () => {
       await zone(fx.bgA1a.id, 'Main Gate')
       const res = await transfer(fx.tokens.groupAdminA1, fx.vehicles.v1, { bgId: fx.bgA1b.id })
