@@ -133,6 +133,19 @@ export function resolveScopeView(index, selectedIds, allIds, chosenKey) {
   return result('custom', null)
 }
 
+/*
+ * Every report opens with no vehicle chosen (owner, 2026-12-13): a page starts its selection
+ * state as [] so nothing is fetched for the whole fleet on page open, and only what the user
+ * picks is used. null ("all") comes only from an explicit pick (All companies, the "All
+ * vehicles" tick).
+ */
+
+/** The hint shown while nothing is chosen; the Generate button stays off. */
+export const NO_VEHICLE_HINT = 'Select at least one vehicle'
+
+/** Is this selection (null = all, or an array of ids) empty? */
+export const isEmptySelection = ids => Array.isArray(ids) && ids.length === 0
+
 /** The selection after picking a scope in the COMPANY field (null = all vehicles). */
 export function selectionForScope(scope, allIds) {
   if (!scope) return null

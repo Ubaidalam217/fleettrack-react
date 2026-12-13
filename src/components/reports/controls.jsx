@@ -38,7 +38,7 @@ export function Chip({ active, onClick, children }) {
 }
 
 /** Dropdown with checkboxes. Closes on outside click and on Escape. */
-export function MultiSelect({ label, summary, children, disabled }) {
+export function MultiSelect({ label, summary, children, disabled, hint }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
 
@@ -70,6 +70,10 @@ export function MultiSelect({ label, summary, children, disabled }) {
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</span>
         <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--c-text3)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
       </button>
+      {/* Under the field without moving the row; the open list covers it. */}
+      {hint && !open && (
+        <div role="status" style={{ position: 'absolute', top: '100%', left: 2, marginTop: 2, fontSize: 11, lineHeight: 1.2, color: '#f97316', whiteSpace: 'nowrap' }}>{hint}</div>
+      )}
       {open && (
         // Tall enough for a ten-vehicle fleet without scrolling, and the bar is
         // hidden when a longer list does scroll — the client asked for no

@@ -33,7 +33,7 @@ export function useFuelReport({ trips = false, places = null, push }) {
   // Empty = each vehicle's own threshold (else Auto); a number = for all vehicles, this run only.
   const [threshold, setThreshold] = useState('')
   const [allowance, setAllowance] = useState('0')
-  const [selectedIds, setSelectedIds] = useState(null) // null = every fuel vehicle
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = every fuel vehicle
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
 

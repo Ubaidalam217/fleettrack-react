@@ -10,6 +10,7 @@ import LocationMapModal from '../../components/reports/LocationMapModal'
 import { LABEL, FIELD, Chip, ToolbarButton } from '../../components/reports/controls'
 import VehicleScopeSelect from '../../components/reports/VehicleScopeSelect'
 import { useScopedSelectionLabel } from '../../hooks/useVehicleScope'
+import { NO_VEHICLE_HINT } from '../../utils/reportScope'
 import { useHiddenColumns, useVisibleColumns } from '../../utils/reportColumns'
 import { useFlespiData } from '../../hooks/useFlespiData'
 import { fetchFleetMessages, isAbortError } from '../../utils/replay'
@@ -139,8 +140,8 @@ function TachoPage({ variant, ...props }) {
   const vehicleName = v => vehicleLabel(v)
 
   const now = useRef(new Date()).current
-  const [graphId, setGraphId] = useState(null)       // graph: the one vehicle (first by default)
-  const [selectedIds, setSelectedIds] = useState(null) // data: null = all
+  const [graphId, setGraphId] = useState(null)       // graph: the one vehicle (none until the user picks)
+  const [selectedIds, setSelectedIds] = useState([]) // data: nothing until the user picks; null = all
   const [preset, setPreset] = useState('today')
   const [fromDate, setFromDate] = useState(() => dateStr(startOfDay(now)))
   const [toDate, setToDate] = useState(() => dateStr(now))
@@ -155,7 +156,7 @@ function TachoPage({ variant, ...props }) {
   const abortRef = useRef(null)
   const busy = progress !== null
 
-  const graphVehicleId = vehicles.some(v => v.id === graphId) ? graphId : vehicles[0]?.id ?? null
+  const graphVehicleId = vehicles.some(v => v.id === graphId) ? graphId : null
   const allIds = vehicles.map(v => v.id)
   const effectiveIds = isGraph ? (graphVehicleId === null ? [] : [graphVehicleId]) : (selectedIds ?? allIds)
   const allSelected = selectedIds === null || (vehicles.length > 0 && selectedIds.length === vehicles.length)
@@ -281,12 +282,16 @@ function TachoPage({ variant, ...props }) {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
           {isGraph ? (
-            <div>
+            <div style={{ position: 'relative' }}>
               <label style={LABEL} htmlFor="tacho-vehicle">VEHICLE</label>
               <select id="tacho-vehicle" style={FIELD} value={graphVehicleId ?? ''} disabled={vehicles.length === 0}
-                onChange={e => setGraphId(Number(e.target.value))}>
+                onChange={e => setGraphId(e.target.value === '' ? null : Number(e.target.value))}>
+                <option value="" disabled>Select a vehicle</option>
                 {vehicles.map(v => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
               </select>
+              {graphVehicleId === null && vehicles.length > 0 && (
+                <div role="status" style={{ position: 'absolute', top: '100%', left: 2, marginTop: 2, fontSize: 11, color: '#f97316', whiteSpace: 'nowrap' }}>{NO_VEHICLE_HINT}</div>
+              )}
             </div>
           ) : (
             <VehicleScopeSelect vehicles={vehicles} selectedIds={selectedIds} onChange={setSelectedIds} summary={selectionLabel}

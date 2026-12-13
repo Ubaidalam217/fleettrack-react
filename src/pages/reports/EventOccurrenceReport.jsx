@@ -117,7 +117,7 @@ export default function EventOccurrenceReport(props) {
   )
 
   const now = useRef(new Date()).current
-  const [selectedIds, setSelectedIds] = useState(null) // null = all
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = all
   const [preset, setPreset] = useState('today')
   const [fromDate, setFromDate] = useState(() => dateStr(startOfDay(now)))
   const [toDate, setToDate] = useState(() => dateStr(now))

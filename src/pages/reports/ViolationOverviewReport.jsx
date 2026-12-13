@@ -97,7 +97,7 @@ export default function ViolationOverviewReport(props) {
   const [reportBy, setReportBy] = useState('driver')
   const driverMode = reportBy === 'driver'
   const [driverSel, setDriverSel] = useState(null) // null = all (a Set of keys otherwise)
-  const [selectedIds, setSelectedIds] = useState(null) // null = all
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = all
   const [ruleSel, setRuleSel] = useState(null)         // null = all (a Set of names otherwise)
   const [preset, setPreset] = useState('d7')
   const [fromDate, setFromDate] = useState(() => dateStr(presetRange('d7', now).from))

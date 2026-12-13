@@ -124,7 +124,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
   const [from, setFrom] = useState(() => presetDays('d7', now).from)
   const [to, setTo] = useState(() => presetDays('d7', now).to)
   const [bgId, setBgId] = useState('')
-  const [selectedIds, setSelectedIds] = useState(null) // null = every fuel vehicle of the BG
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = every fuel vehicle of the BG
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -290,7 +290,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
               {companies.length > 1 && (
                 <div>
                   <label style={LABEL} htmlFor="fe-bg">BUSINESS GROUP</label>
-                  <select id="fe-bg" style={FIELD} value={bgId} onChange={e => { setBgId(e.target.value); setSelectedIds(null) }}>
+                  <select id="fe-bg" style={FIELD} value={bgId} onChange={e => { setBgId(e.target.value); setSelectedIds(e.target.value ? null : []) }}>
                     <option value="">All</option>
                     {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>

@@ -131,10 +131,10 @@ export default function ExpenseReport(props) {
   const [bgId, setBgId] = useState('')
   const [category, setCategory] = useState('')
   const [type, setType] = useState('')
-  // null = all; a Vehicle Info "Full report" link preselects one (?vehicle=id).
+  // Nothing until the user picks (null = all); a Vehicle Info "Full report" link preselects one (?vehicle=id).
   const [selectedIds, setSelectedIds] = useState(() => {
     const id = new URLSearchParams(search).get('vehicle')
-    return id ? [id] : null
+    return id ? [id] : []
   })
 
   const vehicles = useMemo(() => (settingsVehicles ?? [])
@@ -161,11 +161,13 @@ export default function ExpenseReport(props) {
     if (r) { setFrom(r.from); setTo(r.to) }
   }
   const rangeValid = !!from && !!to && from <= to
+  // No vehicle chosen yet: nothing is read (owner, 2026-12-13).
+  const nothingChosen = effectiveIds.length === 0
 
   // The expenses: one server read per change of range / category / type / BG.
   const [expenses, setExpenses] = useState(null)
   useEffect(() => {
-    if (!IS_REAL || !rangeValid) return
+    if (!IS_REAL || !rangeValid || nothingChosen) return
     let live = true
     setExpenses(null)
     listExpenses(Object.fromEntries(Object.entries({ from, to, bgId, category, type }).filter(([, v]) => v)))
@@ -173,18 +175,26 @@ export default function ExpenseReport(props) {
       .catch(err => { if (live) { setExpenses([]); handleApiError(err, { push }) } })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, bgId, category, type, rangeValid])
+  }, [from, to, bgId, category, type, rangeValid, nothingChosen])
 
-  // Kilometres and engine hours for the same range, from the Daywise figures.
-  const allIds = useMemo(() => (data?.vehicles ?? []).map(v => v.id), [data?.vehicles])
-  const allKey = allIds.slice().sort(compareIds).join(',')
+  // Kilometres and engine hours for the same range, from the Daywise figures,
+  // for the chosen vehicles only.
   const deviceByImei = useMemo(() => new Map((data?.vehicles ?? []).map(v => [digits(v.ident), v.id])), [data?.vehicles])
+  const usageIds = useMemo(() => {
+    if (selectedIds === null) return (data?.vehicles ?? []).map(v => v.id)
+    const chosen = new Set(selectedIds.map(String))
+    return (settingsVehicles ?? [])
+      .filter(v => chosen.has(String(v.id)))
+      .map(v => deviceByImei.get(digits(v.imei)))
+      .filter(id => id !== undefined)
+  }, [selectedIds, settingsVehicles, data?.vehicles, deviceByImei])
+  const allKey = usageIds.slice().sort(compareIds).join(',')
   const [usage, setUsage] = useState(null) // { byDevice, partial, missing }
   useEffect(() => {
-    if (!rangeValid) return
+    if (!rangeValid || !usageIds.length) return
     let live = true
     setUsage(null)
-    loadUsageMonths(monthsBetween(from, to), allIds)
+    loadUsageMonths(monthsBetween(from, to), usageIds)
       .then(months => {
         if (!live) return
         setUsage({
@@ -311,7 +321,7 @@ export default function ExpenseReport(props) {
               {companies.length > 1 && (
                 <div>
                   <label style={LABEL}>BUSINESS GROUP</label>
-                  <select style={FIELD} value={bgId} onChange={e => { setBgId(e.target.value); setSelectedIds(null) }}>
+                  <select style={FIELD} value={bgId} onChange={e => { setBgId(e.target.value); setSelectedIds(e.target.value ? null : []) }}>
                     <option value="">All</option>
                     {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
@@ -346,16 +356,16 @@ export default function ExpenseReport(props) {
 
           <div className="report-screen-only" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
             <span style={{ fontSize: 12.5, color: 'var(--c-text2)' }}>
-              {expenses === null ? 'Loading expenses…' : `${rows.length} expense${rows.length === 1 ? '' : 's'} · ${groups.length} vehicle${groups.length === 1 ? '' : 's'} · ${aed(grand)}`}
+              {nothingChosen ? 'Select at least one vehicle to see its expenses.' : expenses === null ? 'Loading expenses…' : `${rows.length} expense${rows.length === 1 ? '' : 's'} · ${groups.length} vehicle${groups.length === 1 ? '' : 's'} · ${aed(grand)}`}
             </span>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <ToolbarButton onClick={() => exportGeoZonePdf(exportOpts(), file).catch(fail)} icon={FileDown} primary disabled={!rows.length}>Download PDF</ToolbarButton>
-              <ToolbarButton onClick={() => exportGeoZoneExcel(exportOpts(), file).catch(fail)} icon={FileSpreadsheet} disabled={!rows.length}>Download Excel</ToolbarButton>
-              <ToolbarButton onClick={() => window.print()} icon={Printer} disabled={!rows.length}>Print</ToolbarButton>
+              <ToolbarButton onClick={() => exportGeoZonePdf(exportOpts(), file).catch(fail)} icon={FileDown} primary disabled={nothingChosen || !rows.length}>Download PDF</ToolbarButton>
+              <ToolbarButton onClick={() => exportGeoZoneExcel(exportOpts(), file).catch(fail)} icon={FileSpreadsheet} disabled={nothingChosen || !rows.length}>Download Excel</ToolbarButton>
+              <ToolbarButton onClick={() => window.print()} icon={Printer} disabled={nothingChosen || !rows.length}>Print</ToolbarButton>
             </div>
           </div>
 
-          {expenses === null ? (
+          {nothingChosen ? null : expenses === null ? (
             <ReportSkeleton label="Loading…" />
           ) : (
             <>

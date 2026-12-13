@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { MultiSelect, CheckRow } from './controls'
 import { LABEL, FIELD } from './reportStyles'
 import { useVehicleScope } from '../../hooks/useVehicleScope'
-import { hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
+import { hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
 
 const RULE = <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
 
@@ -13,6 +13,8 @@ const RULE = <div style={{ height: 1, background: 'var(--c-border)', margin: '4p
  *
  * It only changes the page's own selection: `selectedIds` is null (all) or an array of
  * vehicle ids and `onChange` receives the same, so a page keeps its state and its loading.
+ * Every report starts with NO vehicle chosen (selection [], owner 2026-12-13): the
+ * field says "Select at least one vehicle" until one is ticked or a company picked.
  * Without company data (demo mode, unregistered vehicles) it is the plain vehicle list.
  *
  * @param {object[]} vehicles  { id, ident, ... } the vehicles the user may see
@@ -84,7 +86,10 @@ export default function VehicleScopeSelect({
           </select>
         </div>
       )}
-      <MultiSelect label={label} summary={summary} disabled={disabled ?? vehicles.length === 0}>
+      <MultiSelect
+        label={label} summary={summary} disabled={disabled ?? vehicles.length === 0}
+        hint={!disabled && vehicles.length > 0 && isEmptySelection(selectedIds) ? NO_VEHICLE_HINT : null}
+      >
         <div style={{ position: 'sticky', top: -6, zIndex: 1, background: 'var(--c-card)', padding: '2px 2px 6px', margin: '-6px -6px 2px', paddingTop: 6 }}>
           <div style={{ position: 'relative', margin: '0 6px' }}>
             <Search size={13} aria-hidden style={{ position: 'absolute', left: 8, top: 8, color: 'var(--c-text3)' }} />

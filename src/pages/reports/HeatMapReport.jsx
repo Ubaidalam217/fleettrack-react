@@ -119,7 +119,7 @@ export default function HeatMapReport(props) {
   const [view, setView] = useState('presence') // 'presence' | 'events'
   const [mode, setMode] = useState('engine')
   const [types, setTypes] = useState(VIOLATION_TYPES)
-  const [selectedIds, setSelectedIds] = useState(null) // null = all
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = all
   const [preset, setPreset] = useState('d7')
   const [fromDate, setFromDate] = useState(() => dateStr(presetRange('d7', now).from))
   const [toDate, setToDate] = useState(() => dateStr(now))

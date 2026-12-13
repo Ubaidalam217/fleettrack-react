@@ -104,7 +104,7 @@ export default function PowerFailureReport(props) {
   )
 
   const now = useRef(new Date()).current
-  const [selectedIds, setSelectedIds] = useState(null) // null = all
+  const [selectedIds, setSelectedIds] = useState([]) // nothing until the user picks; null = all
   const [preset, setPreset] = useState('d7')
   const [fromDate, setFromDate] = useState(() => dateStr(presetRange('d7', now).from))
   const [toDate, setToDate] = useState(() => dateStr(now))

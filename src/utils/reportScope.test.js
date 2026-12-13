@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildScopeIndex, hasScopes, matchesSearch, resolveScopeView, scopeOptionGroups, scopeSelectionLabel, scopeState, selectionForScope, toggleScope } from './reportScope'
+import { buildScopeIndex, hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups, scopeSelectionLabel, scopeState, selectionForScope, toggleScope } from './reportScope'
 
 const rows = {
   1: { companyId: 'bgA', branchId: 'brA' },
@@ -103,5 +103,28 @@ describe('company field logic', () => {
     const v = resolveScopeView(index, ['1', '4'], ALL, 'bg:bgA')
     expect(v.key).toBe('custom')
     expect(v.listIds).toEqual(ALL)
+  })
+})
+
+describe('a report opens with no vehicle chosen (owner, 2026-12-13)', () => {
+  it('an empty selection is "Choose a company…", lists every vehicle and counts none', () => {
+    const v = resolveScopeView(index, [], ALL, null)
+    expect(v.key).toBe('custom')
+    expect(v.selectedCount).toBe(0)
+    expect(v.listIds).toEqual(ALL)
+  })
+  it('isEmptySelection: only an empty array; null is every vehicle', () => {
+    expect(isEmptySelection([])).toBe(true)
+    expect(isEmptySelection(null)).toBe(false)
+    expect(isEmptySelection(['1'])).toBe(false)
+    expect(NO_VEHICLE_HINT).toBe('Select at least one vehicle')
+  })
+  it('picking a company from nothing selects exactly its vehicles; All companies is the explicit all', () => {
+    const bgA = index.bg.find(s => s.key === 'bg:bgA')
+    expect(selectionForScope(bgA, ALL)).toEqual(['1', '2', '3', '5'])
+    expect(selectionForScope(null, ALL)).toBeNull()
+  })
+  it('no company label for an empty selection', () => {
+    expect(scopeSelectionLabel(index, [], ALL.length)).toBeNull()
   })
 })
