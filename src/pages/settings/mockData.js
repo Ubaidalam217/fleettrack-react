@@ -1397,7 +1397,25 @@ export function imeiKey(imei) {
 export function vehicleByImei(imei) {
   const key = imeiKey(imei)
   if (!key) return null
-  return vehicleStore.get().find(v => imeiKey(v.imei) === key) ?? null
+  return imeiIndex(vehicleStore.get()).get(key) ?? null
+}
+
+// IMEI -> first Settings vehicle with it, rebuilt only when the store's array
+// changes (every store update replaces the array). The Live Map, Dashboard and
+// reports look a vehicle up for every live vehicle on every render; a linear
+// scan with a regex per row was O(n²) and froze the page for seconds at
+// ~400 vehicles.
+let imeiIndexCache = { list: null, map: new Map() }
+function imeiIndex(list) {
+  if (imeiIndexCache.list !== list) {
+    const map = new Map()
+    for (const v of list ?? []) {
+      const k = imeiKey(v.imei)
+      if (k && !map.has(k)) map.set(k, v)
+    }
+    imeiIndexCache = { list, map }
+  }
+  return imeiIndexCache.map
 }
 
 /**
