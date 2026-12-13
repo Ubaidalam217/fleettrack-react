@@ -252,7 +252,8 @@ export default function Vehicle(props) {
         : !row.imei ? (TRACKER_ACTIONS_AVAILABLE ? { state: 'none' } : null) : flespiStatusFor(row, liveByImei)
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {row.vehicleNumber || '—'}
+          {/* The one label used everywhere: an imported vehicle may have only a Vehicle ID. */}
+          {vehicleLabel(row) || '—'}
           <FlespiHint status={status} imei={row.imei} onResolve={status && status.state !== 'uffizio' && canTracker(row) ? () => setTracker({ vehicle: row }) : undefined} />
         </span>
       )
@@ -354,7 +355,9 @@ export default function Vehicle(props) {
 
     const next = {}
     if (!draft.companyId)              next.companyId     = 'Business Group is required'
-    if (!draft.vehicleNumber.trim())   next.vehicleNumber = 'Vehicle Number is required'
+    // A vehicle needs a name: its number, or its Vehicle ID (an imported one
+    // often has only the Vehicle Name from the sheet, kept as its Vehicle ID).
+    if (!draft.vehicleNumber.trim() && !draft.vehicleId.trim()) next.vehicleNumber = 'Enter the Vehicle Number or the Vehicle ID'
     // An existing vehicle's tracker changes through the tracker dialog, and a
     // vehicle may have none (Remove tracker), so only Add requires it.
     const imeiLocked = IS_REAL && !!draft.id
@@ -403,11 +406,11 @@ export default function Vehicle(props) {
         if (odo.changed(draft.odoReading)) await setVehicleOdometer(draft.id, Number(draft.odoReading))
         // Its other places: their own endpoint, which leaves the tracker alone.
         if (sharesDirty) await setVehicleShares(draft.id, shareTargets)
-        push(`${clean.vehicleNumber} updated`, { tone: 'success' })
+        push(`${vehicleLabel(clean)} updated`, { tone: 'success' })
       } else {
         const created = await addVehicle(clean)
         if (sharesDirty && created?.id) await setVehicleShares(created.id, shareTargets)
-        push(`${clean.vehicleNumber} added`, { tone: 'success' })
+        push(`${vehicleLabel(clean)} added`, { tone: 'success' })
       }
       setDraft(null)
     } catch (err) {
@@ -451,7 +454,7 @@ export default function Vehicle(props) {
                 label="Business Group"
                 required
                 error={errors.companyId}
-                hint={IS_REAL && draft.id ? 'A vehicle cannot be moved to another Business Group.' : undefined}
+                hint={IS_REAL && draft.id ? 'To put it in another Business Group, use Move in the vehicle list.' : undefined}
               >
                 <select
                   ref={firstRef}
@@ -552,7 +555,7 @@ export default function Vehicle(props) {
                 />
               </Field>
 
-              <Field label="Vehicle Number" required error={errors.vehicleNumber}>
+              <Field label="Vehicle Number" required={!draft.vehicleId.trim()} error={errors.vehicleNumber}>
                 <input
                   name="vehicleNumber"
                   value={draft.vehicleNumber}

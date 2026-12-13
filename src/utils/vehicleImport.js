@@ -53,7 +53,7 @@ export const IMPORT_COLUMNS = Object.freeze([
 export const IMPORT_NOTES = Object.freeze([
   'Vehicle Name (max 60 characters) and IMEI Number (unique, 10 to 20 digits) are mandatory.',
   'Sim Card Number and Secondary Sim Number: digits only, 6 to 20 digits.',
-  'Vehicle Name and Plate Number (max 40 characters): letters, numbers, spaces and - _ . / ( ) # & , only.',
+  'Vehicle Name and Plate Number: letters, numbers, spaces and - _ . / ( ) # & , only. Plate Number: max 40 characters.',
   'Dates must be in YYYY-MM-DD format.',
   'GPS Warrenty: up to 4 digits. VIN (Chassis Number) and Engine Number: unique, up to 100 letters or numbers. Odometer: km, a number. No. of Passenger seat: up to 8 digits.',
   'Satellite IMEI: exactly 22 digits (format the column as Text so Excel keeps every digit).',
