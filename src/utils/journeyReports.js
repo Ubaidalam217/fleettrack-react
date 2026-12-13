@@ -270,6 +270,17 @@ const EVENT_COLUMNS = [
   { key: 'message', label: 'Details', width: 60 },
 ]
 
+/** The approval line in words (the stored codes PENDING / NONE / REJECTED are not for a reader). */
+export function approvalText(j) {
+  switch (j.approvalStatus) {
+    case 'APPROVED': return `Approved by ${j.decidedByName ?? '—'}`
+    case 'NOT_REQUIRED': return 'No approval needed'
+    case 'PENDING': return 'Waiting for approval'
+    case 'REJECTED': return `Rejected${j.decidedByName ? ` by ${j.decidedByName}` : ''}`
+    default: return 'Not sent for approval'
+  }
+}
+
 /** One journey: its facts, its stops planned vs actual, its events. */
 export function detailExport(j, { eventLabel = t => t } = {}) {
   const [stops] = detailTables([j])
@@ -282,7 +293,7 @@ export function detailExport(j, { eventLabel = t => t } = {}) {
       ['Planned start', dt(j.plannedStart)], ['Actual start', dt(j.actualStart)],
       ['Planned arrival', dt(j.expectedArrival)], ['Actual arrival', dt(j.actualArrival)],
       ['Planned km', km(j.plannedDistanceKm)], ['Driven km', km(drivenKm(j))],
-      ['Approval', j.approvalStatus === 'APPROVED' ? `Approved by ${j.decidedByName ?? '—'}` : j.approvalStatus === 'NOT_REQUIRED' ? 'No approval needed' : j.approvalStatus], ['Cost', money(j.cost?.total ?? j.cost)],
+      ['Approval', approvalText(j)], ['Cost', money(j.cost?.total ?? j.cost)],
     ],
     tables: [
       { key: 'stops', heading: 'Stops: planned vs actual', columns: DETAIL_COLUMNS.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align })), rows: stops.rows },

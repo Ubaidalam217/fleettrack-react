@@ -47,4 +47,12 @@ describe('journey reports', () => {
     expect(d.tables.map(t => t.key)).toEqual(['stops', 'events'])
     expect(d.pairs.filter(Boolean).find(p => p[0] === 'Cost')[1]).toBe('50.00')
   })
+
+  it('writes the approval in words, never the stored code', () => {
+    const approval = over => detailExport({ ...j(), priority: 'Normal', ...over }).pairs.filter(Boolean).find(p => p[0] === 'Approval')[1]
+    expect(approval({ approvalStatus: 'PENDING' })).toBe('Waiting for approval')
+    expect(approval({ approvalStatus: 'NONE' })).toBe('Not sent for approval')
+    expect(approval({ approvalStatus: 'REJECTED', decidedByName: 'HSE' })).toBe('Rejected by HSE')
+    expect(approval({ approvalStatus: 'NOT_REQUIRED' })).toBe('No approval needed')
+  })
 })
