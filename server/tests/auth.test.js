@@ -4,7 +4,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { createApp } from '../src/app.js'
+import { createApp, loginRateKey } from '../src/app.js'
 import prisma from '../src/prisma.js'
 import { auth, resetDb, seedFixture, TEST_PASSWORD } from './factories.js'
 
@@ -26,6 +26,13 @@ describe('GET /api/health', () => {
     expect(res.status).toBe(200)
     expect(res.body.status).toBe('ok')
     expect(res.body.database.reachable).toBe(true)
+  })
+
+  it('keys the login limit on the client IP and the email, not on the email alone', () => {
+    const a = loginRateKey({ ip: '10.0.0.1', body: { email: ' Hassan@X.ae ' } })
+    expect(a).toBe('10.0.0.1|hassan@x.ae')
+    expect(loginRateKey({ ip: '10.0.0.2', body: { email: 'hassan@x.ae' } })).not.toBe(a)
+    expect(a).not.toContain('[object')
   })
 })
 
