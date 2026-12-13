@@ -211,7 +211,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
   const [sidebarOpen, setSidebarOpen] = useState(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   )
-  const { data, loading, error, mqttFatalError, mqttRetryNotice, noVehicles, tokenError, lastUpdated, refresh, isConnected } = useFlespiData({ withUffizio: true })
+  const { data, loading, error, mqttFatalError, mqttRetryNotice, noVehicles, tokenError, lastUpdated, refresh, isConnected, connecting } = useFlespiData({ withUffizio: true })
   const [refreshing, setRefreshing] = useState(false)
 
   const handleRefresh = async () => {
@@ -365,6 +365,7 @@ export default function Dashboard({ isDark, toggleTheme, themeMode, setTheme }) 
           setTheme={setTheme}
           onMenuClick={() => setSidebarOpen(s => !s)}
           isConnected={isConnected}
+          connecting={connecting}
           noVehicles={noVehicles}
         />
 

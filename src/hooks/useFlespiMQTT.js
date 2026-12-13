@@ -6,7 +6,7 @@ import { useScopedSnapshot } from '../data/fleetScope'
 import { useVehicles } from '../pages/settings/mockData'
 import { withRegisterLabels } from '../utils/vehicleLabel'
 import { liveFuelLevel, liveTemperature, probeTemperature, flatTelemetry } from '../utils/sensorReadings'
-import { useUffizioLive } from '../data/uffizioLive'
+import { useUffizioLive, refreshUffizioLive } from '../data/uffizioLive'
 import { mergeLive } from '../utils/uffizioLive'
 
 // Live fleet state, kept fresh by polling the Flespi proxy.
@@ -26,6 +26,7 @@ const POLL_MS          = 10_000
 const RATE_LIMIT_MS    = 60_000
 const META_REFRESH_MS  = 5 * 60_000
 const TEARDOWN_GRACE_MS = 300
+const TOKEN_WAIT_MS    = 1_000
 const RATE_NOTICE      = 'Rate limited, retrying...'
 
 const warn = (...a) => { if (import.meta.env.DEV) console.warn('[FlespiLive]', ...a) }
@@ -133,6 +134,8 @@ let snapshot = {
   /** The device list (names, IMEIs) has been read at least once since start. */
   devicesLoaded: false,
   tokenError: null,
+  /** No poll has answered yet (success or failure): "Connecting", not "Reconnecting". */
+  connecting: true,
 }
 const listeners = new Set()
 
@@ -232,9 +235,13 @@ async function pollOnce() {
   // Hidden tab: nobody is looking, so spend no requests. The visibility listener
   // below polls again the moment the tab comes back.
   if (typeof document !== 'undefined' && document.hidden) return schedule(POLL_MS)
+  // Not signed in yet (the app subscribes on the login page too). Nothing was
+  // attempted, so this is not a lost connection; look again in a second, so
+  // the first read follows the sign-in at once instead of up to 10 s later
+  // (the header said "Reconnecting..." and the Dashboard waited meanwhile).
   if (!hasFlespiToken()) {
     publish({ isConnected: false })
-    return schedule(POLL_MS)
+    return schedule(TOKEN_WAIT_MS)
   }
 
   try {
@@ -246,21 +253,34 @@ async function pollOnce() {
     }
     applyTelemetrySnapshot(await fetchTelemetrySnapshot())
     publish({
-      isConnected: true, lastUpdated: new Date(),
+      isConnected: true, lastUpdated: new Date(), connecting: false,
       error: null, mqttFatalError: null, mqttRetryNotice: null,
     })
     schedule(streamLive ? STREAM_POLL_MS : POLL_MS)
   } catch (e) {
     if (e.status === 429) {
       warn('rate limited — slowing down')
-      publish({ mqttRetryNotice: RATE_NOTICE })
+      publish({ mqttRetryNotice: RATE_NOTICE, connecting: false })
       schedule(RATE_LIMIT_MS)
     } else {
       warn('poll failed —', e.message)
-      publish({ isConnected: false, error: e.message })
+      publish({ isConnected: false, error: e.message, connecting: false })
       schedule(POLL_MS * 3)
     }
   }
+}
+
+/**
+ * Poll now instead of at the next tick (the Dashboard's "Refresh now" and the
+ * widgets' Refresh, which used to do nothing at all). Resolves when the read
+ * has landed, so the button can spin until then.
+ */
+export function refreshLive() {
+  refreshUffizioLive()
+  if (!running) return Promise.resolve()
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
+  lastMetaAt = 0 // names and newly added devices too
+  return pollOnce()
 }
 
 // ── Live push ───────────────────────────────────────────────────────────────
@@ -281,7 +301,7 @@ let streamRetry = null
 function handleStreamEvent(event, data) {
   if (event === 'snapshot' || event === 'update') {
     applyTelemetrySnapshot(parseTelemetry(JSON.parse(data).result))
-    publish({ isConnected: true, lastUpdated: new Date(), error: null, mqttFatalError: null, mqttRetryNotice: null })
+    publish({ isConnected: true, lastUpdated: new Date(), connecting: false, error: null, mqttFatalError: null, mqttRetryNotice: null })
   }
 }
 
@@ -344,6 +364,7 @@ function start() {
   if (running) return
   running = true
   lastMetaAt = 0
+  publish({ connecting: true })
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
   schedule(0)
   if (IS_REAL) streamRetry = setTimeout(runStream, 1500) // after the first poll has the device list

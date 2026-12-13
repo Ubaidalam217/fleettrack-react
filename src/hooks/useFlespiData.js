@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useFlespiMQTT } from './useFlespiMQTT'
+import { useFlespiMQTT, refreshLive } from './useFlespiMQTT'
 
 // Re-exported for useNotificationEngine.js, which still does its own one-off REST snapshot fetch.
 export { BASE_URL, HEADERS } from './flespiConfig'
@@ -12,7 +12,7 @@ export { BASE_URL, HEADERS } from './flespiConfig'
 export function useFlespiData(opts) {
   const {
     vehicles, isConnected, lastUpdated, error,
-    mqttFatalError, mqttRetryNotice, noVehicles, tokenError,
+    mqttFatalError, mqttRetryNotice, noVehicles, tokenError, connecting,
   } = useFlespiMQTT(opts)
 
   // Loading until the MQTT session has connected at least once (or produced vehicles/errored).
@@ -55,6 +55,8 @@ export function useFlespiData(opts) {
     tokenError,
     lastUpdated,
     isConnected,
-    refresh: () => Promise.resolve(), // MQTT streams live — nothing to re-fetch
+    connecting,
+    // Reads the live positions again now (it used to be a no-op).
+    refresh: () => refreshLive().catch(() => {}),
   }
 }
