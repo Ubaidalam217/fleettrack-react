@@ -169,7 +169,8 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
   // Cutting today into trips is the costly step, so it runs when today's
   // messages change — not on every live update that re-renders the page.
   const todayTrips = useMemo(
-    () => (today.value ? tripsByVehicle(today.value, allVehicles ?? [], { tzOffsetSec: -new Date().getTimezoneOffset() * 60 }) : null),
+    // UAE time (the trip engine's default), like "today" itself — not the browser's zone.
+    () => (today.value ? tripsByVehicle(today.value, allVehicles ?? []) : null),
     // allVehicles only supplies names; the ids are allKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [today.value, allKey],

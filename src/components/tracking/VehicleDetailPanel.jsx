@@ -32,6 +32,7 @@ import { sharedFromText } from '../../utils/vehiclePlacement'
 import { isUffizioVehicle, uffizioVehicleId, fuelText } from '../../utils/uffizioLive'
 import { CloudDownload } from 'lucide-react'
 import { IS_REAL } from '../../data/mode'
+import { uaeMidnightSec } from '../../utils/uaeCalendar'
 import { fetchFuelSeries } from '../../data/fuel'
 import { FuelCalibrateActions } from './FuelSection'
 import { vehicleLabel as liveLabel } from '../../utils/vehicleLabel'
@@ -378,7 +379,7 @@ function UffizioTripFuel({ v }) {
   useEffect(() => {
     if (!IS_REAL || !registerId) return undefined
     let alive = true
-    const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+    const midnight = new Date(uaeMidnightSec() * 1000) // today = the UAE day
     fetchFuelSeries({ vehicleId: registerId, from: midnight.toISOString(), to: new Date().toISOString() })
       .then(d => { if (alive) setInfo(d) }).catch(() => { if (alive) setInfo(null) })
     return () => { alive = false }
@@ -676,7 +677,7 @@ function Sensors({ v }) {
   useEffect(() => {
     if (!IS_REAL || !registerId) { setFuelInfo(null); return undefined }
     let alive = true
-    const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+    const midnight = new Date(uaeMidnightSec() * 1000) // today = the UAE day
     fetchFuelSeries({ vehicleId: registerId, from: midnight.toISOString(), to: new Date().toISOString() })
       .then(d => { if (alive) setFuelInfo(d) }).catch(() => { if (alive) setFuelInfo(null) })
     return () => { alive = false }

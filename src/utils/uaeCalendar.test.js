@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { uaeDayOf, shiftDay, uaeDaysAgo, uaeMonthsAgo, uaeQuickRange } from './uaeCalendar'
+import { uaeDayOf, shiftDay, uaeDaysAgo, uaeMonthsAgo, uaeQuickRange, uaeMidnightSec } from './uaeCalendar'
 import { presetDays } from './fuelReportKit'
 
 // Instants written as UAE wall-clock time (UTC+4).
@@ -68,5 +68,12 @@ describe('the Fuel reports agree with the shared helper', () => {
   it('presetDays matches at 00:30 UAE', () => {
     const now = uae(2026, 12, 1, 0, 30)
     for (const k of ['today', 'yesterday', 'd7', 'thisMonth']) expect(presetDays(k, now)).toEqual(uaeQuickRange(k, now))
+  })
+})
+
+describe('uaeMidnightSec', () => {
+  it('is 00:00 UAE (20:00 UTC the evening before), not the browser midnight', () => {
+    expect(uaeMidnightSec(uae(2026, 12, 13, 16, 40))).toBe(uae(2026, 12, 13) / 1000)
+    expect(uaeMidnightSec(uae(2026, 12, 13, 0, 30))).toBe(Date.UTC(2026, 11, 12, 20) / 1000)
   })
 })

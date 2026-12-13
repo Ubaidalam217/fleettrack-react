@@ -1,5 +1,6 @@
 import { fetchFleetMessages } from './replay'
 import { compareIds } from './uffizioReports'
+import { uaeMidnightSec } from './uaeCalendar'
 
 /**
  * Today's messages for a set of vehicles — one fleet-wide Flespi read, eight
@@ -21,9 +22,9 @@ const cache = new Map() // `${day}|${ids}` -> { expiresAt, promise }
 /** @returns {Promise<Map<number, {messages: object[], truncated: boolean}>>} */
 export function fetchTodayMessages(ids) {
   const sorted = [...new Set(ids)].filter(id => typeof id === 'string' || Number.isFinite(Number(id))).sort(compareIds)
-  const midnight = new Date()
-  midnight.setHours(0, 0, 0, 0)
-  const fromTs = Math.floor(midnight.getTime() / 1000)
+  // "Today" is the UAE day (00:00 UAE), not the browser's: a PC in Pakistan
+  // would otherwise start today at 23:00 UAE and count an hour of yesterday.
+  const fromTs = uaeMidnightSec()
   const key = `${fromTs}|${sorted.join(',')}`
   const hit = cache.get(key)
   if (hit && hit.expiresAt > Date.now()) return hit.promise

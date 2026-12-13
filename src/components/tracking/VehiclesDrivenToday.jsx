@@ -6,6 +6,7 @@ import { fetchTodayMessages } from '../../utils/todayMessages'
 import { compareIds, isUffizioId } from '../../utils/uffizioReports'
 import { tripsByVehicle } from '../../utils/usageReports'
 import { vehiclesDrivenBy } from '../../utils/vehiclesDrivenToday'
+import { uaeMidnightSec } from '../../utils/uaeCalendar'
 
 /**
  * Driver Info › Vehicles Driven Today (client requirement 8.3).
@@ -35,7 +36,7 @@ export default function VehiclesDrivenToday({ driver }) {
   // Re-keyed on the vehicle ids, not on each live poll's new array.
   const fleet = data?.vehicles ?? []
   // Without a tag, the vehicles assigned to the driver at any time today (history), else now.
-  const dayStart = new Date().setHours(0, 0, 0, 0) / 1000
+  const dayStart = uaeMidnightSec() // today = the UAE day
   const assignedTo = v => !!driver && (driverForVehicleImei(v.ident)?.id === driver.id
     || driverDim.assignedDuring(v, dayStart, Date.now() / 1000).some(w => w.key === `d:${driver.id}`))
   const candidates = code ? fleet : fleet.filter(assignedTo)
@@ -54,7 +55,7 @@ export default function VehiclesDrivenToday({ driver }) {
 
   const rows = useMemo(() => {
     if (!state.byDevice || !driver) return []
-    const trips = tripsByVehicle(state.byDevice, fleet, { tzOffsetSec: -new Date().getTimezoneOffset() * 60 })
+    const trips = tripsByVehicle(state.byDevice, fleet)
     // Assigned when the trip started: a vehicle handed over today counts only from then.
     const assignedAt = (v, ts) => driverDim.assignedFor(v, ts)?.key === `d:${driver.id}`
     return vehiclesDrivenBy(trips, { code, isAssigned: assignedAt })
