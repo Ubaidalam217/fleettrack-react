@@ -10,7 +10,7 @@ import { inputStyle, PRIMARY_BTN, CARD_SURFACE } from './settings/formStyles'
 import { IS_REAL } from '../data/mode'
 import { useSession, changePassword, refreshMe, ROLE_LABELS } from '../data/session'
 import { request, errorMessage } from '../data/http'
-import { useCurrentUser } from '../services/authUser'
+import { useCurrentUser, initials } from '../services/authUser'
 import { getPermissionState, requestPermission } from '../services/pushNotifications'
 import { LIVE_REFRESH_OPTIONS, useLiveRefreshSec, saveLiveRefreshSec } from '../data/liveRefresh'
 
@@ -95,7 +95,8 @@ function PhotoRow({ push }) {
     }
   }
 
-  const initial = (shown.name || '?').trim().slice(0, 2).toUpperCase()
+  // The same initials as the header and the sidebar (Local Tester → LT).
+  const initial = initials({ name: shown.name })
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 18 }}>
       <div style={{ width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: 'var(--ft-accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 800 }}>

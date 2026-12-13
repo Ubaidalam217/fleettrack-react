@@ -507,6 +507,14 @@ describe('cascade deletes', () => {
     expect(await prisma.vehicle.count({ where: { bgId: fx.bgA1a.id } })).toBe(4)
   })
 
+  it('deleting a group clears it from the vehicles filed under it', async () => {
+    const v = await prisma.vehicle.findFirst({ where: { bgId: fx.bgA1a.id } })
+    await prisma.vehicle.update({ where: { id: v.id }, data: { groupId: fx.groupA1.id } })
+    const res = await request(app).delete(`/api/groups/${fx.groupA1.id}`).set(auth(fx.tokens.ggbAdminA))
+    expect(res.status).toBe(200)
+    expect((await prisma.vehicle.findUnique({ where: { id: v.id } })).groupId).toBeNull()
+  })
+
   it('deleting a GGB takes everything under it and nothing beside it', async () => {
     const res = await request(app)
       .delete(`/api/ggbs/${fx.ggbA.id}`)

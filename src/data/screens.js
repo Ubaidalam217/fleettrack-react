@@ -109,6 +109,8 @@ const SUPER_ADMIN_IDS = new Set(SUPER_ADMIN_SCREENS.map(s => s.id))
 export function screenForPath(pathname) {
   if (SCREEN_IDS.has(pathname) || SUPER_ADMIN_IDS.has(pathname)) return pathname
   if (pathname === '/settings/user' || pathname === '/settings/company-subuser') return 'users'
+  // Bulk Action changes and imports vehicles: it is part of the Vehicle screen.
+  if (pathname === '/settings/bulk-action') return '/settings/vehicle'
   if (pathname === '/reports/fuel') return '/reports/fuel/level'
   if (pathname === '/reports/usage-summary') return '/reports/daywise-distance'
   if (pathname === '/journeys/settings') return '/settings/journey'

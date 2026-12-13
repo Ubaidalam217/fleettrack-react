@@ -17,7 +17,8 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import prisma from '../prisma.js'
-import { asyncHandler, badRequest, conflict } from '../lib/http.js'
+import { asyncHandler, badRequest, conflict, forbidden } from '../lib/http.js'
+import { atLeast, levelOf } from '../lib/permissions.js'
 import { booleanField, imeiField, optionalDate, optionalId, optionalText, requiredId } from '../lib/fields.js'
 import { assertCanWrite, assertWritableParent, findScoped, findScopedOrThrow, isSuperAdmin, scopedWhere } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
@@ -477,8 +478,14 @@ router.post(
     assertCanWrite(req.scope, 'vehicle')
     const existing = await findScopedOrThrow('ownedVehicle', req.params.id, req.scope)
     const target = await assertWritableParent(req.scope, 'bg', req.body.bgId)
-    // Copying zones is creating geofences in the destination: same rights.
-    if (req.body.copyGeofences) assertCanWrite(req.scope, 'geofence')
+    // Copying zones is creating geofences in the destination: same rights,
+    // including the account's own Geofence screen permission (Full = add).
+    if (req.body.copyGeofences) {
+      assertCanWrite(req.scope, 'geofence')
+      if (!isSuperAdmin(req.scope) && !atLeast(levelOf(req.user?.screenAccess, '/settings/geofence'), 'addDelete')) {
+        throw forbidden('You do not have permission to add geozones, so they cannot be copied')
+      }
+    }
     if (target.id === existing.bgId) throw badRequest('The vehicle is already in this Business Group', { bgId: 'Same Business Group' })
     const branchId = await resolveBranch(req.body.branchId, target.id)
     const [fromBg, branch, reminders, driver] = await Promise.all([

@@ -109,6 +109,8 @@ describe('authentication', () => {
     // rather than when the token happens to expire.
     const after = await request(app).get('/api/vehicles').set(auth(token))
     expect(after.status).toBe(403)
+    // Coded, so an open browser signs itself out.
+    expect(after.body.error.code).toBe('ACCOUNT_INACTIVE')
   })
 
   it('rejects a valid token whose account has since been deleted', async () => {

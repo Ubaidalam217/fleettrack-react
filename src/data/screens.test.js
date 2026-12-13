@@ -13,6 +13,8 @@ describe('screen permissions (frontend)', () => {
     expect(screenForPath('/reports/movement')).toBe('/reports/movement')
     expect(screenForPath('/settings/company-subuser')).toBe('users')
     expect(screenForPath('/settings')).toBeNull()
+    // Bulk Action edits and imports vehicles, so it follows the Vehicle screen.
+    expect(screenForPath('/settings/bulk-action')).toBe('/settings/vehicle')
     expect(screenForPath('/reports')).toBeNull()
   })
 

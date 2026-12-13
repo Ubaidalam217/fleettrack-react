@@ -95,7 +95,7 @@ function FlespiHint({ status, imei, onResolve }) {
     ? 'This vehicle has no tracker. It keeps its history; install one from the tracker dialog.'
     : missing
       ? `No tracker is linked for IMEI ${imei}. It was removed, or its tracker now carries another IMEI, so this vehicle gets no live data. Resolve: change the tracker, merge into the vehicle that has it now, or mark it as having no tracker.`
-      : `On the tracker platform this tracker is named “${status.flespiName}”. FleetmaxX shows the vehicle number everywhere.${onResolve ? ' Click to rename the tracker device or change the tracker.' : ''}`
+      : `This tracker device carries another name, “${status.flespiName}”. FleetmaxX shows the vehicle number everywhere.${onResolve ? ' Click to rename the tracker device or change the tracker.' : ''}`
   const Tag = onResolve ? 'button' : 'span'
   return (
     <Tag
@@ -252,7 +252,8 @@ export default function Vehicle(props) {
         : !row.imei ? (TRACKER_ACTIONS_AVAILABLE ? { state: 'none' } : null) : flespiStatusFor(row, liveByImei)
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {row.vehicleNumber || '—'}
+          {/* The one label used everywhere: an imported vehicle may have only a Vehicle ID. */}
+          {vehicleLabel(row) || '—'}
           <FlespiHint status={status} imei={row.imei} onResolve={status && status.state !== 'uffizio' && canTracker(row) ? () => setTracker({ vehicle: row }) : undefined} />
         </span>
       )
@@ -354,7 +355,9 @@ export default function Vehicle(props) {
 
     const next = {}
     if (!draft.companyId)              next.companyId     = 'Business Group is required'
-    if (!draft.vehicleNumber.trim())   next.vehicleNumber = 'Vehicle Number is required'
+    // A vehicle needs a name: its number, or its Vehicle ID (an imported one
+    // often has only the Vehicle Name from the sheet, kept as its Vehicle ID).
+    if (!draft.vehicleNumber.trim() && !draft.vehicleId.trim()) next.vehicleNumber = 'Enter the Vehicle Number or the Vehicle ID'
     // An existing vehicle's tracker changes through the tracker dialog, and a
     // vehicle may have none (Remove tracker), so only Add requires it.
     const imeiLocked = IS_REAL && !!draft.id
@@ -403,11 +406,11 @@ export default function Vehicle(props) {
         if (odo.changed(draft.odoReading)) await setVehicleOdometer(draft.id, Number(draft.odoReading))
         // Its other places: their own endpoint, which leaves the tracker alone.
         if (sharesDirty) await setVehicleShares(draft.id, shareTargets)
-        push(`${clean.vehicleNumber} updated`, { tone: 'success' })
+        push(`${vehicleLabel(clean)} updated`, { tone: 'success' })
       } else {
         const created = await addVehicle(clean)
         if (sharesDirty && created?.id) await setVehicleShares(created.id, shareTargets)
-        push(`${clean.vehicleNumber} added`, { tone: 'success' })
+        push(`${vehicleLabel(clean)} added`, { tone: 'success' })
       }
       setDraft(null)
     } catch (err) {
@@ -451,7 +454,7 @@ export default function Vehicle(props) {
                 label="Business Group"
                 required
                 error={errors.companyId}
-                hint={IS_REAL && draft.id ? 'A vehicle cannot be moved to another Business Group.' : undefined}
+                hint={IS_REAL && draft.id ? 'To put it in another Business Group, use Move in the vehicle list.' : undefined}
               >
                 <select
                   ref={firstRef}
@@ -552,7 +555,7 @@ export default function Vehicle(props) {
                 />
               </Field>
 
-              <Field label="Vehicle Number" required error={errors.vehicleNumber}>
+              <Field label="Vehicle Number" required={!draft.vehicleId.trim()} error={errors.vehicleNumber}>
                 <input
                   name="vehicleNumber"
                   value={draft.vehicleNumber}
@@ -802,11 +805,15 @@ export default function Vehicle(props) {
                 labelKey="vehicleNumber"
                 // A vehicle shared into this account: its owner edits it, not this one.
                 rowReadOnly={row => !isOwned(row)}
-                extraActions={row => [{
-                  label: `Create alert for ${vehicleLabel(row)}`,
-                  icon: <BellPlus size={13} />,
-                  onClick: () => navigate(`/settings/alerts?imei=${encodeURIComponent(row.imei)}`),
-                }, ...(canTracker(row) ? [{
+                extraActions={row => [
+                  // Alerts come from the tracker: a vehicle with none has nothing to
+                  // alert on, and ?imei=null read as "not registered" on the Alerts page.
+                  ...(row.imei ? [{
+                    label: `Create alert for ${vehicleLabel(row)}`,
+                    icon: <BellPlus size={13} />,
+                    onClick: () => navigate(`/settings/alerts?imei=${encodeURIComponent(row.imei)}`),
+                  }] : []),
+                  ...(canTracker(row) ? [{
                   label: row.imei ? `Change tracker of ${vehicleLabel(row)}` : `Install a tracker in ${vehicleLabel(row)}`,
                   icon: <Cpu size={13} />,
                   onClick: () => setTracker({ vehicle: row }),
@@ -839,7 +846,10 @@ export default function Vehicle(props) {
             'It is also unassigned from any sub-user or alert that could see it.',
             pending.dataSource === 'UFFIZIO'
               ? 'It is kept archived so it is not added again, and can be restored in Settings › Master › Fuel.'
-              : modeNote('This cannot be undone.', 'This is mock data — nothing is sent to a server.'),
+              : modeNote(
+                'Its documents, fuel readings and calibration, driver assignments and odometer corrections are deleted with it; the alert history and expenses recorded so far are kept. This cannot be undone.',
+                'This is mock data — nothing is sent to a server.'
+              ),
           ].join(' ')}
           confirmLabel="Delete"
           onConfirm={confirmDelete}

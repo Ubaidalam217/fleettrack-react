@@ -6,6 +6,10 @@ import { Field } from './FormKit'
 import { PRIMARY_BTN, SECONDARY_BTN, inputStyle } from './formStyles'
 import { useCompanies, useBranches, transferVehicle, geofenceCopyNote } from '../../data/settings'
 import { handleApiError } from './pageChrome'
+import { useSession } from '../../data/session'
+import { canWrite } from '../../data/permissions'
+import { sessionLevel, atLeast } from '../../data/screens'
+import { IS_REAL } from '../../data/mode'
 
 /**
  * "Move to another Business Group" for one vehicle (client, 2026-11-10:
@@ -21,7 +25,10 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
   const [branchId, setBranchId] = useState('')
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [copyZones, setCopyZones] = useState(true)
+  // Copying zones adds geozones in the destination: only for an account that may.
+  const { user } = useSession()
+  const mayCopyZones = canWrite(IS_REAL ? user?.role : null, 'geofence') && atLeast(sessionLevel(user, '/settings/geofence'), 'addDelete')
+  const [copyZones, setCopyZones] = useState(mayCopyZones)
 
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape' && !saving) onClose() }
@@ -45,7 +52,7 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
     if (!bgId) { setError('Choose the Business Group'); return }
     setSaving(true)
     try {
-      const zones = await transferVehicle(vehicle.id, { companyId: bgId, branchId, copyGeofences: copyZones })
+      const zones = await transferVehicle(vehicle.id, { companyId: bgId, branchId, copyGeofences: mayCopyZones && copyZones })
       push?.(`${label} moved to ${there}.${geofenceCopyNote(zones)}`, { tone: 'success' })
       onClose()
     } catch (err) {
@@ -89,7 +96,7 @@ export default function VehicleMoveDialog({ vehicle, onClose, push }) {
             </select>
           </Field>
         </div>
-        {bgId && (
+        {bgId && mayCopyZones && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 12.5, color: 'var(--c-text1)', cursor: 'pointer' }}>
             <input type="checkbox" checked={copyZones} onChange={e => setCopyZones(e.target.checked)} disabled={saving} />
             <span>Also copy {here} geozones to {there}</span>

@@ -47,7 +47,10 @@ export function vehicleInBranch(row, branchId) {
 export function homePlacement(row, ctx) {
   if (!row?.companyId) return null
   const bg = ctx.companies.get(row.companyId) ?? null
-  const groupId = row.groupId || bg?.groupId || ''
+  // The BG's own group when it has one (the vehicle form locks it to that);
+  // the vehicle's own pick only when the BG has none and the group still
+  // exists, so a deleted or stale group never shows as a nameless "Group".
+  const groupId = bg?.groupId || (row.groupId && ctx.groups.has(row.groupId) ? row.groupId : '')
   const group = groupId ? ctx.groups.get(groupId) ?? null : null
   const branch = row.branchId ? ctx.branches.get(row.branchId) ?? null : null
   const bgName = bg?.name || row.ownerName || 'Business Group'

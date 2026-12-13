@@ -68,17 +68,21 @@ export default function VehicleImport({ canWrite, push }) {
 
   // Re-check against the server whenever the file or the target changes.
   useEffect(() => {
-    if (!read?.items?.length || !company || !IS_REAL) { setServer(null); return undefined }
+    if (!read?.items?.length || !company || !IS_REAL) { setServer(null); setChecking(false); return undefined }
     let alive = true
     setChecking(true)
-    importVehiclesFromSheet({
-      bgId: company, branchId, dryRun: true, createDevices, deviceType,
-      rows: read.items.map(i => ({ row: i.row, raw: i.raw })),
-    })
-      .then(r => { if (alive) setServer(r) })
-      .catch(err => { if (alive) { setServer(null); handleApiError(err, { push: pushRef.current }) } })
-      .finally(() => { if (alive) setChecking(false) })
-    return () => { alive = false }
+    // Debounced: typing the device type must not send one server check (and
+    // one tracker-list read) per key.
+    const timer = setTimeout(() => {
+      importVehiclesFromSheet({
+        bgId: company, branchId, dryRun: true, createDevices, deviceType,
+        rows: read.items.map(i => ({ row: i.row, raw: i.raw })),
+      })
+        .then(r => { if (alive) setServer(r) })
+        .catch(err => { if (alive) { setServer(null); handleApiError(err, { push: pushRef.current }) } })
+        .finally(() => { if (alive) setChecking(false) })
+    }, 400)
+    return () => { alive = false; clearTimeout(timer) }
   }, [read, company, branchId, createDevices, deviceType])
 
   const pick = async file => {
@@ -205,7 +209,7 @@ export default function VehicleImport({ canWrite, push }) {
           </button>
           <span style={{ fontSize: 12, color: 'var(--c-text3)' }}>{fileName || `Up to ${MAX_IMPORT_ROWS} vehicles`}</span>
         </div>
-        {!canWrite && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>You can view this page but not import vehicles.</div>}
+        {!canWrite && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>Importing adds vehicles, which needs Full access to the Vehicle screen. You can view this page but not import.</div>}
         {!IS_REAL && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>The demo can check a file, but importing needs the server.</div>}
         {read?.fatal && (
           <div role="alert" style={{ marginTop: 10, fontSize: 12.5, color: '#ef4444', display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -256,7 +260,7 @@ export default function VehicleImport({ canWrite, push }) {
               <Upload size={14} aria-hidden="true" />{importing ? 'Importing…' : `Import ${valid.length} vehicle${valid.length === 1 ? '' : 's'}`}
             </button>
             <span style={{ fontSize: 11.5, color: 'var(--c-text3)' }}>
-              {!company ? 'Choose the Business Group first.' : bad.length ? 'Rows with problems are skipped; fix them in the file and upload them again.' : 'Odometer readings are applied as the vehicle’s own reading once its tracker has reported one.'}
+              {!company ? 'Choose the Business Group first.' : bad.length ? 'Rows with problems are skipped; fix them in the file and upload them again.' : 'An Odometer reading is applied now when the tracker has already reported one; otherwise it is kept in the vehicle’s custom fields, to set later in Bulk Object Update.'}
             </span>
           </div>
         </Step>

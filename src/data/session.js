@@ -186,7 +186,9 @@ export async function restore() {
   } catch (err) {
     // 428 is not a failure — the gate handler has already moved the phase, and
     // the stored session is good. Anything else means the token is unusable.
-    if (err?.status !== 428) logout()
+    // Already signed out by the http layer (401, or an account switched off)
+    // keeps the notice it was given.
+    if (err?.status !== 428 && state.phase !== PHASE.ANON) logout()
   }
 }
 
@@ -196,12 +198,12 @@ export async function restore() {
 
 configureHttp({
   getToken: () => state.token,
-  onUnauthorized: () => {
+  onUnauthorized: notice => {
     // Guard against a stampede: a page firing six parallel requests on a dead
     // token would otherwise call this six times and clear an already-clear
     // session, re-notifying every listener each time.
     if (state.phase !== PHASE.ANON) {
-      logout('Your session has expired. Please sign in again.')
+      logout(notice || 'Your session has expired. Please sign in again.')
     }
   },
   onPasswordChangeRequired: () => {

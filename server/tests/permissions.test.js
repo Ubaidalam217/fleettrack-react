@@ -43,6 +43,15 @@ describe('screen permissions on writes', () => {
     expect((await request(app).delete(`/api/branches/${fx.branches.yard.id}`).set(t)).status).toBe(403)
   })
 
+  it('Edit on Vehicle cannot import vehicles: an import adds them', async () => {
+    await setAccess(fx.users.bgUserA1a, { '/settings/vehicle': 'modify' })
+    const res = await request(app).post('/api/vehicles/import').set(auth(fx.tokens.bgUserA1a)).send({
+      bgId: fx.bgA1a.id, dryRun: false, rows: [{ row: 2, raw: { name: 'Imported 1', imei: '351234567890123' } }],
+    })
+    expect(res.status).toBe(403)
+    expect(await prisma.vehicle.count({ where: { imei: '351234567890123' } })).toBe(0)
+  })
+
   it('a restriction on one screen does not touch another', async () => {
     await setAccess(fx.users.bgUserA1a, { '/settings/branch': 'none' })
     const res = await request(app).post('/api/branches').set(auth(fx.tokens.bgUserA1a)).send({ name: 'x', bgId: fx.bgA1a.id })

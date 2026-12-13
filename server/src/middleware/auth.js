@@ -64,7 +64,13 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   })
 
   if (!user) throw unauthorized('Invalid or expired token')
-  if (user.status !== 'Active') throw forbidden('This account is inactive')
+  if (user.status !== 'Active') {
+    // Coded so an open browser signs itself out (src/data/http.js) instead of
+    // showing every page's request failing.
+    const err = forbidden('This account is inactive')
+    err.code = 'ACCOUNT_INACTIVE'
+    throw err
+  }
 
   req.user = user
   // A sub-user also sees every vehicle in its branches, as they are now.

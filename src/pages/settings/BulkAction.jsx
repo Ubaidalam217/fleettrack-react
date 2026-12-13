@@ -210,7 +210,7 @@ export default function BulkAction(props) {
           >{label}</button>
         ))}
       </div>
-      {tab === 'import' ? <VehicleImport canWrite={access.canWrite} push={push} /> : (<>
+      {tab === 'import' ? <VehicleImport canWrite={access.canAdd} push={push} /> : (<>
       <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '2px 0 12px', maxWidth: 820, lineHeight: 1.5 }}>
         {modeNote(
           'Change several vehicles at once, then Save. Odometer is the vehicle’s own reading: type it once and FleetmaxX keeps counting from it — the tracker is not changed.',

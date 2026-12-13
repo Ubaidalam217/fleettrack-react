@@ -174,6 +174,11 @@ export async function request(
   if (res.status === 401) {
     onUnauthorized()
   }
+  // The one 403 that IS a session failure: the account was switched to
+  // Inactive while signed in. Every request would fail from now on.
+  if (res.status === 403 && error.code === 'ACCOUNT_INACTIVE') {
+    onUnauthorized('This account has been switched off. Ask your administrator to turn it back on.')
+  }
 
   throw apiError
 }
