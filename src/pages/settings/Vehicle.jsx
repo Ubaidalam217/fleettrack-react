@@ -805,11 +805,15 @@ export default function Vehicle(props) {
                 labelKey="vehicleNumber"
                 // A vehicle shared into this account: its owner edits it, not this one.
                 rowReadOnly={row => !isOwned(row)}
-                extraActions={row => [{
-                  label: `Create alert for ${vehicleLabel(row)}`,
-                  icon: <BellPlus size={13} />,
-                  onClick: () => navigate(`/settings/alerts?imei=${encodeURIComponent(row.imei)}`),
-                }, ...(canTracker(row) ? [{
+                extraActions={row => [
+                  // Alerts come from the tracker: a vehicle with none has nothing to
+                  // alert on, and ?imei=null read as "not registered" on the Alerts page.
+                  ...(row.imei ? [{
+                    label: `Create alert for ${vehicleLabel(row)}`,
+                    icon: <BellPlus size={13} />,
+                    onClick: () => navigate(`/settings/alerts?imei=${encodeURIComponent(row.imei)}`),
+                  }] : []),
+                  ...(canTracker(row) ? [{
                   label: row.imei ? `Change tracker of ${vehicleLabel(row)}` : `Install a tracker in ${vehicleLabel(row)}`,
                   icon: <Cpu size={13} />,
                   onClick: () => setTracker({ vehicle: row }),
