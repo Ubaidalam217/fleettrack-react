@@ -26,6 +26,7 @@ import {
   listDriverLeaves, addDriverLeave, deleteDriverLeave, LEAVE_TYPES, TAG_TYPES,
   listUnregisteredDriverIds, listRemovedDrivers, restoreDriver,
 } from '../../data/settings'
+import VehiclePicker from '../../components/settings/VehiclePicker'
 import UnregisteredDriverIds from './UnregisteredDriverIds'
 import UnregisteredDriverDialog from '../../components/tracking/UnregisteredDriverDialog'
 import { usePageAccess, handleApiError, modeNote } from './pageChrome'
@@ -481,10 +482,7 @@ function DriverAssignments({ driver, canWrite, push }) {
         <>
           <div className="dfm-grid">
             <DF id="drv-asg-vehicle" label="Temporary vehicle" span={6}>
-              <select id="drv-asg-vehicle" value={vehicleId} onChange={e => setVehicleId(e.target.value)} style={ctl(false)}>
-                <option value="">— Choose —</option>
-                {bgVehicles.map(v => <option key={v.id} value={v.id}>{vehicleLabel(v)}</option>)}
-              </select>
+              <VehiclePicker id="drv-asg-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={bgVehicles} labelOf={vehicleLabel} emptyText="— Choose —" />
             </DF>
             <DF id="drv-asg-from" label="From" span={3}>
               <input id="drv-asg-from" type="date" value={from} onChange={e => setFrom(e.target.value)} style={ctl(false)} />
@@ -685,10 +683,7 @@ function DriverIncidents({ driver, canWrite, push }) {
               </select>
             </DF>
             <DF id="drv-inc-vehicle" label="Vehicle (optional)" span={6}>
-              <select id="drv-inc-vehicle" value={vehicleId} onChange={e => setVehicleId(e.target.value)} style={ctl(false)}>
-                <option value="">— None —</option>
-                {bgVehicles.map(v => <option key={v.id} value={v.id}>{vehicleLabel(v)}</option>)}
-              </select>
+              <VehiclePicker id="drv-inc-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={bgVehicles} labelOf={vehicleLabel} emptyText="— None —" />
             </DF>
           </div>
           <div className="dfm-grid">
@@ -1147,28 +1142,19 @@ export default function Driver(props) {
                   span={12}
                   hint={suspended ? 'A suspended driver cannot be given a vehicle.' : takingFrom ? `Saving moves this vehicle from ${takingFrom.name}.` : undefined}
                 >
-                  <select
+                  <VehiclePicker
                     id={fid('vehicleId')}
                     name="vehicleId"
                     value={draft.vehicleId}
-                    onChange={e => set('vehicleId', e.target.value)}
-                    disabled={suspended || !draft.companyId || bgVehicles.length === 0}
-                    aria-invalid={!!errors.vehicleId || undefined}
-                    style={ctl(!!errors.vehicleId, { opacity: suspended || !draft.companyId || bgVehicles.length === 0 ? 0.6 : 1 })}
-                  >
-                    <option value="">
-                      {!draft.companyId ? '— Select a Business Group first —' : bgVehicles.length === 0 ? '— No vehicles for this Business Group —' : '— None —'}
-                    </option>
-                    {bgVehicles.map(v => {
-                      const current = driverForVehicleId(v.id)
-                      const other = current && current.id !== draft.id ? current : null
-                      return (
-                        <option key={v.id} value={v.id}>
-                          {vehicleLabel(v)}{other ? ` — currently ${other.name}` : ''}
-                        </option>
-                      )
-                    })}
-                  </select>
+                    onChange={v => set('vehicleId', v)}
+                    vehicles={bgVehicles}
+                    labelOf={vehicleLabel}
+                    noteOf={v => { const c = driverForVehicleId(v.id); return c && c.id !== draft.id ? `currently ${c.name}` : '' }}
+                    disabled={suspended || !draft.companyId}
+                    invalid={!!errors.vehicleId}
+                    emptyText={!draft.companyId ? '— Select a Business Group first —' : '— None —'}
+                    noneText={!draft.companyId ? undefined : '— No vehicles for this Business Group —'}
+                  />
                 </DF>
 
                 <DF id={fid('tagType')} label="Tag via" error={errors.tagType}>
