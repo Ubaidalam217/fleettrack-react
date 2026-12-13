@@ -81,13 +81,14 @@ export default function JourneyDetail(props) {
     }
   }, [j, sigImg])
 
-  const act = async (fn, after) => {
+  const act = async (fn, after, { reload = true } = {}) => {
     setBusy(true)
     setError(null)
     try {
       await fn()
       if (after) after()
-      await load()
+      // A deleted journey is gone: reading it again only answers 404.
+      if (reload) await load()
     } catch (e) {
       setError(errorMessage(e, 'That did not work'))
     } finally {
@@ -140,7 +141,7 @@ export default function JourneyDetail(props) {
           {j.can.edit && <Link to={`/journeys/${j.id}/edit`} className="j-btn j-btn--sm" style={{ textDecoration: 'none' }}><Pencil size={13} /> Edit</Link>}
           {j.can.submit && <button type="button" className="j-btn j-btn--sm j-btn--primary" disabled={busy} onClick={() => act(() => submitJourney(j.id))}><Send size={13} /> Send for approval</button>}
           {j.can.cancel && <button type="button" className="j-btn j-btn--sm" disabled={busy} onClick={() => setCancelling(c => !c)}><Ban size={13} /> Cancel journey</button>}
-          {j.can.delete && <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => deleteJourney(j.id), () => navigate('/journeys'))}><Trash2 size={13} /> Delete</button>}
+          {j.can.delete && <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => deleteJourney(j.id), () => navigate('/journeys'), { reload: false })}><Trash2 size={13} /> Delete</button>}
           <button type="button" className="j-btn j-btn--sm" onClick={() => download('pdf')} title="Download PDF"><FileDown size={13} /> PDF</button>
           <button type="button" className="j-btn j-btn--sm" onClick={() => download('xlsx')} title="Download Excel"><FileSpreadsheet size={13} /> Excel</button>
         </div>
