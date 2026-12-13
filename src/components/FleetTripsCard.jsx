@@ -139,7 +139,8 @@ export default function FleetTripsCard({ fleetData, stats }) {
               tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 9, fontFamily: 'Inter, system-ui, sans-serif' }}
               axisLine={false}
               tickLine={false}
-              width={30}
+              tickFormatter={n => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(Math.round(n)))}
+              width={34}
             />
             <Area
               type="monotone"
