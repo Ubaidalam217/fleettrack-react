@@ -438,14 +438,14 @@ function RequestsTab({ q }) {
         <div className="dm-sec"><h2 id="dm-pm-h">Server calls per minute</h2><p>Last 60 minutes · {fmtCount(lastHour.calls)} calls, {fmtBytes(lastHour.bytes)}</p></div>
         <PerMinuteBars perMinute={data.perMinute} limit={limits.callsPerMin} warnPct={limits.warnPct} />
       </section>
-      <CountsTable title="Who makes the calls" sub="Last hour · users and server jobs" rows={data.bySource} firstHead="Source" first={r => <SourceCell r={r} />} />
+      <CountsTable title="Who makes the calls" sub="Last hour · users and server jobs" rows={data.bySource} firstHead="Caller" first={r => <SourceCell r={r} />} />
       <div className="dm-grid2">
         <CountsTable title="Endpoints" sub="Last hour" rows={data.byEndpoint} firstHead="Endpoint" showLocal={false}
           first={r => <td><code style={{ fontSize: 11.5 }}>{r.key}</code></td>} />
         <CountsTable title="Devices asked about" sub="Last hour" rows={data.byDevice} firstHead="Device" showLocal={false}
           first={r => <td>{r.label}</td>} />
       </div>
-      <CountsTable title="Last 24 hours by source" sub="Stored hourly" rows={data.day.bySource} firstHead="Source" first={r => <SourceCell r={r} />} />
+      <CountsTable title="Last 24 hours by caller" sub="Stored hourly" rows={data.day.bySource} firstHead="Caller" first={r => <SourceCell r={r} />} />
       <p className="dm-note"><Info size={13} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
         FleetmaxX’s own server calls (every browser request goes through the server). The traffic limit also counts live streaming, which is not seen here. “Answered locally” reads cost nothing; “held back” ones were never sent.
       </p>
