@@ -274,16 +274,25 @@ export async function fetchAlertEventsInRange({ fromTs, toTs, deviceIds: ids }) 
   const vehicleIds = uffizio.map(id => id.slice('uffizio:'.length))
   if (!IS_REAL || (!deviceIds.length && !vehicleIds.length)) return { events: [], truncated: false }
   let rows
+  let cut = false
   try {
-    rows = await request('/api/alert-events', {
-      query: {
-        limit: REPORT_EVENT_LIMIT,
-        from: new Date(fromTs * 1000).toISOString(),
-        to: new Date(toTs * 1000).toISOString(),
-        ...(deviceIds.length ? { deviceIds: deviceIds.join(',') } : {}),
-        ...(vehicleIds.length ? { vehicleIds: vehicleIds.join(',') } : {}),
-      },
-    })
+    // The ids ride in the URL: a few hundred vehicles in one query string
+    // passes the server's length check (and a proxy's URL limit), so they go
+    // in batches and the answers are put together.
+    const batches = [
+      ...chunk(deviceIds, ALERT_QUERY_DEVICE_IDS).map(ids => ({ deviceIds: ids.join(',') })),
+      ...chunk(vehicleIds, ALERT_QUERY_VEHICLE_IDS).map(ids => ({ vehicleIds: ids.join(',') })),
+    ]
+    rows = []
+    for (const ids of batches) {
+      const part = await request('/api/alert-events', {
+        query: { limit: REPORT_EVENT_LIMIT, from: new Date(fromTs * 1000).toISOString(), to: new Date(toTs * 1000).toISOString(), ...ids },
+      })
+      const list = Array.isArray(part) ? part : []
+      if (list.length >= REPORT_EVENT_LIMIT) cut = true
+      rows.push(...list)
+    }
+    if (batches.length > 1) rows = [...new Map(rows.map(r => [r.id, r])).values()]
   } catch (err) {
     // A server older than the range query rejects its parameters (400). Walk
     // the plain newest-first list back to fromTs instead and filter here.
@@ -300,8 +309,13 @@ export async function fetchAlertEventsInRange({ fromTs, toTs, deviceIds: ids }) 
       return t >= fromTs && t <= toTs && (wanted.has(Number(e.deviceId)) || (typeof e.deviceId === 'string' && wantedVehicles.has(e.deviceId.slice('uffizio:'.length))))
     })
     .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
-  return { events, truncated: events.length >= REPORT_EVENT_LIMIT }
+  return { events, truncated: cut || events.length >= REPORT_EVENT_LIMIT }
 }
+
+/** Ids per /api/alert-events request (the server allows 4000 / 8000 characters). */
+export const ALERT_QUERY_DEVICE_IDS = 200
+export const ALERT_QUERY_VEHICLE_IDS = 120
+const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n))
 
 /** Fallback for an older server: 200 at a time, newest first, until older than fromTs. */
 async function pageBackTo(fromTs) {
