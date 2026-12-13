@@ -95,7 +95,7 @@ function FlespiHint({ status, imei, onResolve }) {
     ? 'This vehicle has no tracker. It keeps its history; install one from the tracker dialog.'
     : missing
       ? `No tracker is linked for IMEI ${imei}. It was removed, or its tracker now carries another IMEI, so this vehicle gets no live data. Resolve: change the tracker, merge into the vehicle that has it now, or mark it as having no tracker.`
-      : `On the tracker platform this tracker is named “${status.flespiName}”. FleetmaxX shows the vehicle number everywhere.${onResolve ? ' Click to rename the tracker device or change the tracker.' : ''}`
+      : `This tracker device is named “${status.flespiName}”. FleetmaxX shows the vehicle number everywhere.${onResolve ? ' Click to rename the tracker device or change the tracker.' : ''}`
   const Tag = onResolve ? 'button' : 'span'
   return (
     <Tag

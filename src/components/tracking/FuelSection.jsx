@@ -194,7 +194,7 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
               </button>
               <span className="vf-note" style={{ margin: 0 }}>
                 {lastImport
-                  ? `Last import ${when(lastImport.at)}: ${lastImport.error ? lastImport.error : `${lastImport.added} reading${lastImport.added === 1 ? '' : 's'} added${lastImport.source ? ` (${lastImport.source === 'local' ? 'our copy' : 'The tracker platform'})` : ''}`}`
+                  ? `Last import ${when(lastImport.at)}: ${lastImport.error ? lastImport.error : `${lastImport.added} reading${lastImport.added === 1 ? '' : 's'} added${lastImport.source ? ` (${lastImport.source === 'local' ? 'from stored history' : 'from the tracker'})` : ''}`}`
                   : 'Fills in fuel readings missing from the last 48 hours (e.g. after a tracker change). Existing readings are never changed; no alerts are raised for the past.'}
               </span>
             </div>
