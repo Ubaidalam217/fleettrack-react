@@ -307,6 +307,12 @@ html:not(.dark) .jms-theme {
     radial-gradient(120% 60% at 50% 58%, rgba(255, 255, 255, .55) 0%, transparent 70%),
     linear-gradient(180deg, #e9f0f4 0%, #dbe6ec 40%, #d2dfe7 70%, #c7d7e0 100%);
 }
+/* The journey dialogs (JModal) and the planning map's hint: opaque, in the
+   theme's own colours (they were steel-blue in light mode too, with dark text). */
+.jms-theme .j-modal-card { background: rgba(33, 49, 58, .97); }
+html:not(.dark) .jms-theme .j-modal-card { background: rgba(250, 252, 253, .98); }
+.jms-theme .j-pill.j-map-hint { background: rgba(30, 45, 54, .88); }
+html:not(.dark) .jms-theme .j-pill.j-map-hint { background: rgba(255, 255, 255, .94); }
 html:not(.dark) .jms-theme .j-card--active { border-color: rgba(20, 38, 46, .45); box-shadow: 0 0 0 1px rgba(20, 38, 46, .15), var(--j-shadow); }
 html:not(.dark) .jms-theme .j-btn { background: rgba(20, 38, 46, .05); }
 html:not(.dark) .jms-theme .j-btn:hover:not(:disabled) { background: rgba(20, 38, 46, .10); border-color: rgba(20, 38, 46, .32); }

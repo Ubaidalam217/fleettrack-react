@@ -90,7 +90,7 @@ export default function LiveJourneys(props) {
             showNames={false}
             fitPadding={typeof window !== 'undefined' && window.innerWidth > 900 ? [[40, 60], [380, 40]] : undefined}
           />
-          <div className="j-pill j-pill--plain" style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, gap: 14 }}>
+          <div className="j-pill j-pill--plain" style={{ position: 'absolute', top: 12, left: 56, zIndex: 500, gap: 14 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, borderTop: '2px dashed var(--j-text1)', display: 'inline-block' }} /> Planned route</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 3, background: 'var(--j-text1)', display: 'inline-block' }} /> Driven so far</span>
           </div>

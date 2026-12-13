@@ -16,7 +16,7 @@ export function JModal({ title, sub, onClose, children, footer, width = 640 }) {
     <div role="dialog" aria-modal="true" aria-label={title} onClick={e => e.target === e.currentTarget && onClose()}
       style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'rgba(6,14,19,.62)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
       <div className="jms-theme" style={{ minHeight: 0, background: 'transparent', width: `min(${width}px, 100%)`, maxHeight: 'calc(100vh - 24px)', display: 'flex' }}>
-        <div className="j-card" style={{ background: 'rgba(33,49,58,.97)', display: 'flex', flexDirection: 'column', width: '100%', maxHeight: 'calc(100vh - 24px)', padding: 0 }}>
+        <div className="j-card j-modal-card" style={{ display: 'flex', flexDirection: 'column', width: '100%', maxHeight: 'calc(100vh - 24px)', padding: 0 }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '16px 18px', borderBottom: '1px solid var(--j-line)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2 className="j-card-title" style={{ fontSize: 17 }}>{title}</h2>

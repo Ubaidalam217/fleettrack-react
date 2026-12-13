@@ -268,7 +268,7 @@ export default function JourneyDetail(props) {
       {/* Row 3: map */}
       <div className="j-card j-card--flush" style={{ position: 'relative', marginBottom: 16 }}>
         <JourneyMap path={j.plannedPath} stops={j.stops} progressKm={j.status === 'Completed' ? 1e9 : j.progressKm ?? 0} vehicle={vehicle} height={440} fitKey={j.id} />
-        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 14, fontSize: 12 }} className="j-pill j-pill--plain">
+        <div style={{ position: 'absolute', top: 12, left: 56, zIndex: 500, display: 'flex', gap: 14, fontSize: 12 }} className="j-pill j-pill--plain">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 3, background: 'var(--j-text1)', display: 'inline-block' }} /> Driven</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 0, borderTop: '2px dashed var(--j-text1)', display: 'inline-block' }} /> Planned, still to go</span>
         </div>

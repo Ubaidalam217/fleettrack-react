@@ -932,7 +932,7 @@ export default function JourneyForm(props) {
                 vehicle={vehiclePin}
                 fitKey={`${templateId}|${recordedFrom?.from}|${loaded}|${roadFit}|${vehiclePin ? vehicleId : ""}`}
               />
-              <span className="j-pill j-pill--plain" style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, background: 'rgba(30,45,54,.88)' }}>
+              <span className="j-pill j-pill--plain j-map-hint" style={{ position: 'absolute', top: 12, left: 56, zIndex: 500 }}>
                 <MapPin size={12} /> {routeSource === 'DRAWN' && clickMode === 'draw' ? 'Click the map to draw the route' : 'Click the map to add a stop'}
               </span>
             </div>

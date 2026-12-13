@@ -262,7 +262,7 @@ export default function RouteOptimization(props) {
                 })}
               </MapContainer>
             </div>
-            <span className="j-pill j-pill--plain" style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, background: 'rgba(30,45,54,.88)' }}>
+            <span className="j-pill j-pill--plain j-map-hint" style={{ position: 'absolute', top: 12, left: 56, zIndex: 500 }}>
               <MapPin size={12} /> {click === 'start' || !start ? 'Click the map to set the start' : 'Click the map to add a delivery point'}
             </span>
           </div>
