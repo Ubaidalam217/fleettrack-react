@@ -109,6 +109,8 @@ export default function HeatMapReport(props) {
       id: v.id,
       label: vehicleLabel(v),
       company: profile.linked ? (profile.bgName || NOT_ASSIGNED) : NOT_ASSIGNED,
+      // The COMPANY picker finds the registration by it (VehicleScopeSelect).
+      ident: v.ident,
     }
   }).sort((a, b) => a.label.localeCompare(b.label)),
   // settingsProfileForImei reads these stores.

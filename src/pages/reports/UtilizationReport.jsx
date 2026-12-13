@@ -612,6 +612,8 @@ function UtilizationSummary({ variant, ...props }) {
       label: vehicleLabel(v),
       company: profile.linked ? (profile.bgName || NOT_ASSIGNED) : NOT_ASSIGNED,
       branch: profile.linked ? (profile.branchName || '—') : '—',
+      // The COMPANY picker finds the registration by it (VehicleScopeSelect).
+      ident: v.ident,
     }
   }).sort((a, b) => a.label.localeCompare(b.label)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
