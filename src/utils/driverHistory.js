@@ -119,6 +119,16 @@ export function createDriverHistory(payload, { tzOffsetSec = UAE_OFFSET_SEC } = 
       const temp = pick(rows.filter(r => r.role === 'Temporary'), ts)
       return (temp ?? pick(rows.filter(r => r.role === 'Primary'), ts))?.driverId ?? null
     },
+    /**
+     * Since when (epoch seconds) the driver has held the vehicle as its Primary
+     * driver, by the open row covering ts; null when no recorded row says so or
+     * it has no start.
+     */
+    assignedSince(vehicleId, driverId, ts) {
+      const rows = (byVehicle.get(vehicleId) ?? []).filter(r => r.role === 'Primary' && r.driverId === driverId)
+      const row = Number.isFinite(ts) ? pick(rows, ts) : null
+      return row && Number.isFinite(row.span.from) ? row.span.from : null
+    },
     /** Ids of the drivers assigned to the vehicle at any moment of [fromTs, toTs). */
     assignedDuring(vehicleId, fromTs, toTs) {
       const ids = new Set()

@@ -41,6 +41,13 @@ describe('driver history: names stay as they were', () => {
     expect(history.assignedAt('X', T('2026-11-12T09:00:00Z'))).toBeNull()
   })
 
+  it('assignedSince: the start of the Primary row covering the moment, for that driver only', () => {
+    expect(history.assignedSince('X', 'ali', T('2026-11-11T12:00:00Z'))).toBe(T(SWAP)) // Sara's cover does not count
+    expect(history.assignedSince('X', 'ubaid', T('2026-11-11T12:00:00Z'))).toBeNull() // no longer his
+    expect(history.assignedSince('X', 'sara', T('2026-11-11T12:00:00Z'))).toBeNull() // Temporary only
+    expect(history.assignedSince('Y', 'ali', T('2026-11-11T12:00:00Z'))).toBeNull()
+  })
+
   it('tag moved: old reads keep the old holder, new reads the new one', () => {
     expect(history.tagHolderAt('ab:12', T('2026-10-01T00:00:00Z'))).toBe('ubaid') // before any record: first holder
     expect(history.tagHolderAt('AB12', T('2026-11-04T23:00:00Z'))).toBe('ubaid')
