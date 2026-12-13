@@ -67,11 +67,11 @@ const toCell = (startTs, endTs) => {
 // was off, after the sample's four columns.
 const DAY_COLS = [
   { key: 'asset',    label: 'Asset',    w: 96 },
-  { key: 'from',     label: 'From',     w: 56, align: 'right' },
-  { key: 'to',       label: 'To',       w: 82, align: 'right' },
+  { key: 'from',     label: 'From',     w: 80, align: 'right' },
+  { key: 'to',       label: 'To',       w: 58, align: 'right' },
   { key: 'duration', label: 'Duration', w: 50, align: 'right' },
-  { key: 'location', label: 'Location', w: 128 },
-  { key: 'distance', label: 'Distance (km)', w: 40, align: 'right' },
+  { key: 'location', label: 'Location', w: 112 },
+  { key: 'distance', label: 'Distance (km)', w: 56, align: 'right' },
 ]
 const coords = (lat, lng) => (lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '')
 const SUMMARY_COLS = [
