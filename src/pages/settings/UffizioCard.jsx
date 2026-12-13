@@ -67,12 +67,16 @@ export default function UffizioCard({ push }) {
     .then(setStatus)
     .catch(err => { if (err instanceof ApiError && err.isForbidden) setHidden(true) }), [])
 
+  // Only for a Super Admin, and not again once the server said no (403): a
+  // refused account was asking every 30 s for as long as the page was open.
+  const allowed = user?.role === 'SUPER_ADMIN' && !hidden
   useEffect(() => {
+    if (!allowed) return undefined
     load()
     const t = setInterval(() => { load(); setNow(Date.now()) }, 30_000)
     const tick = setInterval(() => setNow(Date.now()), 1000)
     return () => { clearInterval(t); clearInterval(tick) }
-  }, [load])
+  }, [load, allowed])
 
   // Only a Super Admin sees the connection card; nobody else needs to know where fuel data arrives from.
   if (hidden || user?.role !== 'SUPER_ADMIN') return null
