@@ -82,7 +82,7 @@ export default function LiveMap({ fleetData, loading }) {
           <h3 className="ft-card-title">Live Fleet Map</h3>
           <p className="ft-card-sub">
             {located.length > 0
-              ? `${located.length} of ${fleetData?.total ?? 0} vehicles positioned`
+              ? `${located.length} of ${fleetData?.total ?? 0} vehicle${(fleetData?.total ?? 0) === 1 ? '' : 's'} positioned`
               : `${fleetData?.total ?? 0} vehicles tracked live`}
           </p>
         </div>
