@@ -51,6 +51,7 @@ export default function JourneyDetail(props) {
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [cancelling, setCancelling] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
   const [signing, setSigning] = useState(null)
   const [note, setNote] = useState('')
   const [sigImg, setSigImg] = useState({})
@@ -153,11 +154,11 @@ export default function JourneyDetail(props) {
       {cancelling && (
         <div className="j-card" style={{ marginBottom: 16 }}>
           <div className="j-field"><span>Why is it cancelled?{onRoad ? '' : ' (optional)'}</span>
-            <textarea className="j-textarea" rows={2} value={reason} onChange={e => setReason(e.target.value)} />
+            <textarea className="j-textarea" rows={2} value={cancelReason} onChange={e => setCancelReason(e.target.value)} />
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
             <button type="button" className="j-btn j-btn--sm" onClick={() => setCancelling(false)}>Back</button>
-            <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy} onClick={() => act(() => cancelJourney(j.id, reason.trim() || null), () => setCancelling(false))}>Cancel journey</button>
+            <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || (onRoad && cancelReason.trim().length < 1)} onClick={() => act(() => cancelJourney(j.id, cancelReason.trim() || null), () => { setCancelling(false); setCancelReason('') })}>Cancel journey</button>
           </div>
         </div>
       )}
@@ -179,7 +180,7 @@ export default function JourneyDetail(props) {
               <textarea className="j-textarea" rows={2} placeholder="Why are you rejecting it? The creator will see this." value={reason} onChange={e => setReason(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
                 <button type="button" className="j-btn j-btn--sm" onClick={() => setRejecting(false)}>Back</button>
-                <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || reason.trim().length < 3} onClick={() => act(() => rejectJourney(j.id, reason.trim()), () => setRejecting(false))}><X size={13} /> Send rejection</button>
+                <button type="button" className="j-btn j-btn--sm j-btn--danger" disabled={busy || reason.trim().length < 3} onClick={() => act(() => rejectJourney(j.id, reason.trim()), () => { setRejecting(false); setReason('') })}><X size={13} /> Send rejection</button>
               </div>
             </div>
           )}
