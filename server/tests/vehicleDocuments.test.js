@@ -155,4 +155,13 @@ describe('document expiry alert', () => {
     expect(events[0].message).toMatch(/Registration expires in 9 days$/)
     expect(await runAlertPass(NOW + 60, NO_TELEMETRY)).toHaveLength(0)
   })
+
+  it('raises nothing for the papers of an archived (removed) vehicle', async () => {
+    await prisma.alert.create({
+      data: { bgId: fx.bgA1a.id, name: 'Expiry', type: 'license_expiry', severity: 'High', status: 'Active', allVehicles: true, params: { days: 30 } },
+    })
+    await add(fx.tokens.bgUserA1a, fx.vehicles.v2.id, { docType: 'Insurance', expiryDate: '2026-11-20', notifyBeforeDays: 30 })
+    await prisma.vehicle.update({ where: { id: fx.vehicles.v2.id }, data: { deletedAt: new Date(), imei: null } })
+    expect(await runAlertPass(NOW, NO_TELEMETRY)).toHaveLength(0)
+  })
 })

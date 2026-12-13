@@ -901,7 +901,8 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       : [],
     alerts.some(a => a.type === 'license_expiry')
       ? prisma.vehicleDocument.findMany({
-        where: { expiryDate: { not: null }, vehicle: { bgId: { in: bgIds } } },
+        // An archived vehicle (removed, kept for its history) has no papers to watch.
+        where: { expiryDate: { not: null }, vehicle: { bgId: { in: bgIds }, deletedAt: null } },
         select: { id: true, name: true, expiryDate: true, notifyBeforeDays: true, vehicle: { select: { id: true, bgId: true, plateNo: true, fleetNo: true, imei: true } } },
       })
       : [],
