@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildScopeIndex, findScope } from './reportScope'
 import { createDriverHistory } from './driverHistory'
 import {
-  buildVehicleDriverRows, driversWithoutVehicle, filterVehicleDriverRows, groupVehicleDriverRows,
+  buildVehicleDriverRows, driversWithoutVehicle, filterVehicleDriverRows, groupVehicleDriverRows, limitGroups,
   vehicleDriverExportTables, vehicleDriverTotals, UNASSIGNED,
 } from './vehicleDriverList'
 
@@ -72,7 +72,7 @@ describe('buildVehicleDriverRows', () => {
       assignments: [{ driverId: 'dx', vehicleId: 'v3', role: 'Primary', startDate: '1970-01-01T00:33:20.000Z', endDate: null }],
     })
     const r3 = buildVehicleDriverRows(V, opts(null, { history })).find(r => r.key === 'v3')
-    expect(r3).toMatchObject({ assigned: true, driverName: 'Owner Driver', driverNo: 'DRV-0003', assignedSince: 't2000', tagCode: '—' })
+    expect(r3).toMatchObject({ assigned: true, driverName: 'Owner Driver', driverNo: 'DRV-0003', assignedSince: 't2000', tagCode: '—', mobile: '—', driverStatus: '—', licenceExpiry: '—' })
     // A Settings driver with no recorded row: no date.
     expect(buildVehicleDriverRows(V, opts(null, { history })).find(r => r.key === 'v1').assignedSince).toBe('—')
   })
@@ -106,7 +106,7 @@ describe('filters and totals', () => {
     expect(vehicleDriverTotals(rows)).toEqual({ vehicles: 4, assigned: 2, unassigned: 2 })
     const groups = groupVehicleDriverRows(rows)
     expect(groups.map(g => [g.label, g.rows.length])).toEqual([['Al Jaber Leasing', 2], ['Desert Rose', 2]])
-    expect(groups[0].total).toBe('Vehicles : 2     With a driver : 1     Without a driver : 1')
+    expect(groups[0].total).toBe('Vehicles : 2  ·  With a driver : 1  ·  Without a driver : 1')
   })
 })
 
@@ -124,6 +124,25 @@ describe('driversWithoutVehicle', () => {
   })
 })
 
+describe('limitGroups', () => {
+  const groups = [
+    { key: 'a', rows: [1, 2, 3], total: 'A' },
+    { key: 'b', rows: [4, 5], total: 'B' },
+    { key: 'c', rows: [6], total: false },
+  ]
+  it('keeps everything under the limit', () => {
+    expect(limitGroups(groups, 10)).toEqual({ groups, shown: 6, total: 6 })
+    expect(limitGroups(groups, Infinity).shown).toBe(6)
+  })
+  it('cuts inside a group, drops its count line and the groups after', () => {
+    const r = limitGroups(groups, 4)
+    expect(r.shown).toBe(4)
+    expect(r.total).toBe(6)
+    expect(r.groups).toEqual([{ key: 'a', rows: [1, 2, 3], total: 'A' }, { key: 'b', rows: [4], total: false }])
+    expect(limitGroups(groups, 3).groups.map(g => g.key)).toEqual(['a'])
+  })
+})
+
 describe('vehicleDriverExportTables', () => {
   it('maps the shown columns of the screen rows, same order, plus the spare-driver table', () => {
     const rows = buildVehicleDriverRows(V, opts(null))
@@ -135,11 +154,20 @@ describe('vehicleDriverExportTables', () => {
     })
     expect(tables).toHaveLength(3)
     expect(tables[0]).toEqual({
-      heading: 'Al Jaber Leasing — Vehicles : 2     With a driver : 1     Without a driver : 1',
+      heading: 'Al Jaber Leasing — Vehicles : 2  ·  With a driver : 1  ·  Without a driver : 1',
       columns: [{ key: 'vehicle', label: 'Vehicle', width: 9 }, { key: 'driverName', label: 'Driver', width: 10 }],
       rows: [{ vehicle: 'F2 - D 9', driverName: 'Unassigned' }, { vehicle: 'F10 - D 1234', driverName: 'Ubaid Khan' }],
     })
     expect(tables.flatMap(t => t.rows.map(r => r.vehicle ?? r.driverName))).toEqual(['F2 - D 9', 'F10 - D 1234', 'F5 - S 5', 'S 77', 'Bilal Idle', 'Zaid Spare'])
     expect(vehicleDriverExportTables(groups, cols, { heading: 'x', rows: [], columns: cols })).toHaveLength(2)
+  })
+})
+
+describe('a Business Group user', () => {
+  it('sees no Group name it is not allowed to see', () => {
+    const own = { ...ctx, groups: new Map(), ggbs: new Map() }
+    const r1 = buildVehicleDriverRows(V, opts(null, { ctx: own })).find(r => r.key === 'v1')
+    expect(r1.group).toBe('—')
+    expect(r1.bg).toBe('Al Jaber Leasing')
   })
 })

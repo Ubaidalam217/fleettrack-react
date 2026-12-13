@@ -86,7 +86,8 @@ export function buildVehicleDriverRows(vehicles, { drivers = [], ctx, scope = nu
     if (!driver && history) {
       const id = history.assignedAt(reg.id, nowSec)
       const h = id ? history.driver(id) : null
-      if (h && !h.removed) driver = h
+      // Another company's driver (on a vehicle shared in): the history has only its name and numbers.
+      if (h && !h.removed) driver = { ...h, fromHistory: true }
     }
     const lic = driver ? licenceExpiryState(driver.licenseExpiry) : null
     const since = driver && history ? history.assignedSince(reg.id, driver.id, nowSec) : null
@@ -102,7 +103,8 @@ export function buildVehicleDriverRows(vehicles, { drivers = [], ctx, scope = nu
       fleetNo: reg.vehicleId || '',
       typeModel: typeModelOf(reg) || DASH,
       bg: sharedBg ? GROUP_SHARE_LABEL : p?.bg?.name || DASH,
-      group: p?.group?.name || DASH,
+      // Only a Group the user can see (a Business Group user sees none).
+      group: p?.group && ctx.groups.has(p.group.id) ? p.group.name : DASH,
       branch: realBranch ? p.branch.name : DASH,
       shared: !!p?.shared,
       sharedFrom: p?.shared ? `Shared from ${ownerOf(reg, ctx) || 'another company'}` : '',
@@ -114,7 +116,7 @@ export function buildVehicleDriverRows(vehicles, { drivers = [], ctx, scope = nu
       mobile: driver ? driver.mobile || DASH : '',
       licenceKey: lic?.state ?? '',
       licenceExpiry: !driver ? '' : lic.state === 'none' ? DASH : `${formatExpiryDate(driver.licenseExpiry)} · ${lic.label}`,
-      driverStatus: driver ? driver.status || 'Active' : '',
+      driverStatus: !driver ? '' : driver.fromHistory ? DASH : driver.status || 'Active',
       assignedSinceTs: since,
       assignedSince: since != null ? formatTs(since) : driver ? DASH : '',
       statusKey: live?.status || 'NoData',
@@ -164,7 +166,7 @@ export function groupVehicleDriverRows(rows) {
   }
   return [...by.values()].map(g => {
     const t = vehicleDriverTotals(g.rows)
-    return { ...g, total: `Vehicles : ${t.vehicles}     With a driver : ${t.assigned}     Without a driver : ${t.unassigned}` }
+    return { ...g, total: `Vehicles : ${t.vehicles}  ·  With a driver : ${t.assigned}  ·  Without a driver : ${t.unassigned}` }
   })
 }
 
@@ -204,6 +206,26 @@ export function driversWithoutVehicle(drivers, { scope = null, ctx, driverStatus
     })
     .filter(r => !q || [r.driverName, r.tagCode, r.driverNo, r.mobile].some(v => norm(v).includes(q)))
     .sort((a, b) => a.driverName.localeCompare(b.driverName))
+}
+
+/**
+ * The first `limit` rows of the groups, for the screen (a long list renders a page
+ * at a time; print and the exports always take everything). A group cut short
+ * loses its count line, the groups after the cut are left out.
+ * @returns {{groups: object[], shown: number, total: number}}
+ */
+export function limitGroups(groups, limit) {
+  const total = groups.reduce((n, g) => n + g.rows.length, 0)
+  if (!(limit < total)) return { groups, shown: total, total }
+  const out = []
+  let left = limit
+  for (const g of groups) {
+    if (left <= 0) break
+    if (g.rows.length <= left) out.push(g)
+    else out.push({ ...g, rows: g.rows.slice(0, left), total: false })
+    left -= g.rows.length
+  }
+  return { groups: out, shown: limit, total }
 }
 
 /**

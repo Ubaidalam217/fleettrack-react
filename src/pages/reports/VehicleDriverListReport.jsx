@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
-import { FileDown, FileSpreadsheet, Printer, Search } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { ChevronsDown, FileDown, FileSpreadsheet, ListChecks, Printer, Search } from 'lucide-react'
 import ReportFrame from '../../components/reports/ReportFrame'
 import PaperTable from '../../components/reports/PaperTable'
 import ColumnPicker from '../../components/reports/ColumnPicker'
@@ -16,7 +17,7 @@ import { formatDateTime, formatPrintDate } from '../../utils/movementReport'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import {
   ASSIGNMENT_FILTERS, DRIVER_STATUSES, buildVehicleDriverRows, driversWithoutVehicle, filterVehicleDriverRows,
-  groupVehicleDriverRows, vehicleDriverExportTables, vehicleDriverTotals,
+  groupVehicleDriverRows, limitGroups, vehicleDriverExportTables, vehicleDriverTotals,
 } from '../../utils/vehicleDriverList'
 
 /**
@@ -29,20 +30,22 @@ import {
  */
 
 const TITLE = 'Vehicle & Driver List'
+// Rows drawn per screen page: about 400 at once took a second to lay out.
+const PAGE = 100
 
 const COLUMNS = [
   { key: 'vehicle',       label: 'Vehicle',                 width: '10%', pdf: 9 },
-  { key: 'typeModel',     label: 'Type / Make-Model',       width: '8%',  pdf: 8 },
-  { key: 'bg',            label: 'Business Group',          width: '8%',  pdf: 8 },
+  { key: 'typeModel',     label: 'Type / Make-Model',       width: '8%',  pdf: 7 },
+  { key: 'bg',            label: 'Business Group',          width: '8%',  pdf: 7 },
   { key: 'group',         label: 'Group',                   width: '7%',  pdf: 6 },
   { key: 'branch',        label: 'Branch',                  width: '7%',  pdf: 6 },
   { key: 'sharedFrom',    label: 'Shared From',             width: '7%',  pdf: 7 },
   { key: 'driverName',    label: 'Driver',                  width: '9%',  pdf: 9 },
-  { key: 'tagCode',       label: 'Driver ID',               width: '6%',  pdf: 6 },
+  { key: 'tagCode',       label: 'Driver ID',               width: '6%',  pdf: 7 },
   { key: 'driverNo',      label: 'Driver No / Employee No', width: '7%',  pdf: 7 },
   { key: 'mobile',        label: 'Mobile',                  width: '6%',  pdf: 6 },
   { key: 'licenceExpiry', label: 'Licence Expiry',          width: '8%',  pdf: 8 },
-  { key: 'driverStatus',  label: 'Driver Status',           width: '5%',  pdf: 5 },
+  { key: 'driverStatus',  label: 'Driver Status',           width: '5%',  pdf: 6 },
   { key: 'assignedSince', label: 'Assigned Since',          width: '6%',  pdf: 7 },
   { key: 'lastReport',    label: 'Last Report',             width: '6%',  pdf: 7 },
 ]
@@ -108,7 +111,22 @@ export default function VehicleDriverListReport(props) {
     return out
   }, [rows, spare, spareHeading])
 
-  const scopeText = scope ? (scope.kind === 'bg' ? scope.label : `${scope.label} (${KIND_NAME[scope.kind]})`) : 'All companies'
+  // A long list renders PAGE rows at a time on screen; printing shows them all, the
+  // files always hold everything. Any filter change starts again at the first page.
+  const viewKey = [scopeKey, assignment, driverStatus, vehicleStatus, query].join('|')
+  const [paging, setPaging] = useState({ key: viewKey, n: PAGE })
+  const limit = paging.key === viewKey ? paging.n : PAGE
+  const page = useMemo(() => limitGroups(groups, limit), [groups, limit])
+  const showMore = n => setPaging({ key: viewKey, n })
+  useEffect(() => {
+    const all = () => flushSync(() => setPaging({ key: viewKey, n: Infinity }))
+    window.addEventListener('beforeprint', all)
+    return () => window.removeEventListener('beforeprint', all)
+  }, [viewKey])
+  const print = () => { flushSync(() => setPaging({ key: viewKey, n: Infinity })); window.print() }
+
+  const scopeText = scope ? (scope.kind === 'bg' ? scope.label : `${scope.label} (${KIND_NAME[scope.kind]})`)
+    : index.bg.length === 1 ? index.bg[0].label : 'All companies'
   const filters = [
     ['Company', scopeText],
     ['Vehicles', ASSIGNMENT_FILTERS.find(f => f.key === assignment)?.label],
@@ -191,7 +209,7 @@ export default function VehicleDriverListReport(props) {
           <ColumnPicker columns={COLUMNS} hidden={hiddenCols} onChange={setHiddenCols} />
           <ToolbarButton onClick={() => exportGeoZonePdf(exportOpts(), fileName)} icon={FileDown} primary disabled={nothing}>Download PDF</ToolbarButton>
           <ToolbarButton onClick={() => exportGeoZoneExcel(exportOpts(), fileName)} icon={FileSpreadsheet} disabled={nothing}>Download Excel</ToolbarButton>
-          <ToolbarButton onClick={() => window.print()} icon={Printer} disabled={nothing}>Print</ToolbarButton>
+          <ToolbarButton onClick={print} icon={Printer} disabled={nothing}>Print</ToolbarButton>
         </div>
       </div>
 
@@ -200,11 +218,18 @@ export default function VehicleDriverListReport(props) {
         company={scopeText}
         filters={filters}
         columns={shownCols}
-        groups={groups}
-        summary={summary}
+        groups={page.groups}
+        summary={page.shown < page.total ? [] : summary}
         printDate={printDate}
         emptyText={vehicles.length ? 'No vehicle matches this selection.' : 'No vehicles yet. Add them under Settings > Vehicle.'}
       />
+      {page.shown < page.total && (
+        <div className="report-screen-only" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12, fontSize: 12.5, color: 'var(--c-text2)' }}>
+          <span aria-live="polite">Showing {page.shown} of {page.total} rows. The PDF, Excel and print hold them all.</span>
+          <ToolbarButton onClick={() => showMore(limit + PAGE)} icon={ChevronsDown}>Show {Math.min(PAGE, page.total - page.shown)} more</ToolbarButton>
+          <ToolbarButton onClick={() => showMore(Infinity)} icon={ListChecks}>Show all</ToolbarButton>
+        </div>
+      )}
     </ReportFrame>
   )
 }
