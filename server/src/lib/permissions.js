@@ -78,6 +78,12 @@ export const WRITE_SCREENS = Object.freeze({
 })
 
 /**
+ * POST paths that add records: the collection itself, and the vehicle import
+ * (Bulk Action › Import Vehicles adds up to 500 vehicles at once).
+ */
+const CREATE_PATHS = new Set(['/', '', '/import'])
+
+/**
  * Router-level guard for one API prefix. Creating (POST to the collection) and
  * deleting need Full; every other write (edit, move, reset password, assign)
  * needs Edit. A Super Admin is never restricted.
@@ -86,7 +92,7 @@ export function requireScreen(screenId) {
   return (req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next()
     if (req.scope?.role === ROLES.SUPER_ADMIN) return next()
-    const need = req.method === 'DELETE' || (req.method === 'POST' && (req.path === '/' || req.path === '')) ? FULL : 'modify'
+    const need = req.method === 'DELETE' || (req.method === 'POST' && CREATE_PATHS.has(req.path)) ? FULL : 'modify'
     const have = levelOf(req.user?.screenAccess, screenId)
     if (!atLeast(have, need)) {
       return next(forbidden(need === FULL

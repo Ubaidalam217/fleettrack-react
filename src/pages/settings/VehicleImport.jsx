@@ -205,7 +205,7 @@ export default function VehicleImport({ canWrite, push }) {
           </button>
           <span style={{ fontSize: 12, color: 'var(--c-text3)' }}>{fileName || `Up to ${MAX_IMPORT_ROWS} vehicles`}</span>
         </div>
-        {!canWrite && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>You can view this page but not import vehicles.</div>}
+        {!canWrite && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>Importing adds vehicles, which needs Full access to the Vehicle screen. You can view this page but not import.</div>}
         {!IS_REAL && <div style={{ fontSize: 12, color: 'var(--c-text3)', marginTop: 8 }}>The demo can check a file, but importing needs the server.</div>}
         {read?.fatal && (
           <div role="alert" style={{ marginTop: 10, fontSize: 12.5, color: '#ef4444', display: 'flex', gap: 6, alignItems: 'center' }}>
