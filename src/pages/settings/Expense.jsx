@@ -462,7 +462,7 @@ export default function Expense(props) {
               {text('referenceNo', 'Reference number', { placeholder: 'INV-10425', max: 60 })}
               {draft.type === 'Fuel' && (
                 <>
-                  {text('fuelSource', 'Fuel source', { placeholder: 'Fuel card', max: 40, list: 'exp-fuel-sources' })}
+                  {text('fuelSource', 'Fuel paid by', { placeholder: 'Fuel card', max: 40, list: 'exp-fuel-sources' })}
                   <datalist id="exp-fuel-sources">{FUEL_SOURCES.map(s => <option key={s} value={s} />)}</datalist>
                 </>
               )}

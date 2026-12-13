@@ -22,7 +22,7 @@ export async function exportExpensesExcel(rows, { branchOf, title = 'Expenses' }
     { header: 'Sub Type', key: 'subType', width: 16 },
     { header: 'Odometer (km)', key: 'odometer', width: 14 },
     { header: 'Work Hours', key: 'workHours', width: 11 },
-    { header: 'Fuel Source', key: 'fuelSource', width: 14 },
+    { header: 'Fuel Paid By', key: 'fuelSource', width: 14 },
     { header: 'Vendor', key: 'vendor', width: 20 },
     { header: 'Reference No', key: 'referenceNo', width: 16 },
     { header: 'Amount (AED)', key: 'amount', width: 14 },
