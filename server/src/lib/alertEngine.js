@@ -1058,8 +1058,9 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
     })))
   }
 
-  const created = []
-  for (const e of events) created.push(await prisma.alertEvent.create({ data: e }))
+  // One insert for the whole pass: one awaited create per event took ~5 s of a
+  // pass when a fleet of ~400 changed state together (ignition on at 7 am).
+  const created = events.length ? await prisma.alertEvent.createManyAndReturn({ data: events }) : []
   if (created.length) emailEvents(created, alerts).catch(err => console.error(`[fleetmax] alert email failed: ${err.message}`))
   // The mobile app's notifications (lib/push.js); never throws.
   if (created.length) pushEvents(created)
