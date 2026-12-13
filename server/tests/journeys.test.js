@@ -361,6 +361,16 @@ describe('settings and saved routes', () => {
     expect(mergeSettings({ onTimeMin: -5, plannedSpeedKmh: 'x' })).toMatchObject({ onTimeMin: 0, plannedSpeedKmh: 70 })
   })
 
+  it('a cleared box is the default, not the lowest limit', () => {
+    // The settings page sends '' for an emptied number box; Number('') is 0.
+    const s = mergeSettings({ noSignalMin: '', lateDepartureMin: null, forceCloseHours: '', recipients: { bgAdminsAfterMin: '' }, routing: { roadFactor: null } })
+    expect(s).toMatchObject({ noSignalMin: 30, lateDepartureMin: 10, forceCloseHours: 12 })
+    expect(s.recipients.bgAdminsAfterMin).toBe(15)
+    expect(s.routing.roadFactor).toBe(1.3)
+    // A real 0 is still 0 where it is allowed.
+    expect(mergeSettings({ lateDepartureMin: 0, forceCloseHours: '0' })).toMatchObject({ lateDepartureMin: 0, forceCloseHours: 0 })
+  })
+
   it('saves, lists and deletes a route, BG-wide', async () => {
     const t = { name: 'Mussafah → Ruwais', source: 'DRAWN', path: [[24.35, 54.5], [24.35, 54.9], [24.35, 55.4]], stops: [{ name: 'A', ...P.a }, { name: 'C', ...P.c }] }
     const c = await post('/api/route-templates', fx.tokens.bgUserA1a, t)

@@ -89,8 +89,11 @@ const NUMBER_LIMITS = Object.freeze({
 export function mergeSettings(stored) {
   const v = stored && typeof stored === 'object' ? stored : {}
   const out = {}
+  // A cleared box ('' or null) is "use the default", not 0: Number('') is 0, which
+  // clamped to the lowest limit (No signal 5 min, Not departed at once, force close never).
+  const numberOf = x => (x === '' || x == null || typeof x === 'boolean' ? NaN : Number(x))
   for (const [k, [lo, hi]] of Object.entries(NUMBER_LIMITS)) {
-    const n = Number(v[k])
+    const n = numberOf(v[k])
     out[k] = Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : JOURNEY_DEFAULTS[k]
   }
   const bools = (def, given) => Object.fromEntries(Object.entries(def).map(([k, d]) => [k, typeof given?.[k] === 'boolean' ? given[k] : d]))
@@ -102,7 +105,7 @@ export function mergeSettings(stored) {
   out.recipients = {
     creatorAndApprover: typeof r.creatorAndApprover === 'boolean' ? r.creatorAndApprover : true,
     bgAdmins: typeof r.bgAdmins === 'boolean' ? r.bgAdmins : true,
-    bgAdminsAfterMin: Number.isFinite(Number(r.bgAdminsAfterMin)) ? Math.min(1440, Math.max(1, Number(r.bgAdminsAfterMin))) : 15,
+    bgAdminsAfterMin: Number.isFinite(numberOf(r.bgAdminsAfterMin)) ? Math.min(1440, Math.max(1, numberOf(r.bgAdminsAfterMin))) : 15,
   }
   out.channels = bools(JOURNEY_DEFAULTS.channels, v.channels)
   out.destinationRule = DESTINATION_RULES.includes(v.destinationRule) ? v.destinationRule : JOURNEY_DEFAULTS.destinationRule
@@ -111,11 +114,11 @@ export function mergeSettings(stored) {
     : null
   out.loadStates = states?.length ? states : [...JOURNEY_DEFAULTS.loadStates]
   const rt = v.routing ?? {}
-  const factor = Number(rt.roadFactor)
+  const factor = numberOf(rt.roadFactor)
   const url = typeof rt.osrmUrl === 'string' ? rt.osrmUrl.trim() : ''
   out.routing = {
     provider: ROUTING_PROVIDERS.includes(rt.provider) ? rt.provider : 'ESTIMATE',
-    roadFactor: Number.isFinite(factor) && rt.roadFactor !== '' ? Math.min(3, Math.max(1, factor)) : JOURNEY_DEFAULTS.routing.roadFactor,
+    roadFactor: Number.isFinite(factor) ? Math.min(3, Math.max(1, factor)) : JOURNEY_DEFAULTS.routing.roadFactor,
     osrmUrl: /^https?:\/\/\S+$/.test(url) ? url.replace(/\/+$/, '') : '',
   }
   // WhatsApp stays off until the client's account exists (lib/whatsapp.js).
