@@ -133,6 +133,18 @@ describe('deriveTrips', () => {
     expect(trips[0].overSpeedCount).toBe(2) // 85…84 is one; it re-arms at 70; 90 is the second
   })
 
+  it('counts an over-speed episode that is already on when the trip opens', () => {
+    // The first ignition-on message is at 120 km/h (a trip resumed after a data gap, or a
+    // tracker that woke up on the move): its 30 s over the limit are one episode, not zero.
+    const trips = deriveTrips([
+      msg(0, { 'engine.ignition.status': false }),
+      msg(60, { 'position.speed': 120 }), msg(90, { 'position.speed': 120 }), msg(120, { 'position.speed': 50 }),
+      msg(180, { 'engine.ignition.status': false }),
+    ], { overSpeedKmh: 80 })
+    expect(trips[0].overSpeedSec).toBe(60)
+    expect(trips[0].overSpeedCount).toBe(1)
+  })
+
   it('ends a trip at a long data gap, and keeps the last one open at the end of the data', () => {
     const trips = deriveTrips([
       msg(0, { 'position.speed': 20 }),

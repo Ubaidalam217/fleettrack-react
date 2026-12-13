@@ -195,7 +195,9 @@ export function deriveTrips(messages, opts = {}) {
       startLat: p?.lat ?? null, startLng: p?.lng ?? null, endLat: p?.lat ?? null, endLng: p?.lng ?? null,
       startOdo: num(m['vehicle.mileage']), endOdo: num(m['vehicle.mileage']),
       driveSec: 0, idleSec: 0, distanceKm: 0, maxSpeed: speedOf(m),
-      overSpeedCount: 0, overSpeedSec: 0, xiCount: 0, xiSec: 0, hbCount: 0, haCount: 0, hcCount: 0, nightSec: 0,
+      // A trip that opens already over the limit has started an episode: count it now,
+      // since `over` being set keeps the loop from counting it.
+      overSpeedCount: speedOf(m) > o.overSpeedKmh ? 1 : 0, overSpeedSec: 0, xiCount: 0, xiSec: 0, hbCount: 0, haCount: 0, hcCount: 0, nightSec: 0,
       over: speedOf(m) > o.overSpeedKmh, idleStart: speedOf(m) > 0 ? null : m.timestamp, open: false,
       ibutton: tagOf(m),
     }
