@@ -662,6 +662,23 @@ describe('violation episodes', () => {
     ])
   })
 
+  it('editing or deleting a rule mid-violation ends the event it had open', async () => {
+    const rule = await overspeedRule(fx.bgA1a.id)
+    telemetry = { 101: { 'position.speed': 142, 'position.latitude': 24.4, 'position.longitude': 54.4, timestamp: NOW - 20 } }
+    const [opened] = await runAlertPass(NOW)
+    const edit = await request(app).put(`/api/alerts/${rule.id}`).set(auth(fx.tokens.bgUserA1a))
+      .send({ name: 'Speeding', type: 'overspeed', severity: 'High', params: { speedKmh: 130 }, allVehicles: true })
+    expect(edit.status).toBe(200)
+    const row = await prisma.alertEvent.findUnique({ where: { id: opened.id } })
+    expect(row.endedAt).not.toBeNull()
+    expect(row.occurredAt.getTime()).toBe((NOW - 20) * 1000)
+
+    // Opened again under the new limit, then the rule is deleted: ended too, history kept.
+    const [again] = await runAlertPass(NOW + 60)
+    expect((await request(app).delete(`/api/alerts/${rule.id}`).set(auth(fx.tokens.bgUserA1a))).status).toBe(200)
+    expect(await prisma.alertEvent.findUnique({ where: { id: again.id } })).toMatchObject({ alertId: null, endedAt: expect.any(Date) })
+  })
+
   it('a tracker without the flag never raises Tamper', async () => {
     await prisma.alert.create({ data: { name: 'Tamper', type: 'tamper', bgId: fx.bgA1a.id, severity: 'High', params: {}, allVehicles: true } })
     telemetry = { 101: { 'position.speed': 40, timestamp: NOW - 20 } }

@@ -818,6 +818,28 @@ export async function closeEpisodes(closes, now) {
   }
 }
 
+/**
+ * A rule that is edited, switched off or deleted forgets what it was watching
+ * (its AlertState), so the violations it had open would stay "still going on"
+ * for ever: each is ended now, from the time it began. `db` may be a transaction.
+ */
+export async function endOpenEpisodes(alertId, nowSec = Math.floor(Date.now() / 1000), db = prisma) {
+  const states = await db.alertState.findMany({ where: { alertId, subject: { startsWith: 'd:' } } })
+  for (const { subject, state } of states) {
+    const s = state ?? {}
+    const open = []
+    if (s.ep && num(s.ep.at) !== null) open.push({ at: s.ep.at, since: num(s.ep.since) ?? s.ep.at })
+    for (const z of Object.values(s.zones ?? {})) if (z?.fired && num(z.at) !== null) open.push({ at: z.at, since: z.since })
+    for (const ep of open) {
+      const endTs = Math.max(nowSec, ep.since)
+      await db.alertEvent.updateMany({
+        where: { alertId, deviceId: Number(subject.slice(2)), occurredAt: new Date(ep.at * 1000), endedAt: null },
+        data: { occurredAt: new Date(ep.since * 1000), endedAt: new Date(endTs * 1000), durationSec: Math.round(endTs - ep.since) },
+      })
+    }
+  }
+}
+
 /** One own-history read per device, from its oldest episode start. Never throws. */
 async function ownEpisodeMessages(closes, now) {
   const fromOf = new Map()
