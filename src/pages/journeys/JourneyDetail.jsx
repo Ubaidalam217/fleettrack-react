@@ -130,7 +130,7 @@ export default function JourneyDetail(props) {
         <div style={{ flex: 1, minWidth: 220 }}>
           <h1 className="j-title" style={{ fontSize: 22 }}><b>{j.vehicleLabel}</b> · {j.title}</h1>
           <div className="j-label" style={{ marginTop: 4, fontSize: 12.5 }}>
-            {j.ref} · {j.driverName || 'No driver'}{hse ? ` · ${hse}` : ''}{j.customer ? ` · ${j.customer}` : ''}{j.priority !== 'Normal' ? ` · ${j.priority}` : ''}
+            {j.ref} · {dayTime(j.plannedStart)} · {j.driverName || 'No driver'}{hse ? ` · ${hse}` : ''}{j.customer ? ` · ${j.customer}` : ''}{j.priority !== 'Normal' ? ` · ${j.priority}` : ''}
           </div>
         </div>
         <StatusPill journey={j} /><NoApprovalChip journey={j} />
