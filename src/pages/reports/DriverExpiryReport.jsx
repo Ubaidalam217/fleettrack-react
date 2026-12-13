@@ -5,7 +5,10 @@ import PaperTable from '../../components/reports/PaperTable'
 import ColumnPicker from '../../components/reports/ColumnPicker'
 import { useHiddenColumns, useVisibleColumns } from '../../utils/reportColumns'
 import { LABEL, FIELD, ToolbarButton, DriverMultiSelect } from '../../components/reports/controls'
-import { useDrivers, useVehicles, useCompanies, companyNameFor, vehicleLabel } from '../../data/settings'
+import { useDrivers, useVehicles, companyNameFor, vehicleLabel } from '../../data/settings'
+import OrgScopeField from '../../components/reports/OrgScopeField'
+import { useOrgScope } from '../../hooks/useVehicleScope'
+import { driverInScope, findScope } from '../../utils/reportScope'
 import { formatPrintDate } from '../../utils/movementReport'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import {
@@ -16,7 +19,8 @@ import {
  * Driver ID Expiry Report (client, 2026-12-01): the drivers whose ID, licence
  * or other documents have expired or are about to. Built from the drivers saved
  * per Business Group (Settings > Driver), listed soonest expiry first. The
- * layout and exports follow the Expiry Gate Pass report.
+ * layout and exports follow the Expiry Gate Pass report. The COMPANY field
+ * picks all, or one Company, Group, Branch or GGB (utils/reportScope.js).
  */
 
 const COLUMNS = [
@@ -41,9 +45,9 @@ export default function DriverExpiryReport(props) {
   const shownCols = useVisibleColumns(COLUMNS, hiddenCols)
   const drivers = useDrivers()
   const vehicles = useVehicles()
-  const companies = useCompanies()
+  const { ctx, index } = useOrgScope()
 
-  const [bg, setBg] = useState('')
+  const [scopeKey, setScopeKey] = useState('all')
   const [status, setStatus] = useState('attention')
   const [within, setWithin] = useState(String(DEFAULT_WITHIN_DAYS))
   const [vehicleId, setVehicleId] = useState('')
@@ -54,19 +58,26 @@ export default function DriverExpiryReport(props) {
 
   const withinNum = Math.min(365, Math.max(0, Math.round(Number(within))) || 0)
   const vehicleById = useMemo(() => new Map(vehicles.map(v => [v.id, v])), [vehicles])
+  const scope = findScope(index, scopeKey)
+  // The drivers of the chosen Company, Group, Branch or GGB (by BG, or by their vehicle).
+  const scopedDrivers = useMemo(() => drivers.filter(d => driverInScope(d, scope, ctx)), [drivers, scope, ctx])
+  const driverCount = s => {
+    const n = drivers.filter(d => !d.deletedAt && driverInScope(d, s, ctx)).length
+    return `${n} driver${n === 1 ? '' : 's'}`
+  }
   const driverOptions = useMemo(
-    () => drivers.filter(d => !d.deletedAt && (!bg || d.companyId === bg)).map(d => ({ key: d.id, label: d.name || '—' }))
+    () => scopedDrivers.filter(d => !d.deletedAt).map(d => ({ key: d.id, label: d.name || '—' }))
       .sort((a, b) => a.label.localeCompare(b.label)),
-    [drivers, bg]
+    [scopedDrivers]
   )
 
   const rows = useMemo(
-    () => buildDriverExpiryRows(drivers, {
-      status, within: withinNum, companyId: bg, driverStatus, vehicleId, query,
+    () => buildDriverExpiryRows(scopedDrivers, {
+      status, within: withinNum, driverStatus, vehicleId, query,
       driverIds: driverSel ? [...driverSel] : null,
       vehicleName: id => vehicleLabel(vehicleById.get(id)),
     }),
-    [drivers, status, withinNum, bg, driverStatus, vehicleId, query, driverSel, vehicleById]
+    [scopedDrivers, status, withinNum, driverStatus, vehicleId, query, driverSel, vehicleById]
   )
 
   const groups = useMemo(() => groupDriverExpiryRows(rows, companyNameFor).map(g => ({
@@ -82,10 +93,10 @@ export default function DriverExpiryReport(props) {
     }),
   })), [rows])
 
-  const company = bg ? companyNameFor(bg) : companies.length === 1 ? companies[0].name : 'All Business Groups'
+  const company = scope ? scope.label : index.bg.length === 1 ? index.bg[0].label : 'All companies'
   const statusLabel = DRIVER_EXPIRY_STATUS_FILTERS.find(f => f.key === status)?.label
   const filters = [
-    ['Business Group', company],
+    ['Company', company],
     ['Status', statusLabel],
     ['Expiring within', `${withinNum} days`],
     ['Vehicle', vehicleId ? vehicleLabel(vehicleById.get(vehicleId)) : 'All'],
@@ -115,15 +126,7 @@ export default function DriverExpiryReport(props) {
     >
       <div className="report-screen-only" style={{ background: 'var(--c-card)', border: '1px solid var(--c-border)', borderRadius: 12, padding: 16, marginBottom: 18 }}>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          {companies.length > 1 && (
-            <label style={{ display: 'flex', flexDirection: 'column', minWidth: 200 }}>
-              <span style={LABEL}>BUSINESS GROUP</span>
-              <select value={bg} onChange={e => { setBg(e.target.value); setDriverSel(null) }} style={FIELD}>
-                <option value="">All Business Groups</option>
-                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-          )}
+          <OrgScopeField index={index} value={scope ? scopeKey : 'all'} onChange={k => { setScopeKey(k); setDriverSel(null) }} countOf={driverCount} />
           <label style={{ display: 'flex', flexDirection: 'column', minWidth: 190 }}>
             <span style={LABEL}>STATUS</span>
             <select value={status} onChange={e => setStatus(e.target.value)} style={FIELD}>
