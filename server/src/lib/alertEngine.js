@@ -342,16 +342,29 @@ export function evaluate(alert, tel, state, now, ctx = {}) {
       const fences = (ctx.geofences ?? []).filter(g => !wanted || wanted.has(g.id))
       const prev = s.inside ?? {}
       const next = {}
-      let fire = null
+      // The cooldown is per zone, kept here (s.zoneFiredAt), not the rule's
+      // one for the whole vehicle: entering zone A must not swallow leaving it
+      // three minutes later, nor entering zone B. A crossing inside a zone's
+      // cooldown is deferred, not dropped — that zone keeps its old side until
+      // the cooldown is over, so the alert comes then if the vehicle is still
+      // across, and a GPS wobble on the boundary is absorbed.
+      const firedAt = {}
+      for (const [id, at] of Object.entries(s.zoneFiredAt ?? {})) if (now - at < COOLDOWN_SEC) firedAt[id] = at
+      const fires = []
       for (const g of fences) {
         const inside = inGeofence(lat, lng, g)
+        if (!(g.id in prev)) { next[g.id] = inside; continue } // baseline
+        const crossing = inside !== prev[g.id] && (inside ? onEnter : onExit)
+        if (crossing && g.id in firedAt) { next[g.id] = prev[g.id]; continue }
         next[g.id] = inside
-        if (!(g.id in prev) || fire) continue // baseline, or one event per pass
-        if (onEnter && inside && !prev[g.id]) fire = { message: `Entered ${zoneLabel(g, alert.bgId)}`, value: null }
-        else if (onExit && !inside && prev[g.id]) fire = { message: `Left ${zoneLabel(g, alert.bgId)}`, value: null }
+        if (!crossing) continue
+        firedAt[g.id] = now
+        fires.push({ message: `${inside ? 'Entered' : 'Left'} ${zoneLabel(g, alert.bgId)}`, value: null, ownCooldown: true })
       }
       s.inside = next
-      return { state: s, fire }
+      if (Object.keys(firedAt).length) s.zoneFiredAt = firedAt
+      else delete s.zoneFiredAt
+      return { state: s, fire: fires[0] ?? null, fires }
     }
 
     case 'geofence_speed': {
@@ -953,6 +966,11 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       })
       // Its end place and distance are filled with the closing episodes, after it is stored.
       if (ep && event.deviceId != null) closes.push({ alert, deviceId: event.deviceId, at: ep.startTs, since: ep.startTs, endTs: ep.endTs, peak: ep.peak, recorded: true })
+    } else if (result.fire?.ownCooldown) {
+      // Geo zones: one event per zone crossed, each zone with its own cooldown (evaluate()).
+      for (const f of result.fires ?? [result.fire]) {
+        events.push({ ...event, alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, message: f.message, value: f.value ?? null, occurredAt: new Date(now * 1000) })
+      }
     } else if (result.fire && now - last >= COOLDOWN_SEC) {
       next = { ...next, lastFiredAt: now }
       events.push({ ...event, alertId: alert.id, bgId: alert.bgId, type: alert.type, severity: alert.severity, title: alert.name, message: result.fire.message, value: result.fire.value ?? null, occurredAt: new Date(now * 1000) })
@@ -1041,7 +1059,8 @@ export async function runAlertPass(now = Math.floor(Date.now() / 1000), pre = {}
       const who = tagDriverFor(v, tagDriver)
       if (result.fire) {
         const driver = who ? ` · Driver: ${who.name}` : ''
-        result.fire.message = `${vehicleName(v)}: ${result.fire.message}${driver}`
+        // `fires` (geo zones) holds `fire` as its first entry: each is named once.
+        for (const f of result.fires ?? [result.fire]) f.message = `${vehicleName(v)}: ${f.message}${driver}`
       }
       record(alert, subject, prev, result, {
         vehicleId: v.id, deviceId, driverId: who?.id ?? null,

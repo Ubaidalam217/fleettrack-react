@@ -138,6 +138,29 @@ describe('evaluate', () => {
     expect(evaluate({ type: 'geofence', params: {} }, away, inside, NOW, ctx).fire.message).toBe('Left Mussafah Depot')
   })
 
+  it('Geo Zone: each zone has its own cooldown — a quick exit is deferred, not lost, and two zones fire together', () => {
+    const depot = { id: 'g1', name: 'Depot', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 500 }
+    const city = { id: 'g2', name: 'City', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 5000 }
+    const a = { type: 'geofence', params: { geofenceIds: [], direction: 'both' } }
+    const far = tel({ lat: 24.6 }), inDepot = tel(), outOfDepot = tel({ lat: 24.42 }) // 2.2 km: in City, out of Depot
+    let r = evaluate(a, far, {}, NOW, { geofences: [depot, city] })
+    expect(r.fire).toBeNull() // baseline
+    // Into both zones in one pass: both are raised.
+    r = evaluate(a, inDepot, r.state, NOW + 60, { geofences: [depot, city] })
+    expect(r.fires.map(f => f.message)).toEqual(['Entered Depot', 'Entered City'])
+    // Out of the Depot 3 min later: inside its cooldown, held back, not dropped.
+    r = evaluate(a, outOfDepot, r.state, NOW + 240, { geofences: [depot, city] })
+    expect(r.fires).toEqual([])
+    expect(r.state.inside.g1).toBe(true)
+    // Once the cooldown is over, the exit is raised.
+    r = evaluate(a, outOfDepot, r.state, NOW + 400, { geofences: [depot, city] })
+    expect(r.fires.map(f => f.message)).toEqual(['Left Depot'])
+    // A wobble back and forth inside the cooldown raises nothing.
+    r = evaluate(a, inDepot, r.state, NOW + 420, { geofences: [depot, city] })
+    r = evaluate(a, outOfDepot, r.state, NOW + 480, { geofences: [depot, city] })
+    expect(r.fires).toEqual([])
+  })
+
   it('Geo Zone Speed Violation: within the grace is a record, past it an alert, grace 0 at once', () => {
     const zone = { id: 'g1', name: 'Mussafah Depot', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius: 500, speedLimitKmh: 40, speedGraceSec: 10 }
     const a = { type: 'geofence_speed', params: { geofenceIds: [] } }
@@ -381,6 +404,26 @@ describe('runAlertPass + /api/alert-events', () => {
     telemetry = { 101: { 'position.speed': 0, 'ble.sensor.temperature.1': 0.5, 'ble.sensor.humidity.1': 60, timestamp: NOW - 10 } }
     // A real 0.5 °C does alert (the fixture's own reefer rule fires too).
     expect((await runAlertPass(NOW + 30)).map(e => e.title)).toContain('Cold chain')
+  })
+
+  it('a Geo Zone rule raises one event per zone entered in the same pass, and the exit minutes later', async () => {
+    const zone = (name, radius) => prisma.geofence.create({ data: { bgId: fx.bgA1a.id, name, kind: 'GEOFENCE', shape: 'CIRCLE', centerLat: 24.4, centerLng: 54.4, radius } })
+    await zone('Depot', 500)
+    await zone('City', 5000)
+    await prisma.alert.create({ data: { name: 'Zones', type: 'geofence', bgId: fx.bgA1a.id, severity: 'Medium', params: { geofenceIds: [], direction: 'both' }, allVehicles: true } })
+    const at = (lat, ts) => ({ 101: { 'position.speed': 30, 'position.latitude': lat, 'position.longitude': 54.4, timestamp: ts } })
+
+    telemetry = at(24.6, NOW - 20)
+    expect(await runAlertPass(NOW)).toHaveLength(0) // baseline
+    telemetry = at(24.4, NOW + 40)
+    const entered = await runAlertPass(NOW + 60)
+    expect(entered.map(e => e.message).sort()).toEqual(['FL-01 - PLATE-1: Entered City', 'FL-01 - PLATE-1: Entered Depot'])
+    // Out of the Depot (still in the City) 3 min later: held until the Depot's cooldown is over, then raised.
+    telemetry = at(24.42, NOW + 220)
+    expect(await runAlertPass(NOW + 240)).toHaveLength(0)
+    telemetry = at(24.42, NOW + 380)
+    const left = await runAlertPass(NOW + 400)
+    expect(left.map(e => e.message)).toEqual(['FL-01 - PLATE-1: Left Depot'])
   })
 
   it('does nothing for an inactive rule', async () => {
