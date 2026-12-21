@@ -46,6 +46,7 @@
 
 import { DEFAULT_PASSWORD, alertTypeOf, upgradeAlertType } from '../pages/settings/mockData'
 import { API_URL } from './mode.js'
+import { erpToFe, erpPayload } from './erpModules.js'
 
 /** '' / null / undefined → null, for a nullable foreign key or text column. */
 const orNull = v => {
@@ -271,6 +272,8 @@ export const user = {
     mobile: orBlank(r.mobile),
     // Per-screen permissions (data/screens.js); {} = unrestricted.
     permissions: { ...(r.screenAccess ?? {}) },
+    // ERP access (data/erpModules.js): only a Super Admin is sent it; null otherwise.
+    erp: erpToFe(r.erp),
   }),
   toApiCreate: r => ({
     email: r.email,
@@ -280,6 +283,7 @@ export const user = {
     shortName: orNull(r.shortName),
     mobile: orNull(r.mobile),
     ...(r.permissions ? { screenAccess: r.permissions } : {}),
+    ...erpPayload(r),
   }),
   toApiUpdate: r => ({
     role: 'BG_USER',
@@ -288,6 +292,7 @@ export const user = {
     shortName: orNull(r.shortName),
     mobile: orNull(r.mobile),
     ...(r.permissions ? { screenAccess: r.permissions } : {}),
+    ...erpPayload(r),
   }),
 }
 
@@ -306,6 +311,7 @@ export const admin = {
     shortName: orBlank(r.shortName),
     mobile: orBlank(r.mobile),
     permissions: { ...(r.screenAccess ?? {}) },
+    erp: erpToFe(r.erp),
   }),
   toApiCreate: r => ({
     email: r.email,
@@ -319,6 +325,7 @@ export const admin = {
     shortName: orNull(r.shortName),
     mobile: orNull(r.mobile),
     ...(r.permissions ? { screenAccess: r.permissions } : {}),
+    ...erpPayload(r),
   }),
 }
 
@@ -371,6 +378,9 @@ export const subuser = {
       ssoProviders: Array.isArray(r.sso) ? r.sso.map(p => ({ ...p })) : [],
 
       status: r.status ?? 'Active',
+
+      // ── ERP access (Super Admin only; null otherwise) ──
+      erp: erpToFe(r.erp),
     }
   },
 
@@ -395,6 +405,7 @@ export const subuser = {
       passwordRecoveryEmail: orNull(r.passwordRecoveryEmail),
       selectionMode: r.selectionMode ?? 'object',
     },
+    ...erpPayload(r),
   }),
 
   toApiCreate: r => ({

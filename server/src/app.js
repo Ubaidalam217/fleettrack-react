@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The Express app, as a factory with no listen().
  *
  * Separated from index.js so the test suite can mount the real app through
@@ -63,6 +63,7 @@ import journeyFormRoutes from './routes/journeyForms.js'
 import journeyTemplateRoutes from './routes/journeyTemplates.js'
 import routeOptimizationRoutes from './routes/routeOptimization.js'
 import { publicRouter as publicJourneyRoutes } from './routes/journeyPublic.js'
+import { createErpVerifyRouter } from './routes/erpVerify.js'
 import { tagSource, tagUserSource } from './lib/requestSource.js'
 
 /**
@@ -103,7 +104,13 @@ export function loginRateKey(req) {
   return `${ip}|${email}`
 }
 
-export function createApp() {
+
+/**
+ * @param {object} [opts]
+ * @param {object} [opts.erpVerifyLimits] rate limits for /api/erp/verify
+ *   (routes/erpVerify.js). Only tests pass it; they are off under test otherwise.
+ */
+export function createApp({ erpVerifyLimits } = {}) {
   const app = express()
 
   // The API is behind a proxy on DigitalOcean. Without this, express-rate-limit
@@ -215,6 +222,10 @@ export function createApp() {
   }))
 
   app.use('/api/auth', authRoutes)
+
+  // The ERP's sign-in check (routes/erpVerify.js). Before the bearer-token gate:
+  // it is called server to server with its own shared token, never a user's JWT.
+  app.use('/api/erp', createErpVerifyRouter({ limits: erpVerifyLimits }))
 
   /**
    * Everything below here needs a token AND a password that is no longer the

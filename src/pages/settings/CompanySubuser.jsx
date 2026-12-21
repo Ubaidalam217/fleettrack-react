@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Plus, Eye, EyeOff, Building2, KeyRound, ShieldCheck, Mail, MessageSquare, Lock, UserRound } from 'lucide-react'
+import { Plus, Eye, EyeOff, Building2, KeyRound, ShieldCheck, Mail, MessageSquare, Lock, UserRound, Network } from 'lucide-react'
 import SettingsLayout from './SettingsLayout'
 import SettingsTable, { TableToolbar } from './SettingsTable'
 import { PRIMARY_BTN, SECONDARY_BTN } from './formStyles'
@@ -20,6 +20,8 @@ import { usePageAccess, handleApiError, modeNote } from './pageChrome'
 import PageNotice from './PageNotice'
 import { IS_REAL } from '../../data/mode'
 import { openCount, ALL_SCREENS } from '../../data/screens'
+import ErpAccessSection, { ErpBadge, useCanManageErp } from './ErpAccessSection'
+import { validateErp } from '../../data/erpModules'
 
 // A sub-user is a restricted login under a BG, scoped to the vehicles AND the
 // branches assigned to it. The two scopes are independent lists.
@@ -46,6 +48,8 @@ const ERROR_TAB = {
   confirmEmail:   'account',
   password:       'account',
   retypePassword: 'account',
+  'erp.role':     'account',
+  'erp.modules':  'account',
 }
 
 const COLUMNS = [
@@ -139,6 +143,11 @@ export default function CompanySubuser(props) {
 
   const { toasts, push, dismiss } = useToasts()
   const access = usePageAccess('company-subuser')
+  // Super Admin only: the ERP column and the form's ERP access section.
+  const canErp = useCanManageErp()
+  const columns = canErp
+    ? [...COLUMNS, { key: 'erp', label: 'ERP', render: row => <ErpBadge erp={row.erp} /> }]
+    : COLUMNS
 
   const [draft,   setDraft]   = useState(null)
   const [errors,  setErrors]  = useState({})
@@ -246,6 +255,8 @@ export default function CompanySubuser(props) {
     if (!draft.password) next.password = 'Password is required'
     if (!confirm.password) next.retypePassword = 'Retype Password is required'
     else if (confirm.password !== draft.password) next.retypePassword = 'Does not match the Password.'
+
+    if (canErp) Object.assign(next, validateErp(draft.erp))
 
     if (Object.keys(next).length) {
       setErrors(next)
@@ -510,6 +521,20 @@ export default function CompanySubuser(props) {
             </div>
           </DSection>
 
+          {canErp && (
+            <DSection icon={Network} title="ERP access" desc="Super Admin only. Lets this sub-user open the ERP with the same email and password.">
+              <ErpAccessSection
+                bare
+                value={draft.erp}
+                onChange={erp => {
+                  setDraft(d => ({ ...d, erp }))
+                  setErrors(e => ({ ...e, 'erp.role': null, 'erp.modules': null }))
+                }}
+                errors={errors}
+              />
+            </DSection>
+          )}
+
           <div className="dfm-foot">
             <span className="dfm-foot-note"><span className="dfm-req" aria-hidden="true">*</span> Required</span>
             <button type="button" onClick={closeForm} style={{ ...SECONDARY_BTN, height: 40, ...busyBtn }} disabled={saving}>Back</button>
@@ -541,7 +566,7 @@ export default function CompanySubuser(props) {
               </TableToolbar>
 
               <SettingsTable
-                columns={COLUMNS}
+                columns={columns}
                 rows={subusers}
                 onEdit={openEdit}
                 onDelete={access.canDelete ? setPending : null}

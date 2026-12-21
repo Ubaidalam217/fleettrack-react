@@ -14,6 +14,8 @@ import {
 import { usePageAccess, handleApiError, modeNote } from './pageChrome'
 import PageNotice from './PageNotice'
 import { IS_REAL } from '../../data/mode'
+import ErpAccessSection, { ErpBadge, useCanManageErp } from './ErpAccessSection'
+import { validateErp } from '../../data/erpModules'
 
 // BG login accounts. Distinct from the BG page next door, which owns
 // the organisation record (name, reseller, contact email); this owns the
@@ -60,6 +62,11 @@ export default function User(props) {
   const companies = useCompanies()
   const { toasts, push, dismiss } = useToasts()
   const access = usePageAccess('user')
+  // Super Admin only: the ERP column and the form's ERP access section.
+  const canErp = useCanManageErp()
+  const columns = canErp
+    ? [...COLUMNS, { key: 'erp', label: 'ERP', render: row => <ErpBadge erp={row.erp} /> }]
+    : COLUMNS
 
   const [draft,   setDraft]   = useState(null)
   const [errors,  setErrors]  = useState({})
@@ -82,6 +89,10 @@ export default function User(props) {
     setDraft(d => ({ ...d, [key]: value }))
     setErrors(e => (e[key] ? { ...e, [key]: null } : e))
   }
+  const setErp = erp => {
+    setDraft(d => ({ ...d, erp }))
+    setErrors(e => ({ ...e, 'erp.role': null, 'erp.modules': null }))
+  }
 
   const submit = async e => {
     e.preventDefault()
@@ -94,6 +105,7 @@ export default function User(props) {
     // the accounts in scope are visible here; the server's case-insensitive unique
     // index catches the rest and comes back as a 409 on the same field.
     else if (isUserEmailTaken(draft.email, draft.id)) next.email = 'A user with this email already exists.'
+    if (canErp) Object.assign(next, validateErp(draft.erp))
     if (Object.keys(next).length) {
       setErrors(next)
       formRef.current?.querySelector(`[name="${Object.keys(next)[0]}"]`)?.focus()
@@ -261,6 +273,8 @@ export default function User(props) {
               )}
             </label>
 
+            <ErpAccessSection value={draft.erp} onChange={setErp} errors={errors} />
+
             <FormActions
               onBack={closeForm}
               onReset={() => {
@@ -297,7 +311,7 @@ export default function User(props) {
               </TableToolbar>
 
               <SettingsTable
-                columns={COLUMNS}
+                columns={columns}
                 rows={users}
                 labelKey="email"
                 onEdit={openEdit}

@@ -45,6 +45,7 @@ import {
 import { validate } from '../middleware/validate.js'
 import { clampGrant } from '../lib/permissions.js'
 import { revokeGrant, revokeGrantsAround } from '../lib/flespiGrant.js'
+import { ERP_ROLES, erpModulesFor, isErpModule } from '../lib/erpModules.js'
 
 const router = Router()
 
@@ -55,6 +56,29 @@ const roleField = z.enum([
   ROLES.BG_USER,
   ROLES.SUB_USER,
 ])
+
+/**
+ * ERP access (routes/erpVerify.js). Optional on create and update; omitted means
+ * "leave it as it is". SUPER_ADMIN only: any other role sending it gets a 403
+ * (resolveErp), and only a Super Admin is ever shown it (withErp).
+ */
+const erpField = z
+  .object({
+    access: z.boolean(),
+    role: z.enum(ERP_ROLES).nullable().optional(),
+    modules: z
+      .array(z.string())
+      .max(100)
+      .optional()
+      .superRefine((list, ctx) => {
+        const unknown = (list ?? []).filter(k => !isErpModule(k))
+        if (unknown.length) {
+          ctx.addIssue({ code: 'custom', message: `Unknown ERP module: ${unknown.join(', ')}` })
+        }
+      }),
+  })
+  .strict()
+  .optional()
 
 /** The sub-user tab blobs. Carried verbatim; nothing server-side reads them. */
 const tabFields = {
@@ -90,6 +114,8 @@ const createSchema = z.object({
   vehicleIds: idList(),
   branchIds: idList(),
 
+  erp: erpField,
+
   ...tabFields,
 })
 
@@ -110,6 +136,7 @@ const updateSchema = z.object({
   ggbId: optionalId(),
   groupId: optionalId(),
   bgId: optionalId(),
+  erp: erpField,
   ...tabFields,
 })
 
@@ -130,6 +157,44 @@ const resetPasswordSchema = z.object({
 const USER_INCLUDE = {
   vehicles: { select: { vehicleId: true } },
   branches: { select: { branchId: true } },
+}
+
+/**
+ * The ERP columns to write, or {} when the request did not touch them.
+ *
+ * Only a Super Admin may set them. Anyone else sending the field is refused
+ * outright rather than having it silently dropped, so a UI bug that leaks the
+ * section to another role shows up as an error instead of as a setting that
+ * looks saved and is not.
+ */
+function resolveErp(req) {
+  const erp = req.body.erp
+  if (erp === undefined) return {}
+  if (req.user.role !== ROLES.SUPER_ADMIN) {
+    throw forbidden('Only a Super Admin can change ERP access')
+  }
+  const role = erp.role ?? null
+  if (erp.access && !role) {
+    throw badRequest('Choose an ERP role', { 'erp.role': 'Required when ERP access is on' })
+  }
+  const modules = erpModulesFor(role, erp.modules)
+  if (erp.access && role === 'employee' && modules.length === 0) {
+    throw badRequest('Choose at least one ERP module for an employee', { 'erp.modules': 'Choose at least one' })
+  }
+  return { erpAccess: erp.access, erpRole: role, erpModules: modules }
+}
+
+/** publicUser(), plus the ERP section for a Super Admin caller only. */
+function withErp(req, row) {
+  const out = publicUser(row)
+  if (out && req.user?.role === ROLES.SUPER_ADMIN) {
+    out.erp = {
+      access: row.erpAccess === true,
+      role: row.erpRole ?? null,
+      modules: erpModulesFor(row.erpRole, row.erpModules),
+    }
+  }
+  return out
 }
 
 /** Throws 409 if the email is taken. Comparison is on the normalised value. */
@@ -240,7 +305,7 @@ router.get(
       orderBy: [{ role: 'asc' }, { email: 'asc' }],
       include: USER_INCLUDE,
     })
-    res.json({ data: rows.map(publicUser) })
+    res.json({ data: rows.map(r => withErp(req, r)) })
   })
 )
 
@@ -250,7 +315,7 @@ router.get(
     const row = await findScopedOrThrow('user', req.params.id, req.scope, {
       include: USER_INCLUDE,
     })
-    res.json({ data: publicUser(row) })
+    res.json({ data: withErp(req, row) })
   })
 )
 
@@ -262,6 +327,7 @@ router.post(
   asyncHandler(async (req, res) => {
     assertCanWrite(req.scope, 'user')
     assertCanWriteRole(req.scope, req.body.role)
+    const erp = resolveErp(req)
     await assertEmailFree(req.body.email)
 
     const links = await assertScopeLinks(req.scope, req.body.role, req.body)
@@ -296,6 +362,7 @@ router.post(
         sso: req.body.sso ?? undefined,
         screenAccess: clampGrant(req.user, req.body.screenAccess) ?? undefined,
         myAccount: req.body.myAccount ?? undefined,
+        ...erp,
         vehicles: { create: vehicleIds.map(vehicleId => ({ vehicleId })) },
         branches: { create: branchIds.map(branchId => ({ branchId })) },
       },
@@ -303,7 +370,7 @@ router.post(
     })
 
     res.status(201).json({
-      data: publicUser(row),
+      data: withErp(req, row),
       // Echoed only when the server chose it, so an operator knows what to hand
       // over. Never the hash, and never a password the caller supplied itself.
       ...(req.body.password ? {} : { defaultPassword: DEFAULT_PASSWORD }),
@@ -323,6 +390,7 @@ router.put(
     // sub-user and then own it.
     assertCanWriteRole(req.scope, existing.role)
     assertCanWriteRole(req.scope, req.body.role)
+    const erp = resolveErp(req)
 
     const links = await assertScopeLinks(req.scope, req.body.role, req.body)
 
@@ -352,6 +420,8 @@ router.put(
         sso: req.body.sso ?? undefined,
         screenAccess: clampGrant(req.user, req.body.screenAccess) ?? undefined,
         myAccount: req.body.myAccount ?? undefined,
+        // Applies at the account's next ERP sign-in (routes/erpVerify.js).
+        ...erp,
         // Role changed away from sub-user: the assignments are meaningless on the
         // new role and would be read by nothing, so they go rather than linger.
         ...(req.body.role !== ROLES.SUB_USER
@@ -366,7 +436,7 @@ router.put(
     // and new BG are both touched because a move changes what each side contains.
     await revokeGrantsAround({ userId: existing.id, bgIds: [existing.bgId, links.bgId] })
 
-    res.json({ data: publicUser(row) })
+    res.json({ data: withErp(req, row) })
   })
 )
 
@@ -434,7 +504,7 @@ router.put(
     // refresh mints one for the new set.
     await revokeGrant(existing.id)
 
-    res.json({ data: publicUser(row) })
+    res.json({ data: withErp(req, row) })
   })
 )
 
@@ -463,7 +533,7 @@ router.put(
       return tx.user.findUnique({ where: { id: existing.id }, include: USER_INCLUDE })
     })
 
-    res.json({ data: publicUser(row) })
+    res.json({ data: withErp(req, row) })
   })
 )
 
