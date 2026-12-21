@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Device Data Monitor (client, 2026-11-16): per-device traffic from the
  * webhook, our own Flespi usage, the overload rules and their episodes, the
  * "busy, retry" protection in the proxy and the Super-Admin-only API.

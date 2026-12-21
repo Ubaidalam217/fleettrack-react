@@ -1,4 +1,4 @@
-﻿/**
+/**
  * /api/data-monitor — Settings › Device Data Monitor (client, 2026-11-16).
  * Super Admin and Group Global Admin (GGB_ADMIN) only: it shows every tracker in the account and every user's
  * Flespi usage.

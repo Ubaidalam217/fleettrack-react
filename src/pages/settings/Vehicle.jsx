@@ -1,4 +1,4 @@
-﻿import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { Plus, FileBadge, BellPlus, ArrowRightLeft, Radio, Unplug, Cpu, Info } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import SettingsLayout from './SettingsLayout'

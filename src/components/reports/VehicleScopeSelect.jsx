@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { MultiSelect, CheckRow } from './controls'
 import { LABEL, FIELD } from './reportStyles'

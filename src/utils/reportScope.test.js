@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   buildScopeIndex, driverInScope, findScope, hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups,
   scopeSelectionLabel, scopeState, selectionForScope, toggleScope, vehicleInScope, withEmptyCompanies,

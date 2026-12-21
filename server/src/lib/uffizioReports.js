@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The Uffizio vehicles in the Daywise reports and the Dashboard (client,
  * 2026-11-26: "We can get the same standard reports").
  *

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The Uffizio vehicles' Daywise months (lib/uffizioReports.js,
  * GET /api/reports/uffizio-daywise). Every name, number and IMEI is invented.
  */

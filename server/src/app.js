@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The Express app, as a factory with no listen().
  *
  * Separated from index.js so the test suite can mount the real app through
