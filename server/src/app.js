@@ -64,6 +64,7 @@ import journeyTemplateRoutes from './routes/journeyTemplates.js'
 import routeOptimizationRoutes from './routes/routeOptimization.js'
 import { publicRouter as publicJourneyRoutes } from './routes/journeyPublic.js'
 import { createErpVerifyRouter } from './routes/erpVerify.js'
+import { createErpLaunchRouter } from './routes/erpLaunch.js'
 import { tagSource, tagUserSource } from './lib/requestSource.js'
 
 /**
@@ -109,8 +110,10 @@ export function loginRateKey(req) {
  * @param {object} [opts]
  * @param {object} [opts.erpVerifyLimits] rate limits for /api/erp/verify
  *   (routes/erpVerify.js). Only tests pass it; they are off under test otherwise.
+ * @param {object} [opts.erpLaunchLimits] rate limit for /api/erp-launch
+ *   (routes/erpLaunch.js), the same way.
  */
-export function createApp({ erpVerifyLimits } = {}) {
+export function createApp({ erpVerifyLimits, erpLaunchLimits } = {}) {
   const app = express()
 
   // The API is behind a proxy on DigitalOcean. Without this, express-rate-limit
@@ -240,6 +243,9 @@ export function createApp({ erpVerifyLimits } = {}) {
   app.use('/api', tagUserSource)
 
   app.use('/api/me', meRoutes)
+  // The sidebar's ERP entry (routes/erpLaunch.js): a one-time ticket for the
+  // signed-in account. Not under /api/erp/, which nginx keeps off the internet.
+  app.use('/api/erp-launch', createErpLaunchRouter({ limits: erpLaunchLimits }))
   app.use('/api/ggbs', requireScreen(WRITE_SCREENS['/api/ggbs']), ggbRoutes)
   app.use('/api/groups', requireScreen(WRITE_SCREENS['/api/groups']), groupRoutes)
   app.use('/api/bgs', requireScreen(WRITE_SCREENS['/api/bgs']), bgRoutes)

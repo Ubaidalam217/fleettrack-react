@@ -622,6 +622,8 @@ model User {
   pushDevices PushDevice[]
   /// Geo zones this account created (Geofence.createdById).
   createdGeofences Geofence[]
+  /// One-time tickets for the sidebar's ERP entry (routes/erpLaunch.js).
+  erpLaunchTickets ErpLaunchTicket[]
 
   @@index([ggbId])
   @@index([groupId])
@@ -2123,4 +2125,26 @@ model JourneyTemplate {
   @@unique([bgId, name])
   @@index([bgId])
   @@index([scheduleKind, active])
+}
+
+/// A one-time ticket from the sidebar's ERP entry (routes/erpLaunch.js).
+///
+/// POST /api/erp-launch creates one for the signed-in account; the ERP redeems
+/// it once, server to server (POST /api/erp/redeem), and signs the person in.
+/// Only the SHA-256 of the ticket is stored: the ticket itself travels once,
+/// from this API to the browser and from the browser to the ERP. A ticket lives
+/// for ERP_LAUNCH_TTL_MS (60 s) and can be redeemed exactly once (usedAt is set
+/// in the same UPDATE that checks it). Old rows are deleted as new ones are made.
+model ErpLaunchTicket {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }

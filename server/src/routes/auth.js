@@ -14,8 +14,17 @@ import { normalizeEmail } from '../lib/text.js'
 import { publicUser } from '../lib/serialize.js'
 import { validate } from '../middleware/validate.js'
 import { requireAuth } from '../middleware/auth.js'
+import { hasErpAccess } from '../lib/erpAccess.js'
 
 const router = Router()
+
+/**
+ * The signed-in account's own profile: publicUser() plus erpAccess, which
+ * decides whether the sidebar shows the ERP entry (lib/erpAccess.js). Only on
+ * these three responses about the caller themselves, never in publicUser(),
+ * which also serialises other people's accounts.
+ */
+const ownUser = user => ({ ...publicUser(user), erpAccess: hasErpAccess(user) })
 
 const loginSchema = z.object({
   email: z.string().min(1, 'Email is required').transform(normalizeEmail),
@@ -58,7 +67,7 @@ router.post(
     res.json({
       token,
       tokenType: 'Bearer',
-      user: publicUser(user),
+      user: ownUser(user),
       // Also on the user object; duplicated at the top level because it is the
       // one flag the client has to branch on immediately after a login.
       mustChangePassword: user.mustChangePassword,
@@ -130,7 +139,7 @@ router.post(
       // A remembered session (a token issued for longer than the default) stays remembered.
       token: signToken(updated, { remember: rememberedSession(req) }),
       tokenType: 'Bearer',
-      user: publicUser(updated),
+      user: ownUser(updated),
       mustChangePassword: false,
     })
   })
@@ -147,7 +156,7 @@ router.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     res.json({
-      user: publicUser(req.user),
+      user: ownUser(req.user),
       role: req.user.role,
       scope: {
         ggbId: req.user.ggbId ?? null,

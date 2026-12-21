@@ -30,6 +30,10 @@ const USER_SELECT = {
   screenAccess: true,
   // Display preferences, e.g. the Live Map refresh interval (PUT /api/me/live-refresh).
   userSetting: true,
+  // The sidebar's ERP entry (lib/erpAccess.js): the flag on the account's own
+  // session and the check in POST /api/erp-launch. Never serialised for others.
+  erpAccess: true,
+  erpRole: true,
   ggbId: true,
   groupId: true,
   bgId: true,

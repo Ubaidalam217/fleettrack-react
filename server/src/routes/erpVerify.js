@@ -27,13 +27,15 @@
  * Inactive or deleted, password changed) apply at the account's next ERP
  * sign-in; this endpoint is only asked at sign-in.
  *
+ * POST /api/erp/redeem (the sidebar's ERP entry, routes/erpLaunch.js) is mounted
+ * here too, behind the same token check and token-failure limiter.
+ *
  * Never logged: the password, the token, or an email that matches no account
  * (it is often a password typed into the wrong box). Failures are written as
  * one JSON line (event erp_verify_failed) for the audit trail.
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { isIP } from 'node:net'
 import { Router } from 'express'
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import prisma from '../prisma.js'
@@ -41,6 +43,7 @@ import env from '../env.js'
 import { hashPassword, verifyPassword } from '../lib/password.js'
 import { normalizeEmail } from '../lib/text.js'
 import { ERP_ROLES, erpModulesFor } from '../lib/erpModules.js'
+import { erpClientIp, redeemHandler } from './erpLaunch.js'
 
 /** Shorter than this is treated as unset: a guessable token is no lock. */
 export const ERP_TOKEN_MIN_LENGTH = 32
@@ -77,10 +80,7 @@ function audit(req, reason, email, known) {
 }
 
 /** The end user's IP as the ERP saw it, else the caller's. */
-function clientIpOf(req) {
-  const h = String(req.get('x-erp-client-ip') ?? '').trim()
-  return h && h.length <= 64 && isIP(h) ? h : req.ip
-}
+const clientIpOf = erpClientIp
 
 /** A bcrypt hash at the real cost, made once, for accounts that do not exist. */
 let dummyHash = null
@@ -90,11 +90,11 @@ function getDummyHash() {
 }
 
 const WINDOW_MS = 15 * 60 * 1000
-export const ERP_VERIFY_LIMITS = Object.freeze({ perEmail: 10, perIp: 30, badToken: 20, windowMs: WINDOW_MS })
+export const ERP_VERIFY_LIMITS = Object.freeze({ perEmail: 10, perIp: 30, badToken: 20, redeemPerIp: 30, windowMs: WINDOW_MS })
 
 /**
  * @param {object} [opts]
- * @param {{perEmail:number, perIp:number, badToken:number, windowMs:number}|null} [opts.limits]
+ * @param {{perEmail:number, perIp:number, badToken:number, redeemPerIp?:number, windowMs:number}|null} [opts.limits]
  *   The limits; omitted means ERP_VERIFY_LIMITS. Under NODE_ENV=test the
  *   limiters are off unless a test passes limits explicitly.
  */
@@ -145,17 +145,29 @@ export function createErpVerifyRouter({ limits } = {}) {
     next()
   })
 
+  const tokenCheck = (req, res, next) => {
+    if (!tokenMatches(req.get('x-erp-token'), sharedToken())) {
+      audit(req, 'bad_token', null, false)
+      return res.status(401).json(FAIL)
+    }
+    res.locals.erpTokenOk = true
+    next()
+  }
+
+  // The sidebar's ERP entry (routes/erpLaunch.js): the ERP redeems a one-time
+  // ticket. Same token, same token-failure limiter; failed redeems are also
+  // counted per end-user IP (a ticket is 32 random bytes, so this only stops noise).
+  const redeemIpLimiter = rateLimit({
+    ...failedOnly,
+    limit: active.redeemPerIp ?? ERP_VERIFY_LIMITS.redeemPerIp,
+    keyGenerator: req => `erp-redeem-ip|${ipKeyGenerator(erpClientIp(req) ?? '')}`,
+  })
+  router.post('/redeem', badTokenLimiter, tokenCheck, redeemIpLimiter, redeemHandler)
+
   router.post(
     '/verify',
     badTokenLimiter,
-    (req, res, next) => {
-      if (!tokenMatches(req.get('x-erp-token'), sharedToken())) {
-        audit(req, 'bad_token', null, false)
-        return res.status(401).json(FAIL)
-      }
-      res.locals.erpTokenOk = true
-      next()
-    },
+    tokenCheck,
     perIpLimiter,
     perEmailLimiter,
     async (req, res, next) => {
