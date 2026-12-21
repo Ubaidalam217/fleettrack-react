@@ -3,13 +3,16 @@ import { Link, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, MapPin, BarChart2,
   MessageCircle, Bell, Megaphone, ChevronDown,
-  Route,
+  Route, Building2, Loader2,
 } from 'lucide-react'
 import { useCurrentUser, initials, firstName } from '../services/authUser'
 import SettingsMenu from './sidebar/SettingsMenu'
 import ReportsMenu from './sidebar/ReportsMenu'
 import { ALL_REPORTS } from './sidebar/reportsNav'
 import { useCanOpen, useScreenLevel, atLeast } from '../data/screens'
+import { useSession } from '../data/session'
+import { IS_REAL } from '../data/mode'
+import { launchErp, showErpEntry } from '../data/erpLaunch'
 
 export const SIDEBAR_WIDTH = 260
 
@@ -34,6 +37,9 @@ const NAV_SECTIONS = [
       // Alerts, Checkpoints & Routes, Route Optimization and Settings are the tab
       // bar at the top of every journey page, so the sidebar needs no sub-items.
       { label: 'Journey Management', icon: Route, path: '/journeys', match: p => p === '/journeys' || p.startsWith('/journeys/') },
+      // Not a page here: opens the ERP, signed in as this account (data/erpLaunch.js).
+      // Shown only to an account with ERP access; the server checks again.
+      { id: 'erp', custom: 'erp-link' },
     ],
   },
   {
@@ -271,12 +277,79 @@ const SIDEBAR_CSS = `
     color: var(--c-sb-section);
     transition: color .15s ease;
   }
+  .ft-sb-item[aria-busy="true"] { cursor: progress; opacity: .8; }
+  .ft-sb-spin { animation: ft-sb-spin .8s linear infinite; }
+  @keyframes ft-sb-spin { to { transform: rotate(360deg) } }
+  @media (prefers-reduced-motion: reduce) { .ft-sb-spin { animation-duration: 2.4s; } }
+  /* The sidebar is dark in both themes, so one light red reads in both. */
+  .ft-sb-error {
+    margin: 2px 4px 6px 38px;
+    font-size: 11.5px; line-height: 1.35; font-weight: 600;
+    color: #fecaca;
+  }
+
   .ft-sb-section:hover { color: rgba(255,255,255,.7); }
   .ft-sb-chev { transition: transform .2s ease; }
   .ft-sb-section[aria-expanded="false"] .ft-sb-chev { transform: rotate(-90deg); }
 `
 
 const DESKTOP_MIN = 1024
+
+// ── ERP ────────────────────────────────────────────────────────────────────
+/**
+ * Opens the ERP in this tab, already signed in as this account. A button, not
+ * a link: there is no address to follow until the server has made a one-time
+ * ticket (data/erpLaunch.js). Same tab, so no popup blocker can swallow it.
+ */
+function ErpNavItem() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  // Coming back with the browser's Back button can restore this page as it was
+  // left, still busy; make the entry usable again.
+  useEffect(() => {
+    const onShow = e => { if (e.persisted) setBusy(false) }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [])
+
+  const open = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await launchErp()
+      // The browser is leaving for the ERP: stay busy until it does.
+    } catch (err) {
+      setError(err?.message || 'ERP is not available right now')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={open}
+        className="ft-sb-item"
+        aria-label={busy ? 'Opening ERP' : 'Open ERP'}
+        aria-busy={busy ? 'true' : 'false'}
+        aria-describedby={error ? 'ft-sb-erp-error' : undefined}
+        style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', font: 'inherit' }}
+      >
+        {busy
+          ? <Loader2 size={16} strokeWidth={2} className="ft-sb-spin" style={{ flexShrink: 0 }} aria-hidden="true" />
+          : <Building2 size={16} strokeWidth={1.9} style={{ flexShrink: 0 }} aria-hidden="true" />}
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          ERP
+        </span>
+      </button>
+      {error && (
+        <div id="ft-sb-erp-error" role="alert" className="ft-sb-error">{error}</div>
+      )}
+    </>
+  )
+}
 
 // ── Sidebar ────────────────────────────────────────────────────────────────
 /**
@@ -305,6 +378,7 @@ export default function Sidebar({ sidebarOpen }) {
     () => typeof window === 'undefined' || window.innerWidth >= DESKTOP_MIN
   )
   const user = useCurrentUser()
+  const session = useSession()
   const canOpen = useCanOpen()
   const screenLevel = useScreenLevel()
 
@@ -411,6 +485,9 @@ export default function Sidebar({ sidebarOpen }) {
                     }
                     if (item.custom === 'reports-menu') {
                       return anyReportOpen ? <ReportsMenu key={item.id} /> : null
+                    }
+                    if (item.custom === 'erp-link') {
+                      return showErpEntry({ isReal: IS_REAL, user: session.user }) ? <ErpNavItem key={item.id} /> : null
                     }
 
                     // Permissions: a screen this user has No Access to is not listed.

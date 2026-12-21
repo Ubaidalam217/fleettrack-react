@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { ApiError } from './http'
+import {
+  ERP_NO_ACCESS, ERP_TOO_MANY, ERP_UNAVAILABLE,
+  erpLaunchErrorMessage, launchErp, safeErpAction, showErpEntry, submitErpTicket,
+} from './erpLaunch'
+
+const OK_ACTION = 'https://erp.example.test/api/auth/fleetmax-sso'
+
+describe('showErpEntry', () => {
+  it('shows the entry only in real mode, to an account whose own session says erpAccess', () => {
+    expect(showErpEntry({ isReal: true, user: { role: 'SUPER_ADMIN', erpAccess: true } })).toBe(true)
+    expect(showErpEntry({ isReal: true, user: { role: 'BG_USER', erpAccess: true } })).toBe(true)
+  })
+
+  it('hides it from everyone else', () => {
+    expect(showErpEntry({ isReal: true, user: { role: 'BG_USER', erpAccess: false } })).toBe(false)
+    expect(showErpEntry({ isReal: true, user: { role: 'SUB_USER' } })).toBe(false)
+    // A session stored by an older build has no flag: hidden until /me refreshes it.
+    expect(showErpEntry({ isReal: true, user: { role: 'SUPER_ADMIN' } })).toBe(false)
+    expect(showErpEntry({ isReal: true, user: { erpAccess: 'true' } })).toBe(false)
+    expect(showErpEntry({ isReal: true, user: null })).toBe(false)
+    expect(showErpEntry({ isReal: false, user: { erpAccess: true } })).toBe(false)
+    expect(showErpEntry({})).toBe(false)
+  })
+})
+
+describe('erpLaunchErrorMessage', () => {
+  it('says no access for a 403, too many for a 429, not available for anything else', () => {
+    expect(erpLaunchErrorMessage(new ApiError(403, 'x', null, 'NO_ERP_ACCESS'))).toBe(ERP_NO_ACCESS)
+    expect(erpLaunchErrorMessage(new ApiError(429, 'x'))).toBe(ERP_TOO_MANY)
+    for (const e of [new ApiError(503, 'x'), new ApiError(0, 'x', null, 'NETWORK'), new ApiError(500, 'x'), new Error('boom'), null]) {
+      expect(erpLaunchErrorMessage(e)).toBe(ERP_UNAVAILABLE)
+    }
+    // A switched-off account is signed out by the http layer; it is not "no ERP access".
+    expect(erpLaunchErrorMessage(new ApiError(403, 'x', null, 'ACCOUNT_INACTIVE'))).toBe(ERP_UNAVAILABLE)
+  })
+
+  it('never mentions where the data comes from', () => {
+    for (const text of [ERP_NO_ACCESS, ERP_TOO_MANY, ERP_UNAVAILABLE]) {
+      expect(text).not.toMatch(/flespi|uffizio|feed|source/i)
+    }
+  })
+})
+
+describe('safeErpAction', () => {
+  it('takes http(s) addresses only', () => {
+    expect(safeErpAction('https://erp.example.test/api/auth/fleetmax-sso')).toBe('https://erp.example.test/api/auth/fleetmax-sso')
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', '/relative', '', null, 42]) {
+      expect(safeErpAction(bad)).toBeNull()
+    }
+  })
+})
+
+describe('launchErp', () => {
+  const OK = { action: 'https://erp.example.test/api/auth/fleetmax-sso', ticket: 'T'.repeat(43) }
+
+  it('posts the ticket to the ERP address', async () => {
+    const sent = []
+    await launchErp({ post: async path => { sent.push(path); return OK }, submit: (a, t) => sent.push([a, t]) })
+    expect(sent).toEqual(['/api/erp-launch', [OK.action, OK.ticket]])
+  })
+
+  it('throws a message fit to show, and submits nothing, when the launch fails', async () => {
+    const submitted = []
+    const submit = (...a) => submitted.push(a)
+    await expect(launchErp({ post: async () => { throw new ApiError(403, 'x') }, submit })).rejects.toThrow(ERP_NO_ACCESS)
+    await expect(launchErp({ post: async () => { throw new ApiError(503, 'x') }, submit })).rejects.toThrow(ERP_UNAVAILABLE)
+    await expect(launchErp({ post: async () => ({ ...OK, action: 'javascript:alert(1)' }), submit })).rejects.toThrow(ERP_UNAVAILABLE)
+    await expect(launchErp({ post: async () => ({ action: OK.action }), submit })).rejects.toThrow(ERP_UNAVAILABLE)
+    expect(submitted).toEqual([])
+  })
+})
+
+describe('submitErpTicket', () => {
+  it('builds a hidden POST form with the ticket in its body, never in the address', () => {
+    const made = []
+    const el = tag => {
+      const node = { tag, style: {}, children: [], appendChild(c) { this.children.push(c) }, submit() { this.submitted = true } }
+      made.push(node)
+      return node
+    }
+    const doc = { createElement: el, body: { children: [], appendChild(c) { this.children.push(c) } } }
+    submitErpTicket(OK_ACTION, 'secret-ticket', doc)
+    const form = doc.body.children[0]
+    expect(form.tag).toBe('form')
+    expect(form.method).toBe('POST')
+    expect(form.action).toBe(OK_ACTION)
+    expect(form.action).not.toContain('secret-ticket')
+    expect(form.children[0]).toMatchObject({ tag: 'input', type: 'hidden', name: 'ticket', value: 'secret-ticket' })
+    expect(form.submitted).toBe(true)
+  })
+})
