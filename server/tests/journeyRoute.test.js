@@ -147,6 +147,157 @@ describe('with OpenRouteService', () => {
   })
 })
 
+/**
+ * ORS's GeoJSON answer with `alternative_routes` for A → B: one feature per
+ * route, its own best first (here NOT the quickest), each with its segment and
+ * steps (they always come: `instructions` is left on for the segments).
+ */
+const orsAlternatives = () => ({
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: [[54.5, 24.35], [54.7, 24.42], [54.95, 24.35]] },
+      properties: {
+        segments: [{ distance: 50_000, duration: 2_700, steps: [{ name: 'Sheikh Zayed Road, E 11', distance: 41_000, duration: 2_000 }, { name: '-', distance: 9_000, duration: 700 }] }],
+        summary: { distance: 50_000, duration: 2_700 }, way_points: [0, 2],
+      },
+    },
+    {
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: [[54.5, 24.35], [54.7, 24.27], [54.95, 24.35]] },
+      properties: {
+        segments: [{ distance: 56_000, duration: 2_400, steps: [{ name: 'E 10', distance: 50_000, duration: 2_100 }] }],
+        summary: { distance: 56_000, duration: 2_400 }, way_points: [0, 2],
+      },
+    },
+    {
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: [[54.5, 24.35], [54.72, 24.5], [54.95, 24.35]] },
+      properties: {
+        segments: [{ distance: 53_000, duration: 3_000, steps: [{ name: 'شارع الخليج', distance: 45_000, duration: 2_500 }] }],
+        summary: { distance: 53_000, duration: 3_000 }, way_points: [0, 2],
+      },
+    },
+  ],
+})
+
+/** ORS's refusal of the alternatives (400 + its error body), as for a route too long for them. */
+const orsRefusal = () => jsonResponse({ error: { code: 2004, message: 'Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 100000.0 meters.' }, info: {} }, false, 400)
+
+describe('alternatives and route options (ORS)', () => {
+  beforeEach(() => { process.env.OPENROUTESERVICE_API_KEY = 'test-key-not-real' })
+
+  it('a start and a destination get up to three routes, fastest first, the ORS pick selected', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(orsAlternatives()))
+    const res = await route(fx.tokens.bgUserA1a, [A, B])
+    expect(res.status).toBe(200)
+    const d = res.body.data
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(sent.alternative_routes).toEqual({ target_count: 3, share_factor: 0.6, weight_factor: 1.6 })
+    expect(sent.preference).toBe('recommended')
+    expect(sent.options).toBeUndefined()
+
+    expect(d.alternatives.map(a => [a.label, a.durationMin, a.distanceKm])).toEqual([
+      ['Fastest', 40, 56], ['Recommended', 45, 50], ['Alternative 1', 50, 53],
+    ])
+    expect(d.alternatives.map(a => a.via)).toEqual(['E 10', 'Sheikh Zayed Road, E 11', null]) // Arabic-only name: no "via"
+    expect(new Set(d.alternatives.map(a => a.id)).size).toBe(3)
+    expect(d.selected).toBe(1)
+    // The top-level fields are the selected route, exactly as the single-route answer was.
+    const sel = d.alternatives[1]
+    expect(d).toMatchObject({ provider: 'ORS', estimated: false, distanceKm: 50, durationMin: 45, legs: sel.legs, geometry: sel.geometry })
+    expect(d.alternativesNote).toBeNull()
+    expect(d.options).toEqual({ preference: 'recommended', avoid: [] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends the preference and the avoided roads in ORS terms, and caches per option', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(orsAlternatives()))
+    const res = await route(fx.tokens.bgUserA1a, [A, B], { preference: 'shortest', avoid: ['tolls', 'ferries', 'highways'] })
+    expect(res.status).toBe(200)
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(sent.preference).toBe('shortest')
+    expect(sent.options).toEqual({ avoid_features: ['ferries', 'highways', 'tollways'] })
+    expect(res.body.data.options).toEqual({ preference: 'shortest', avoid: ['ferries', 'highways', 'tolls'] })
+    expect(res.body.data.alternatives[res.body.data.selected].label).toBe('Shortest')
+
+    // the same options in another order: cached; other options: a new call
+    await route(fx.tokens.bgUserA1a, [A, B], { preference: 'shortest', avoid: ['highways', 'tolls', 'ferries'] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await route(fx.tokens.bgUserA1a, [A, B], { preference: 'fastest' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).preference).toBe('fastest')
+  })
+
+  it('alternatives refused (too long, not supported): silently the one route, no error', async () => {
+    fetchMock.mockResolvedValueOnce(orsRefusal()).mockResolvedValueOnce(jsonResponse({ features: [orsAlternatives().features[0]] }))
+    const res = await route(fx.tokens.bgUserA1a, [A, B])
+    expect(res.status).toBe(200)
+    const d = res.body.data
+    expect(d).toMatchObject({ estimated: false, provider: 'ORS', note: null, distanceKm: 50, durationMin: 45, selected: 0 })
+    expect(d.alternatives).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).alternative_routes).toBeDefined()
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).alternative_routes).toBeUndefined()
+  })
+
+  it('a refused key or a spent quota is not asked twice: the estimate', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Quota exceeded' }, false, 429))
+    const res = await route(fx.tokens.bgUserA1a, [A, B])
+    expect(res.body.data).toMatchObject({ estimated: true, alternatives: [], selected: 0 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('past 100 km in a straight line the public ORS is not asked for alternatives (it refuses)', async () => {
+    const far = { lat: 24.1, lng: 52.75 } // Ruwais-ish, ~185 km from A
+    const one = orsAlternatives().features[0]
+    fetchMock.mockResolvedValueOnce(jsonResponse({ features: [one] }))
+    const res = await route(fx.tokens.bgUserA1a, [A, far])
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).alternative_routes).toBeUndefined()
+    expect(res.body.data.alternativesNote).toMatch(/up to about 100 km/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('via stops keep one route and say why', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(orsAnswer()))
+    const res = await route(fx.tokens.bgUserA1a, [A, B, C])
+    const d = res.body.data
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).alternative_routes).toBeUndefined()
+    expect(d.alternatives).toHaveLength(1)
+    expect(d.alternatives[0]).toMatchObject({ label: 'Fastest', distanceKm: 103.3, durationMin: 85 })
+    expect(d.alternativesNote).toBe('Alternatives are shown for a start and destination only.')
+  })
+
+  it('an alternative that does not match the stops is dropped; a bad best route is the estimate', async () => {
+    const ans = orsAlternatives()
+    ans.features[2].properties.segments.push({ distance: 1, duration: 1 })
+    fetchMock.mockResolvedValueOnce(jsonResponse(ans))
+    const res = await route(fx.tokens.bgUserA1a, [A, B])
+    expect(res.body.data.alternatives).toHaveLength(2)
+
+    __clearRoadRouteCache()
+    const bad = orsAlternatives()
+    bad.features[0].geometry.coordinates = [[54.5, 24.35]]
+    fetchMock.mockResolvedValueOnce(jsonResponse(bad))
+    expect((await route(fx.tokens.bgUserA1a, [A, B])).body.data.estimated).toBe(true)
+  })
+
+  it('refuses unknown options and oversized lists', async () => {
+    expect((await route(fx.tokens.bgUserA1a, [A, B], { preference: 'scenic' })).status).toBe(400)
+    expect((await route(fx.tokens.bgUserA1a, [A, B], { avoid: ['tolls', 'unpaved'] })).status).toBe(400)
+    expect((await route(fx.tokens.bgUserA1a, [A, B], { avoid: ['tolls', 'tolls', 'tolls', 'tolls'] })).status).toBe(400)
+    expect((await route(fx.tokens.bgUserA1a, [A, B], { avoid: 'tolls' })).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('the estimate carries the new fields empty', async () => {
+    delete process.env.OPENROUTESERVICE_API_KEY
+    const d = (await route(fx.tokens.bgUserA1a, [A, B], { preference: 'shortest' })).body.data
+    expect(d).toMatchObject({ estimated: true, alternatives: [], selected: 0, alternativesNote: null, options: null })
+  })
+})
+
 describe('with OSRM and Google (stubs on mocked answers)', () => {
   it('OSRM: the route service of the client\'s own server', async () => {
     await setJourneySettings(fx.bgA1a.id, { routing: { provider: 'OSRM', osrmUrl: 'http://10.0.0.5:5000' } })
@@ -157,6 +308,23 @@ describe('with OSRM and Google (stubs on mocked answers)', () => {
     const res = await route(fx.tokens.bgUserA1a, [A, B])
     expect(res.body.data).toMatchObject({ provider: 'OSRM', estimated: false, distanceKm: 50, durationMin: 40 })
     expect(fetchMock.mock.calls[0][0]).toContain('http://10.0.0.5:5000/route/v1/driving/54.5,24.35;54.95,24.35')
+  })
+
+  it('OSRM: alternatives for two points; the route options are not sent (and not echoed)', async () => {
+    await setJourneySettings(fx.bgA1a.id, { routing: { provider: 'OSRM', osrmUrl: 'http://10.0.0.5:5000' } })
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      code: 'Ok',
+      routes: [
+        { geometry: { coordinates: [[54.5, 24.35], [54.95, 24.36]] }, legs: [{ distance: 50_000, duration: 2_400 }] },
+        { geometry: { coordinates: [[54.5, 24.35], [54.7, 24.2], [54.95, 24.36]] }, legs: [{ distance: 58_000, duration: 2_700 }] },
+      ],
+    }))
+    const res = await route(fx.tokens.bgUserA1a, [A, B], { preference: 'shortest', avoid: ['tolls'] })
+    const d = res.body.data
+    expect(fetchMock.mock.calls[0][0]).toContain('alternatives=2')
+    expect(fetchMock.mock.calls[0][0]).not.toMatch(/exclude|toll/)
+    expect(d.alternatives.map(a => a.label)).toEqual(['Fastest', 'Alternative 1'])
+    expect(d).toMatchObject({ selected: 0, options: null, distanceKm: 50 })
   })
 
   it('Google: only when picked and keyed; decodes its polyline', async () => {

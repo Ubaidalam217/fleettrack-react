@@ -58,7 +58,14 @@ export async function getJson(url, init = {}, timeoutMs = 20_000) {
   const t = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
     const res = await fetch(url, { ...init, signal: ctrl.signal })
-    if (!res.ok) throw new Error(`answered ${res.status}`)
+    if (!res.ok) {
+      // The status and the service's own error body ride on the error, so a caller
+      // can tell "this option is not supported" (ORS 400 + code) from "down".
+      const err = new Error(`answered ${res.status}`)
+      err.status = res.status
+      try { err.body = await res.json() } catch { err.body = null }
+      throw err
+    }
     return await res.json()
   } finally {
     clearTimeout(t)

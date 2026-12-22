@@ -29,7 +29,7 @@ import { z } from 'zod'
 import rateLimit from 'express-rate-limit'
 import env from '../env.js'
 import prisma from '../prisma.js'
-import { roadRoute } from '../lib/roadRoute.js'
+import { roadRoute, PREFERENCES, AVOIDABLE } from '../lib/roadRoute.js'
 import { asyncHandler, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/http.js'
 import { bgWhere, findScopedOrThrow, scopedWhere, vehicleWhere, bgFleetWhere } from '../lib/scope.js'
 import { atLeast, canApproveJourneys, journeysLevel } from '../lib/permissions.js'
@@ -458,6 +458,9 @@ router.get(
 const routeSchema = z.object({
   bgId: z.union([z.string().trim().min(1), z.null()]).optional(),
   points: z.array(z.object({ lat, lng })).min(2, 'Place at least two stops').max(60),
+  // Route options, as Google's (owner 2026-12-22). Left out = the recommended road, nothing avoided.
+  preference: z.enum(PREFERENCES).default('recommended'),
+  avoid: z.array(z.enum(AVOIDABLE)).max(AVOIDABLE.length).default([]),
 })
 
 // Each call may cost the provider's free daily quota: per account, not per address.
@@ -474,7 +477,8 @@ const routeLimiter = rateLimit({
 
 /**
  * The best road route through the stops (client 2026-11-24): its line, each
- * leg's distance and driving time. No provider set up or a provider that fails
+ * leg's distance and driving time, plus up to two alternatives for a start and
+ * a destination (owner 2026-12-22). No provider set up or a provider that fails
  * is NOT an error: the answer is the estimate with `estimated: true` (and a note).
  */
 router.post(
@@ -486,7 +490,8 @@ router.post(
     let bgId = req.scope.bgId ?? req.body.bgId ?? null
     if (bgId) await findScopedOrThrow('bg', bgId, req.scope)
     const settings = await getJourneySettings(bgId)
-    const route = await roadRoute(req.body.points, { routing: settings.routing, speedKmh: settings.plannedSpeedKmh })
+    const { points, preference, avoid } = req.body
+    const route = await roadRoute(points, { routing: settings.routing, speedKmh: settings.plannedSpeedKmh, preference, avoid })
     res.set('Cache-Control', 'no-store')
     res.json({ data: route })
   })
