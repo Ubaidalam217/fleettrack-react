@@ -48,9 +48,10 @@ function pump() {
   }
 }
 
-function throttled(task) {
+/** `front`: a person is waiting on this one (an address search), so it jumps the report queue. */
+function throttled(task, { front = false } = {}) {
   return new Promise((resolve, reject) => {
-    waiting.push({ task, resolve, reject })
+    waiting[front ? 'unshift' : 'push']({ task, resolve, reject })
     pump()
   })
 }
@@ -238,4 +239,105 @@ export async function reverseGeocodePoints(points, { resolve = 0, budgetMs = 200
   }
 
   return { addresses, pending: order.filter(k => !(k in addresses)).length }
+}
+
+// ── address search (New Journey's map, owner 2026-12-22) ─────────────────────
+//
+// A typed address or place name → a few places to put a stop on. Asked only on
+// Enter or the Search button, never while typing: the public Nominatim's usage
+// policy forbids autocomplete against it. Same geocoder as the reverse lookups
+// (a self-hosted Photon answers in milliseconds), the same 1-per-second pacing
+// for the public Nominatim (a search goes to the front of the queue, so a
+// report filling in addresses never holds a planner up), the identifying
+// User-Agent, and a process cache so the same search costs nothing twice.
+
+/** The UAE, for "UAE first": Nominatim's countrycodes, Photon's bbox (minLon,minLat,maxLon,maxLat). */
+const UAE_BBOX = '51.4,22.5,56.5,26.3'
+export const SEARCH_LIMIT = 6
+const SEARCH_TTL_MS = 24 * 3600_000
+const SEARCH_MAX = 500
+const searchCache = new Map() // normalised query -> { at, value }
+
+export function __clearSearchCache() {
+  searchCache.clear()
+}
+
+/** A long address as a short line: its first parts, without the name already shown. */
+function shortAddress(full, name) {
+  const parts = String(full ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  const rest = parts.filter(p => p.toLowerCase() !== String(name ?? '').trim().toLowerCase())
+  return rest.slice(0, 3).join(', ') || null
+}
+
+const place = (name, address, lat, lng) => {
+  const la = Number(lat), lo = Number(lng)
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null
+  const n = String(name ?? '').trim().slice(0, 120)
+  if (!n) return null
+  return { name: n, address: address ? String(address).slice(0, 160) : null, lat: Math.round(la * 1e6) / 1e6, lng: Math.round(lo * 1e6) / 1e6 }
+}
+
+async function searchNominatim(base, q, uaeOnly, limit) {
+  const url = `${base.replace(/\/+$/, '')}/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=${limit}&addressdetails=0&accept-language=en${uaeOnly ? '&countrycodes=ae' : ''}`
+  const json = await getJson(url)
+  return (Array.isArray(json) ? json : []).map(r => {
+    const name = r.name || String(r.display_name ?? '').split(',')[0]
+    return place(name, shortAddress(r.display_name, name), r.lat, r.lon)
+  })
+}
+
+async function searchPhoton(base, q, uaeOnly, limit) {
+  const json = await getJson(`${base}/api?q=${encodeURIComponent(q)}&limit=${limit}&lang=en${uaeOnly ? `&bbox=${UAE_BBOX}` : ''}`)
+  return (json?.features ?? []).map(f => {
+    const p = f?.properties ?? {}
+    const full = formatPhotonAddress(p)
+    const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || String(full ?? '').split(',')[0]
+    const [lng, lat] = f?.geometry?.coordinates ?? []
+    return place(name, shortAddress(full, name), lat, lng)
+  })
+}
+
+const dedupe = list => {
+  const seen = new Set()
+  return list.filter(p => {
+    if (!p) return false
+    const k = `${p.name.toLowerCase()}|${p.lat.toFixed(3)},${p.lng.toFixed(3)}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/**
+ * Places for a typed search, UAE first: only if nothing in the UAE matches is
+ * the whole map searched. Returns [{ name, address, lat, lng }] (at most
+ * `limit`), [] when nothing matches. Throws when the geocoder cannot be asked
+ * (the endpoint says so; nothing is cached).
+ *
+ * `config` is for the tests (env is frozen): { kind, urls, fallbackUrl }.
+ */
+export async function searchPlaces(query, { limit = SEARCH_LIMIT, config } = {}) {
+  const q = String(query ?? '').trim().replace(/\s+/g, ' ')
+  if (q.length < 2) return []
+  const key = q.toLowerCase()
+  const hit = searchCache.get(key)
+  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return hit.value
+
+  const kind = config?.kind ?? env.GEOCODER_KIND
+  const urls = config?.urls ?? geocoderUrls()
+  const fallbackUrl = config?.fallbackUrl ?? (env.GEOCODER_KIND === 'photon' ? env.GEOCODER_FALLBACK_URL : '')
+
+  const ask = async uaeOnly => {
+    if (kind !== 'photon') return throttled(() => searchNominatim(urls[0], q, uaeOnly, limit), { front: true })
+    const out = []
+    for (const base of urls) out.push(...await searchPhoton(base, q, uaeOnly, limit))
+    if (!out.some(Boolean) && fallbackUrl) out.push(...await nominatimSlot(() => searchNominatim(fallbackUrl, q, uaeOnly, limit)))
+    return out
+  }
+  let found = dedupe(await ask(true))
+  if (!found.length) found = dedupe(await ask(false))
+  const value = found.slice(0, limit)
+  if (searchCache.size >= SEARCH_MAX) searchCache.delete(searchCache.keys().next().value)
+  searchCache.set(key, { at: Date.now(), value })
+  return value
 }
