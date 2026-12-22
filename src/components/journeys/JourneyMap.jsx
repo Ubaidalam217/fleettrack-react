@@ -4,6 +4,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { splitPath, straightPath } from '../../utils/journeyGeo'
 import { stopMark } from '../../data/journeys'
+import JourneyRoutes from './JourneyRoutes'
 
 /**
  * A journey on the map, as in the prototype the client liked: the line driven
@@ -50,12 +51,22 @@ const vehicleIcon = label => L.divIcon({
   iconSize: [0, 0],
 })
 
+/**
+ * `routes` (New Journey's road route, owner 2026-12-22): [{ id, geometry,
+ * durationMin?, distanceKm? }] drawn by JourneyRoutes instead of `path` —
+ * the selected one (`selectedRoute`) on top, `onSelectRoute(i)` when another is
+ * clicked, `onDragVia({ grab, drop })` when the selected line is dragged.
+ */
 export default function JourneyMap({
   path, stops = [], progressKm = 0, vehicle, onMapClick, height = 420, fitKey, showNames = true, showAreas = false, drawing, fitPadding,
+  routes, selectedRoute = 0, onSelectRoute, onDragVia,
 }) {
+  const hasRoutes = Array.isArray(routes) && routes.length > 0
   const line = useMemo(() => (Array.isArray(path) && path.length >= 2 ? path.map(p => [p[0], p[1]]) : straightPath(stops.filter(s => Number.isFinite(s.lat)))), [path, stops])
   const { done, todo } = useMemo(() => splitPath(line, progressKm || 0), [line, progressKm])
-  const fitPoints = useMemo(() => [...line, ...stops.map(s => [s.lat, s.lng]), ...(vehicle ? [[vehicle.lat, vehicle.lng]] : [])], [line, stops, vehicle])
+  const fitPoints = useMemo(() => [
+    ...line, ...(hasRoutes ? routes.flatMap(r => r.geometry) : []), ...stops.map(s => [s.lat, s.lng]), ...(vehicle ? [[vehicle.lat, vehicle.lng]] : []),
+  ], [line, hasRoutes, routes, stops, vehicle])
 
   return (
     <div style={{ height, borderRadius: 18, overflow: 'hidden', position: 'relative' }}>
@@ -66,8 +77,9 @@ export default function JourneyMap({
         />
         <FitTo points={fitPoints} padding={fitPadding} fitKey={fitKey ?? JSON.stringify(stops.map(s => [s.lat, s.lng]).slice(0, 4)) + line.length} />
         {onMapClick && <Clicks onClick={onMapClick} />}
-        {todo.length > 1 && <Polyline positions={todo} pathOptions={{ color: 'var(--j-text1)', weight: 3, opacity: 0.75, dashArray: '6 9' }} />}
-        {done.length > 1 && <Polyline positions={done} pathOptions={{ color: 'var(--j-text1)', weight: 5, opacity: 0.95 }} />}
+        {hasRoutes && <JourneyRoutes routes={routes} selected={selectedRoute} onSelect={onSelectRoute} onDragVia={onDragVia} />}
+        {!hasRoutes && todo.length > 1 && <Polyline positions={todo} pathOptions={{ color: 'var(--j-text1)', weight: 3, opacity: 0.75, dashArray: '6 9' }} />}
+        {!hasRoutes && done.length > 1 && <Polyline positions={done} pathOptions={{ color: 'var(--j-text1)', weight: 5, opacity: 0.95 }} />}
         {drawing?.length > 0 && drawing.map((p, i) => <Circle key={i} center={p} radius={40} pathOptions={{ color: 'var(--j-text1)', weight: 2, fillOpacity: 0.6 }} />)}
         {showAreas && stops.map((s, i) => (Array.isArray(s.polygon) && s.polygon.length >= 3
           ? <Polygon key={`a${i}`} positions={s.polygon.map(p => [p.lat, p.lng])} pathOptions={{ color: 'var(--j-text1)', weight: 1, fillOpacity: 0.08, dashArray: '3 4' }} />

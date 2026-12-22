@@ -479,6 +479,67 @@ html:not(.dark) .jms-theme .j-stops i[data-s='done'] { border-color: var(--tone,
   .j-sub { font-size: 12.5px; }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   New Journey's road routes, as Google Maps (owner 2026-12-22): the selected
+   route in the app's accent (aqua on the dark scene, sea blue on the light),
+   the alternatives grey, a time bubble on each, the drag handle, the route
+   cards and the address search.
+   ══════════════════════════════════════════════════════════════════════════ */
+.jms-theme { --j-route: #2fd3ad; --j-route-tag: #2fd3ad; --j-route-ink: #052a22; --j-route-alt: #9fb3bd; --j-route-casing: #0b1d24; }
+html:not(.dark) .jms-theme { --j-route: #0a8fb0; --j-route-tag: #087a96; --j-route-ink: #ffffff; --j-route-alt: #7d909b; --j-route-casing: #ffffff; }
+.jms-theme path.j-route-main { stroke: var(--j-route); }
+.jms-theme path.j-route-casing { stroke: var(--j-route-casing); }
+.jms-theme path.j-route-alt { stroke: var(--j-route-alt); }
+.jms-theme path.j-route-hit { stroke: #000; stroke-opacity: 0; }
+.jms-theme path.j-route-hit--sel { cursor: grab; }
+.j-route-tag {
+  position: absolute; left: 0; bottom: 6px; transform: translateX(-50%);
+  background: rgba(30, 45, 54, .94); color: #f3f7f9; border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px;
+  padding: 3px 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35); font-feature-settings: 'tnum' 1;
+}
+.j-route-tag[data-sel='true'] { background: var(--j-route-tag); color: var(--j-route-ink); border-color: transparent; font-weight: 700; font-size: 12px; }
+html:not(.dark) .jms-theme .j-route-tag { background: rgba(255, 255, 255, .96); color: #14262e; border-color: rgba(20, 38, 46, .24); box-shadow: 0 4px 12px rgba(20, 38, 46, .22); }
+html:not(.dark) .jms-theme .j-route-tag[data-sel='true'] { background: var(--j-route-tag); color: var(--j-route-ink); border-color: transparent; }
+.j-route-handle { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 3px solid var(--j-route); box-shadow: 0 2px 8px rgba(0, 0, 0, .45); cursor: grab; }
+.leaflet-dragging .j-route-handle { cursor: grabbing; }
+
+.j-route-opts { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-top: 10px; }
+.j-route-avoid { display: inline-flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--j-text2); }
+.j-route-avoid label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.j-route-opts .j-seg button:disabled, .j-route-avoid input:disabled { opacity: .5; cursor: not-allowed; }
+
+.j-route-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; margin-top: 10px; }
+.j-route-card {
+  display: flex; align-items: flex-start; gap: 10px; text-align: left; font: inherit; color: var(--j-text1); cursor: pointer; min-width: 0;
+  padding: 10px 12px; border-radius: 16px; background: var(--j-glass); border: 1px solid var(--j-line);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); transition: border-color .15s, background .15s;
+}
+.j-route-card:hover { background: var(--j-glass2); border-color: var(--j-line2); }
+.j-route-card[aria-checked='true'] { border-color: var(--j-route); box-shadow: 0 0 0 1px var(--j-route) inset; }
+.j-route-card:focus-visible { outline: 2px solid var(--j-text1); outline-offset: 2px; }
+.j-route-radio { width: 16px; height: 16px; margin-top: 3px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--j-text3); box-sizing: border-box; }
+.j-route-card[aria-checked='true'] .j-route-radio { border-color: var(--j-route); background: radial-gradient(circle, var(--j-route) 0 4px, transparent 4.5px); }
+.j-route-time { display: block; font-size: 17px; font-weight: 500; line-height: 1.2; }
+.j-route-card[aria-checked='true'] .j-route-time { color: var(--j-route); }
+html:not(.dark) .jms-theme .j-route-card[aria-checked='true'] .j-route-time { color: #087a96; }
+
+.j-place { position: relative; margin-bottom: 10px; }
+.j-place-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.j-place-form .j-search { flex: 1 1 200px; }
+.j-place-results {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 1200; max-height: 320px; overflow-y: auto;
+  padding: 8px; border-radius: 16px; background: rgba(33, 49, 58, .97); border: 1px solid var(--j-line2); box-shadow: var(--j-shadow);
+}
+html:not(.dark) .jms-theme .j-place-results { background: rgba(250, 252, 253, .98); }
+.j-place-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; font: inherit; color: var(--j-text1); background: transparent; border: 0; border-radius: 12px; padding: 8px; cursor: pointer; min-width: 0; }
+.j-place-row > svg { margin-top: 2px; color: var(--j-text3); }
+.j-place-row:hover, .j-place-row:focus-visible { background: var(--j-hover); outline: none; }
+.j-place-row:focus-visible { box-shadow: 0 0 0 2px var(--j-text1) inset; }
+@media (max-width: 640px) {
+  .j-place-form > select { flex: 1 1 auto; }
+}
+
 /* From -> To in the table: two short lines instead of two ellipses. */
 .j-table--list .j-route { flex-direction: column; align-items: flex-start; gap: 1px; }
 .j-table--list .j-route > span { max-width: 100%; }

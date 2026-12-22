@@ -12,7 +12,11 @@ import {
   hhmm, duration, toLocalInput, fromLocalInput, uaeDay, dayTime,
   stopMark, recentJourneys, bulkAddresses, saveJourneyTemplate, PURPOSE_LABEL, roadRoute,
 } from '../../data/journeys'
-import { applyRoadLegs, clearRoadLegs, estimateBanner, routeKey, routePoints, PROVIDER_LABEL } from '../../utils/roadRoute'
+import {
+  applyRoadLegs, clearRoadLegs, estimateBanner, routeKey, routePoints, PROVIDER_LABEL,
+  DEFAULT_ROUTE_OPTIONS, cleanRouteOptions, routeOptionsKey, isDefaultRouteOptions, routeChoices, selectRoute, viaInsertIndex, insertViaStop,
+} from '../../utils/roadRoute'
+import { RouteOptions, RouteCards, PlaceSearch } from '../../components/journeys/RoutePlanner'
 import { upcoming, scheduleErrors, describeSchedule, WEEKDAY_SHORT, uaeDateKey } from '../../utils/journeyRecurrence'
 import { errorMessage } from '../../data/http'
 import { computeSchedule, overrideArrival } from '../../utils/journeySchedule'
@@ -92,8 +96,10 @@ export default function JourneyForm(props) {
   const [road, setRoad] = useState({ status: 'idle', route: null, note: null }) // idle | loading | ok | estimate
   const roadSeq = useRef(0)
   const roadFitted = useRef(false) // the map zooms to the first route only, not on every stop you add
-  const roadLoadedKey = useRef(null) // an edited journey keeps its saved line until a stop moves
+  const roadLoadedKey = useRef(null) // an edited journey keeps its saved line until a stop moves (or an option changes)
   const [roadFit, setRoadFit] = useState(0)
+  // Route options, as Google's (owner 2026-12-22). Not stored with the journey: an edit starts from the default.
+  const [routeOpts, setRouteOpts] = useState(DEFAULT_ROUTE_OPTIONS)
   const [path, setPath] = useState(null)
   const [recordedFrom, setRecordedFrom] = useState(null)
   const [templateId, setTemplateId] = useState(null)
@@ -145,7 +151,7 @@ export default function JourneyForm(props) {
     getJourney(id).then(j => {
       setTitle(j.title); setVehicleId(j.vehicleId ?? ''); setDriverId(j.driverId ?? ''); setStart(toLocalInput(j.plannedStart))
       setRouteSource(j.routeSource); setPath(j.plannedPath ?? null); setRecordedFrom(j.recordedFrom ?? null); setTemplateId(j.routeTemplateId ?? null)
-      roadLoadedKey.current = j.routeSource === 'ROAD' && j.plannedPath?.length >= 2 ? routeKey(j.stops) : null
+      roadLoadedKey.current = j.routeSource === 'ROAD' && j.plannedPath?.length >= 2 ? `${routeKey(j.stops)}#${routeOptionsKey(DEFAULT_ROUTE_OPTIONS)}` : null
       setStops(j.stops.map(s => newStop({ ...s, legSource: s.legSource ?? 'SPEED', polygon: undefined })))
       setInstructions(j.instructions ?? ''); setCustomer(j.customer ?? ''); setPriority(j.priority); setType(j.type)
       applyOptions(j)
@@ -194,18 +200,21 @@ export default function JourneyForm(props) {
 
   // Road route: ask the server for the best road through the stops whenever a stop moves (debounced).
   const stopsKey = routeKey(placed)
+  const optsKey = routeOptionsKey(routeOpts)
   useEffect(() => {
     if (routeSource !== 'ROAD' || !loaded) { roadSeq.current++; setRoad(r => (r.status === 'idle' ? r : { status: 'idle', route: null, note: null })); return undefined }
     const pts = routePoints(placed)
     if (!pts) { roadSeq.current++; setRoad({ status: 'idle', route: null, note: null }); return undefined }
-    if (roadLoadedKey.current === stopsKey) { setRoad(r => ({ ...r, status: 'ok' })); return undefined }
+    if (roadLoadedKey.current === `${stopsKey}#${optsKey}`) { setRoad(r => ({ ...r, status: 'ok' })); return undefined }
     roadLoadedKey.current = null
     const mine = ++roadSeq.current
     setRoad(r => ({ ...r, status: 'loading' }))
     const t = setTimeout(() => {
-      roadRoute({ points: pts, bgId: opts?.bgId ?? null }).then(route => {
+      roadRoute({ points: pts, bgId: opts?.bgId ?? null, ...cleanRouteOptions(routeOpts) }).then(answer => {
         if (mine !== roadSeq.current) return
-        const ok = !route.estimated
+        const ok = !answer.estimated
+        // The server's pick of the routes; the planner can choose another (chooseRoute).
+        const route = selectRoute(answer)
         setPath(ok ? route.geometry : null)
         setStops(list => applyRoadLegs(list, route))
         setRoad({ status: ok ? 'ok' : 'estimate', route, note: route.note })
@@ -219,9 +228,46 @@ export default function JourneyForm(props) {
       })
     }, 700)
     return () => clearTimeout(t)
-    // placed is represented by stopsKey (only a moved stop needs a new route)
+    // placed is represented by stopsKey (only a moved stop needs a new route), routeOpts by optsKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeSource, stopsKey, loaded, opts?.bgId])
+  }, [routeSource, stopsKey, optsKey, loaded, opts?.bgId])
+
+  /** Another of the routes: its line, legs and times become the plan (and what is saved). */
+  function chooseRoute(i) {
+    if (!road.route || road.route.estimated || i === road.route.selected) return
+    const route = selectRoute(road.route, i)
+    setRoad(r => ({ ...r, route }))
+    setPath(route.geometry)
+    setStops(list => applyRoadLegs(list, route))
+  }
+
+  /** The selected line dragged and dropped: a via stop there, in the leg it was grabbed on. */
+  function addVia({ grab, drop }) {
+    if (!line) return
+    const at = viaInsertIndex(line, placed, grab)
+    setStops(list => insertViaStop(list, at, { lat: drop[0], lng: drop[1] }, newStop))
+  }
+
+  /** A place from the address search, as the start, the destination or a new stop. */
+  function placeFound(p, target) {
+    const at = { lat: p.lat, lng: p.lng, name: p.name, arrivalType: 'RADIUS', geofenceId: null, addressId: null }
+    if (target === 'start' || target === 'destination') {
+      setStops(list => list.map((s, k) => (k === (target === 'start' ? 0 : list.length - 1) ? { ...s, ...at } : s)))
+    } else {
+      setStops(list => {
+        const empty = list.findIndex(s => !Number.isFinite(s.lat) && s.arrivalType === 'RADIUS')
+        if (empty >= 0) return list.map((s, k) => (k === empty ? { ...s, ...at } : s))
+        return appendStops(list, [{ lat: p.lat, lng: p.lng, name: p.name }], newStop)
+      })
+    }
+    setRoadFit(n => n + 1) // show where it landed
+  }
+
+  const routeList = useMemo(
+    () => (routeSource !== 'ROAD' ? [] : road.route && !road.route.estimated ? routeChoices(road.route) : line ? [{ id: 'saved', geometry: line }] : []),
+    [routeSource, road.route, line]
+  )
+  const searchTarget = !Number.isFinite(placed[0]?.lat) ? 'start' : !Number.isFinite(placed[placed.length - 1]?.lat) ? 'destination' : 'stop'
 
   // "Free at this time" for the chosen vehicle.
   const expected = schedule?.expectedArrival?.toISOString()
@@ -576,11 +622,22 @@ export default function JourneyForm(props) {
                       <span className="j-muted"> · {PROVIDER_LABEL[road.route.provider] ?? road.route.provider}. Change a leg's minutes below if you know better.</span>
                     </span>
                   )}
-                  {road.status === 'ok' && !road.route && <span style={{ flex: 1, fontSize: 12.5 }}>The saved road route. Move a stop and it is drawn again.</span>}
+                  {road.status === 'ok' && !road.route && <span style={{ flex: 1, fontSize: 12.5 }}>The saved road route. Move a stop or change the route options and it is drawn again.</span>}
                   {road.status === 'estimate' && (
                     <span style={{ flex: 1, fontSize: 12.5 }} className="j-warn-text"><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {estimateBanner(road.note)}. Straight legs at {settings?.plannedSpeedKmh ?? 70} km/h are used.</span>
                   )}
+                  {road.status === 'ok' && road.route?.alternativesNote && routeList.length < 2 && (
+                    <span className="j-label" style={{ flexBasis: '100%', paddingLeft: 26 }} data-testid="alternatives-note">{road.route.alternativesNote}</span>
+                  )}
                 </div>
+              )}
+              {routeSource === 'ROAD' && (
+                <RouteOptions
+                  value={routeOpts}
+                  onChange={setRouteOpts}
+                  note={road.route && !road.route.estimated && road.route.provider !== 'ORS' && !isDefaultRouteOptions(routeOpts)
+                    ? `${PROVIDER_LABEL[road.route.provider] ?? road.route.provider} does not take these options; the route is its best one.` : null}
+                />
               )}
 
               {tripOpen && (
@@ -922,6 +979,7 @@ export default function JourneyForm(props) {
           </div>
 
           <div className="j-form-map">
+            <PlaceSearch defaultTarget={searchTarget} onPick={placeFound} />
             <div className="j-card j-card--flush" style={{ position: 'relative' }}>
               <JourneyMap
                 path={line}
@@ -931,11 +989,19 @@ export default function JourneyForm(props) {
                 showAreas
                 vehicle={vehiclePin}
                 fitKey={`${templateId}|${recordedFrom?.from}|${loaded}|${roadFit}|${vehiclePin ? vehicleId : ""}`}
+                routes={routeList}
+                selectedRoute={road.route?.selected ?? 0}
+                onSelectRoute={chooseRoute}
+                onDragVia={routeSource === 'ROAD' && line ? addVia : undefined}
               />
-              <span className="j-pill j-pill--plain j-map-hint" style={{ position: 'absolute', top: 12, left: 56, zIndex: 500 }}>
-                <MapPin size={12} /> {routeSource === 'DRAWN' && clickMode === 'draw' ? 'Click the map to draw the route' : 'Click the map to add a stop'}
+              <span className="j-pill j-pill--plain j-map-hint" style={{ position: 'absolute', top: 12, left: 56, right: 12, width: 'fit-content', maxWidth: 'calc(100% - 68px)', whiteSpace: 'normal', zIndex: 500 }}>
+                <MapPin size={12} /> {routeSource === 'DRAWN' && clickMode === 'draw' ? 'Click the map to draw the route'
+                  : routeList.length ? 'Click the map to add a stop · drag the route to pass a place' : 'Click the map to add a stop'}
               </span>
             </div>
+            {routeList.length > 1 && (
+              <RouteCards routes={routeList} selected={road.route?.selected ?? 0} onSelect={chooseRoute} busy={road.status === 'loading'} />
+            )}
             <div className="j-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: 10, marginTop: 12 }}>
               {[
                 ['Distance', `${Math.round(distanceKm)} km`],
