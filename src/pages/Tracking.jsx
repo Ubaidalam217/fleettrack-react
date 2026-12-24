@@ -40,7 +40,7 @@ import {
 import { fetchDeviceTrack } from '../utils/replay'
 import { tripPoints, localDay } from '../utils/replayTrips'
 import { indexAtTime, replayStateOf } from '../utils/replayTimeline'
-import { MAX_TRACES, nextTraceColor, appendPoint, createTrace } from '../utils/traces'
+import { MAX_TRACES, nextTraceColor, appendPoint, createTrace, tracePanOrder, traceStamp, TRACE_PAN_DWELL_MS } from '../utils/traces'
 import { ACTIONS, DELIVERED, sendDeviceAction, logCommand } from '../services/deviceCommands'
 import { useGeofences, useAlerts, useDrivers, useVehicles, useCompanies, useBranches, useGroups, driverNameForDevice, driverDisplayForDevice, settingsProfileForImei, vehicleByImei } from '../data/settings'
 import { useSession } from '../data/session'
@@ -234,6 +234,54 @@ function FollowVehicle({ target, onManualPan }) {
     map.on('dragstart', onManualPan)
     return () => { map.off('dragstart', onManualPan) }
   }, [map, target, onManualPan])
+
+  return null
+}
+
+// Trace: take the map to a traced vehicle on its next update, wherever the map is now (client,
+// 2026-12-24). With several vehicles traced the map visits them one by one, TRACE_PAN_DWELL_MS
+// apart, so each update gets a look. A trace that has just been switched on does not pan (its
+// first fix is already the current one); Follow and Replay keep the map when they hold it.
+function TracePan({ traces, paused }) {
+  const map = useMap()
+  const tracesRef = useRef(traces)
+  tracesRef.current = traces
+  const seen = useRef({})
+  const queue = useRef([])
+  const timer = useRef(null)
+  const lastId = useRef(null)
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
+  useEffect(() => {
+    const ids = Object.keys(traces)
+    for (const id of Object.keys(seen.current)) if (!(id in traces)) delete seen.current[id]
+    queue.current = queue.current.filter(id => id in traces)
+    for (const id of ids) if (!(id in seen.current)) seen.current[id] = traceStamp(traces[id])
+    if (paused) {
+      // The map is elsewhere: what updated meanwhile is not a reason to jump when it is released.
+      for (const id of ids) seen.current[id] = traceStamp(traces[id])
+      queue.current = []
+      return
+    }
+    for (const o of tracePanOrder(traces, seen.current, lastId.current)) {
+      seen.current[o.id] = o.stamp
+      if (!queue.current.includes(o.id)) queue.current.push(o.id)
+    }
+    const step = () => {
+      timer.current = null
+      const id = queue.current.shift()
+      if (id == null) return
+      const t = tracesRef.current[id]
+      const last = t?.points[t.points.length - 1]
+      if (last) {
+        map.setView([last[0], last[1]], map.getZoom(), { animate: true, duration: 0.6 })
+        lastId.current = id
+      }
+      if (queue.current.length) timer.current = setTimeout(step, TRACE_PAN_DWELL_MS)
+    }
+    if (!timer.current && queue.current.length) step()
+  }, [traces, paused, map])
 
   return null
 }
@@ -2190,6 +2238,8 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                   {followTarget && (
                     <FollowVehicle target={followTarget} onManualPan={handleManualPan} />
                   )}
+
+                  <TracePan traces={traces} paused={!!followTarget || replayActive} />
 
                   {replayShowing && (
                     <ReplayMapLayers

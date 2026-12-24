@@ -47,6 +47,38 @@ export function appendPoint(trace, lat, lng, ts) {
   }
 }
 
+/** How long the map stays on one traced vehicle before moving to the next one (ms). */
+export const TRACE_PAN_DWELL_MS = 2500
+
+/** The clock of a trace's newest fix: what "has this vehicle updated since the map was there" compares. */
+export const traceStamp = trace => trace.lastTs ?? trace.points.length
+
+/**
+ * Client, 2026-12-24 ("if Trace is on, wherever we are on the map, on the next update from the
+ * vehicle take us to that location; if several are being traced, take us to them one by one"):
+ * the traced vehicles that have a newer fix than the one the map last went to, in turn, starting
+ * after `afterId` so the same vehicle is not always first.
+ * @param {Object<string, {points: number[][], lastTs: number|null}>} traces
+ * @param {Object<string, number>} seen  id -> traceStamp the map has already been taken to
+ * @param {string|null} [afterId]  the vehicle the map visited last
+ * @returns {{ id: string, lat: number, lng: number, stamp: number }[]}
+ */
+export function tracePanOrder(traces, seen, afterId = null) {
+  const ids = Object.keys(traces)
+  const from = afterId == null ? -1 : ids.indexOf(String(afterId))
+  const turn = [...ids.slice(from + 1), ...ids.slice(0, from + 1)]
+  const out = []
+  for (const id of turn) {
+    const t = traces[id]
+    const last = t.points[t.points.length - 1]
+    if (!last) continue
+    const stamp = traceStamp(t)
+    if (seen[id] === stamp) continue
+    out.push({ id, lat: last[0], lng: last[1], stamp })
+  }
+  return out
+}
+
 /** A fresh trace seeded with the vehicle's current position, if it has one. */
 export function createTrace(color, vehicle) {
   const seeded = vehicle?.lat != null && vehicle?.lng != null
