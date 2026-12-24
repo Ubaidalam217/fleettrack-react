@@ -31,7 +31,7 @@ import {
   fuelSettings, limitsView, saveFuelLimits,
 } from '../lib/fuel.js'
 import { METHOD_VALUES, MAX_POINTS } from '../../../src/utils/fuelCalibration.js'
-import { LIMIT_RANGES } from '../../../src/utils/fuelLimits.js'
+import { LIMIT_RANGES, LIMIT_FLAGS } from '../../../src/utils/fuelLimits.js'
 import { FLESPI_FUEL_METHODS } from '../../../src/utils/fuelCalibration.js'
 import { backfillFuel } from '../lib/fuelBackfill.js'
 import { ensureFuelDefaultRules } from '../lib/fuelAlertDefaults.js'
@@ -61,7 +61,7 @@ router.get('/calibrations', asyncHandler(async (req, res) => {
 
 /**
  * Every visible vehicle with a calibration or a fuel reading in the last 7
- * days: its calibration and each port's newest reading, converted.
+ * days (or flagged "No fuel sensor"): its calibration and each port's newest reading, converted.
  */
 router.get('/overview', asyncHandler(async (req, res) => {
   const vehicles = await prisma.vehicle.findMany({ where: scopedWhere('vehicle', req.scope), select: { id: true } })
@@ -88,7 +88,8 @@ router.get('/overview', asyncHandler(async (req, res) => {
     // A CAN "no reading" (a 0 while parked) is not the level: the last real reading is shown.
     const ports = []
     for (const r of byVehicle.get(id) ?? []) ports.push(await realPortReading(id, cal, r))
-    if (!cal && !ports.length) continue
+    // A vehicle flagged "No fuel sensor" (2026-12-24) is listed too: it has neither, but its fuel is estimated.
+    if (!cal && !ports.length && !settings.get(id)?.noFuelSensor) continue
     out.push({ vehicleId: id, calibration: calibrationView(cal), ports, limits: limitsView(settings.get(id) ?? null, cal) })
   }
   // A vehicle whose newest reading is outside its calibration: the faulty episode still going on.
@@ -103,7 +104,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
 /**
  * GET /api/fuel/report?from&to&vehicleIds=a,b&threshold=15&allowance=0 — the Fuel report
  * (lib/fuel.js buildFuelReport). No vehicleIds: every visible vehicle with a
- * calibration or a reading in the period. `threshold` is "for all vehicles"; without it each
+ * calibration, a reading in the period, or the "No fuel sensor" flag. `threshold` is "for all vehicles"; without it each
  * vehicle uses its own (else the default 15 L, src/utils/fuelLimits.js).
  */
 const reportQuery = z.object({
@@ -127,11 +128,13 @@ router.get('/report', validate(reportQuery, 'query'), asyncHandler(async (req, r
   } else {
     const visible = await prisma.vehicle.findMany({ where: scopedWhere('vehicle', req.scope), select: { id: true } })
     const ids = visible.map(v => v.id)
-    const [withReadings, withCal] = await Promise.all([
+    const [withReadings, withCal, noSensor] = await Promise.all([
       prisma.fuelReading.groupBy({ by: ['vehicleId'], where: { vehicleId: { in: ids }, ts: { gte: from, lte: to } } }),
       prisma.fuelCalibration.findMany({ where: { vehicleId: { in: ids }, active: true }, select: { vehicleId: true } }),
+      // Flagged "No fuel sensor" (2026-12-24): in the list so Fuel Consumption can show its estimated litres.
+      prisma.vehicleFuelSetting.findMany({ where: { vehicleId: { in: ids }, noFuelSensor: true }, select: { vehicleId: true } }),
     ])
-    const keep = [...new Set([...withReadings.map(r => r.vehicleId), ...withCal.map(c => c.vehicleId)])].slice(0, 100)
+    const keep = [...new Set([...withReadings.map(r => r.vehicleId), ...withCal.map(c => c.vehicleId), ...noSensor.map(c => c.vehicleId)])].slice(0, 100)
     vehicles = keep.length ? await prisma.vehicle.findMany({ where: { id: { in: keep } }, select }) : []
   }
   const report = await buildFuelReport(vehicles, { from, to, threshold: threshold ?? undefined, allowanceLph: allowance ?? 0 })
@@ -279,7 +282,7 @@ router.post('/vehicles/:id/backfill', asyncHandler(async (req, res) => {
 /**
  * PUT /api/fuel/limits — some vehicles' own fuel limits (2026-11-30). A field left out is not
  * changed; null clears it (fill / drain empty = the default 15 L, expected empty = no check, tolerance
- * empty = 20 %). The same rights as a calibration: the Fuel screen at Edit (app.js) and the
+ * empty = 20 %); noFuelSensor true / false (needs an expected value, 2026-12-24). The same rights as a calibration: the Fuel screen at Edit (app.js) and the
  * vehicle as the caller's own. Each real change is kept with who and when.
  */
 // z.null() first: a blank must stay null, not be coerced to 0.
@@ -290,6 +293,8 @@ const limitsSchema = z.object({
   drainThresholdL: limit(LIMIT_RANGES.drainThresholdL, 'L'),
   expectedLPer100Km: limit(LIMIT_RANGES.expectedLPer100Km, 'L/100 km'),
   tolerancePct: limit(LIMIT_RANGES.tolerancePct, '%'),
+  // "No fuel sensor on this vehicle" (client, 2026-12-24): lib/fuel.js saveFuelLimits refuses it without an expected value.
+  noFuelSensor: z.boolean({ message: 'Must be on or off' }).optional(),
 })
 
 router.put('/limits', validate(limitsSchema), asyncHandler(async (req, res) => {
@@ -297,7 +302,7 @@ router.put('/limits', validate(limitsSchema), asyncHandler(async (req, res) => {
   const ids = [...new Set(req.body.vehicleIds)]
   for (const id of ids) await findScopedOrThrow('ownedVehicle', id, req.scope, { select: { id: true } })
   const values = {}
-  for (const f of Object.keys(LIMIT_RANGES)) if (req.body[f] !== undefined) values[f] = req.body[f]
+  for (const f of [...Object.keys(LIMIT_RANGES), ...LIMIT_FLAGS]) if (req.body[f] !== undefined) values[f] = req.body[f]
   const rows = await saveFuelLimits(ids, values, actorOf(req))
   const cals = await activeCalibrations(ids)
   res.json({ data: rows.map(r => ({ vehicleId: r.vehicleId, limits: limitsView(r, cals.get(r.vehicleId) ?? null) })) })

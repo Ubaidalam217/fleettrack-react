@@ -99,6 +99,18 @@ describe('fuel_abnormal', () => {
     expect(await runAbnormalPass(NOW)).toEqual([])
   })
 
+  it('a vehicle flagged "No fuel sensor" is never judged: an estimate would equal the expected value (client, 2026-12-24)', async () => {
+    const v = fx.vehicles.v1
+    await prisma.vehicle.update({ where: { id: v.id }, data: { dataSource: 'UFFIZIO', flespiDeviceId: null } })
+    // 17 L/100 km expected, tolerance 1 %: a 45 km trip with no fuel data and no calibration.
+    await prisma.vehicleFuelSetting.create({ data: { vehicleId: v.id, expectedLPer100Km: 17, tolerancePct: 1, noFuelSensor: true } })
+    await rule()
+    await uffizioTrip(v, { litres: 30, fuel: false })
+    expect(await runAbnormalPass(NOW)).toEqual([])
+    expect(await prisma.alertEvent.count()).toBe(0)
+    expect(await prisma.fuelReading.count({ where: { vehicleId: v.id } })).toBe(0) // and no fuel level / fill / drain was made up
+  })
+
   it('the tolerance is the vehicle’s own; a muted vehicle is skipped', async () => {
     const v = await fuelVehicle('v1', { tolerancePct: 100 }) // abnormal above 60
     await rule()

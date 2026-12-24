@@ -12,6 +12,12 @@
  *   skipped    a trip under MIN_TRIP_KM km, one with a faulty stretch or no fuel figure
  *   abnormal   L/100 km above the vehicle's expected x (1 + tolerance) (utils/fuelLimits.js)
  *
+ * Estimated litres are never judged (client, 2026-12-24): a vehicle flagged "No fuel sensor" has
+ * its litres estimated from distance x expected L/100 km in the REPORTS only (utils/fuelEconomy.js);
+ * that figure equals the expected value by construction, so it would never be abnormal, and it
+ * makes no event. Here a trip has a fuel figure only when it was measured (a calibration), so an
+ * estimated trip is simply "no fuel figure" and skipped, and `fuel.estimated` is refused if ever set.
+ *
  * A vehicle is checked only when it has a fuel calibration AND an expected value, and a rule
  * of the type covers it (its BG / its list, not muted). One event per trip: AlertState keeps,
  * per rule and vehicle, the end of the last trip looked at, so a trip is never judged twice
@@ -139,7 +145,7 @@ export async function runAbnormalPass(nowMs = Date.now()) {
       const label = vehicleLabel(v)
       const driver = v.driver ? ` · Driver: ${v.driver.name}` : ''
       for (const { trip, fuel } of trips) {
-        if (!fuel || fuel.faulty || !(fuel.consumedL >= 0)) continue
+        if (!fuel || fuel.estimated || fuel.faulty || !(fuel.consumedL >= 0)) continue
         const km = r1(trip.distanceKm)
         const lPer100 = r1((fuel.consumedL / trip.distanceKm) * 100)
         if (!isAbnormal(lPer100, expected)) continue

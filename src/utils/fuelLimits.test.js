@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  autoThresholdL, autoHint, resolveThresholds, DEFAULT_FILL_DRAIN_L, thresholdText, expectedOf, diffPct, isAbnormal, checkLimits,
+  autoThresholdL, autoHint, resolveThresholds, DEFAULT_FILL_DRAIN_L, thresholdText, expectedOf, diffPct, isAbnormal, checkLimits, noSensorError, NO_SENSOR_NEEDS_EXPECTED,
 } from './fuelLimits'
 
 describe('default threshold: 15 L for every vehicle (client, 2026-12-02)', () => {
@@ -65,5 +65,29 @@ describe('checkLimits (the form)', () => {
     expect(checkLimits({ fillThresholdL: '', expectedLPer100Km: '12,5' })).toEqual({ values: { fillThresholdL: null, expectedLPer100Km: 12.5 }, errors: {} })
     const r = checkLimits({ fillThresholdL: '0', drainThresholdL: 'x', tolerancePct: '201' })
     expect(Object.keys(r.errors).sort()).toEqual(['drainThresholdL', 'fillThresholdL', 'tolerancePct'])
+  })
+})
+
+describe('No fuel sensor (client, 2026-12-24)', () => {
+  it('expectedOf marks a flagged vehicle, and only with an expected value', () => {
+    expect(expectedOf({ expectedLPer100Km: 17, noFuelSensor: true })).toEqual({ lPer100: 17, tolerancePct: 20, limitLPer100: 20.4, noSensor: true })
+    expect(expectedOf({ expectedLPer100Km: 17, noFuelSensor: false })).not.toHaveProperty('noSensor')
+    expect(expectedOf({ noFuelSensor: true })).toBeNull()
+  })
+  it('the flag without an expected value is refused with a plain message', () => {
+    expect(noSensorError({ noFuelSensor: true, expectedLPer100Km: null })).toBe(NO_SENSOR_NEEDS_EXPECTED)
+    expect(noSensorError({ noFuelSensor: true })).toBe(NO_SENSOR_NEEDS_EXPECTED)
+    expect(noSensorError({ noFuelSensor: true, expectedLPer100Km: 17 })).toBeNull()
+    expect(noSensorError({ noFuelSensor: false, expectedLPer100Km: null })).toBeNull()
+    expect(NO_SENSOR_NEEDS_EXPECTED).toBe('Enter the expected L/100 km first: fuel is estimated from it.')
+  })
+  it('checkLimits: a true / false, checked against the expected value of the same form', () => {
+    expect(checkLimits({ noFuelSensor: true, expectedLPer100Km: '17' })).toEqual({ values: { noFuelSensor: true, expectedLPer100Km: 17 }, errors: {} })
+    expect(checkLimits({ noFuelSensor: true, expectedLPer100Km: '' }).errors).toEqual({ noFuelSensor: NO_SENSOR_NEEDS_EXPECTED })
+    expect(checkLimits({ noFuelSensor: true, expectedLPer100Km: 'abc' }).errors.noFuelSensor).toBe(NO_SENSOR_NEEDS_EXPECTED)
+    expect(checkLimits({ noFuelSensor: false, expectedLPer100Km: '' }).errors).toEqual({})
+    // The flag alone (a form that does not carry the expected value): the server checks the saved value.
+    expect(checkLimits({ noFuelSensor: true })).toEqual({ values: { noFuelSensor: true }, errors: {} })
+    expect(checkLimits({ tolerancePct: 10 }).values).toEqual({ tolerancePct: 10 })
   })
 })

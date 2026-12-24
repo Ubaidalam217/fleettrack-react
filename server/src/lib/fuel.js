@@ -20,7 +20,7 @@ import { cleanSeries, detectFuelEvents, fuelSummary, rawSummary, downsample, noR
 import { fuelOverTrip } from '../../../src/utils/tripFuel.js'
 import { detectFaultEpisodes, faultRange, faultValueText, faultSinceText } from '../../../src/utils/fuelFaults.js'
 import { vehicleLabel as vehicleLabelOf } from './vehicleLabel.js'
-import { resolveThresholds, expectedOf, autoThresholdL, LIMIT_FIELDS } from '../../../src/utils/fuelLimits.js'
+import { resolveThresholds, expectedOf, autoThresholdL, noSensorError, LIMIT_FIELDS } from '../../../src/utils/fuelLimits.js'
 
 export { readingLitres, rawToLitres, calibrationPort, canonicalPort, samePort }
 
@@ -50,6 +50,8 @@ export function limitsView(s, cal) {
     drainThresholdL: s?.drainThresholdL ?? null,
     expectedLPer100Km: s?.expectedLPer100Km ?? null,
     tolerancePct: s?.tolerancePct ?? null,
+    // "No fuel sensor" (client, 2026-12-24): the fuel is estimated from distance x expectedLPer100Km.
+    noFuelSensor: s?.noFuelSensor === true,
     updatedAt: s?.updatedAt ?? null,
     updatedByName: s?.updatedByName ?? null,
     autoL: autoThresholdL(cal?.tankCapacityL),
@@ -58,12 +60,14 @@ export function limitsView(s, cal) {
   }
 }
 
-const pickLimits = s => Object.fromEntries(LIMIT_FIELDS.map(f => [f, s?.[f] ?? null]))
+const pickLimits = s => ({ ...Object.fromEntries(LIMIT_FIELDS.map(f => [f, s?.[f] ?? null])), noFuelSensor: s?.noFuelSensor === true })
 
 /**
  * Save some limits on some vehicles (already scope-checked). `values` holds only the fields to
- * change (null = clear). Each vehicle whose values really change gets one history row with the
- * values before and after. Returns the saved rows.
+ * change (null = clear; `noFuelSensor` is true / false). Each vehicle whose values really change gets
+ * one history row with the values before and after. "No fuel sensor" without an expected L/100 km
+ * (the saved one or the one being set) is refused with a 400 and nothing is saved for any vehicle
+ * (client, 2026-12-24). Returns the saved rows.
  */
 export async function saveFuelLimits(vehicleIds, values, by) {
   return prisma.$transaction(async tx => {
@@ -72,6 +76,8 @@ export async function saveFuelLimits(vehicleIds, values, by) {
       const prev = await tx.vehicleFuelSetting.findUnique({ where: { vehicleId } })
       const before = pickLimits(prev)
       const after = { ...before, ...values }
+      const refused = noSensorError(after)
+      if (refused) throw badRequest(refused, { noFuelSensor: refused })
       if (prev && JSON.stringify(before) === JSON.stringify(after)) { out.push(prev); continue }
       const meta = { updatedById: by?.id ?? null, updatedByName: by?.name ?? null }
       const row = await tx.vehicleFuelSetting.upsert({

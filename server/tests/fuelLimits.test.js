@@ -89,6 +89,66 @@ describe('saving the limits', () => {
   })
 })
 
+describe('"No fuel sensor" (client, 2026-12-24)', () => {
+  it('is saved with an expected value, read back in the limits and the overview, and kept in the history', async () => {
+    const { v1 } = fx.vehicles
+    const res = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: 17, noFuelSensor: true })
+    expect(res.status).toBe(200)
+    expect(res.body.data[0].limits).toMatchObject({ noFuelSensor: true, expectedLPer100Km: 17, expected: { lPer100: 17, noSensor: true } })
+    expect((await prisma.vehicleFuelSetting.findUnique({ where: { vehicleId: v1.id } })).noFuelSensor).toBe(true)
+
+    // The change is kept with the flag before and after.
+    const one = await request(app).get(`/api/fuel/vehicles/${v1.id}`).set(auth(fx.tokens.bgUserA1a))
+    expect(one.body.data.limits.noFuelSensor).toBe(true)
+    expect(one.body.data.limitsHistory[0]).toMatchObject({ before: { noFuelSensor: false, expectedLPer100Km: null }, after: { noFuelSensor: true, expectedLPer100Km: 17 } })
+
+    // A vehicle with neither a calibration nor a reading is in the overview because of the flag.
+    const ov = await request(app).get('/api/fuel/overview').set(auth(fx.tokens.bgUserA1a))
+    expect(ov.body.data.find(o => o.vehicleId === v1.id).limits).toMatchObject({ noFuelSensor: true })
+
+    // Switching it off keeps the expected value and writes another history row.
+    const off = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], noFuelSensor: false })
+    expect(off.body.data[0].limits).toMatchObject({ noFuelSensor: false, expectedLPer100Km: 17 })
+    expect(off.body.data[0].limits.expected).not.toHaveProperty('noSensor')
+    expect(await prisma.vehicleFuelSettingChange.count({ where: { vehicleId: v1.id } })).toBe(2)
+    // The same again: no new row.
+    await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], noFuelSensor: false })
+    expect(await prisma.vehicleFuelSettingChange.count({ where: { vehicleId: v1.id } })).toBe(2)
+  })
+
+  it('is refused without an expected value (nothing saved, for any of the vehicles), and the expected value cannot be cleared under it', async () => {
+    const { v1, v2 } = fx.vehicles
+    const bad = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], noFuelSensor: true })
+    expect(bad.status).toBe(400)
+    expect(bad.body.error.message).toBe('Enter the expected L/100 km first: fuel is estimated from it.')
+    expect(bad.body.error.details).toEqual({ noFuelSensor: 'Enter the expected L/100 km first: fuel is estimated from it.' })
+    expect(await prisma.vehicleFuelSetting.count()).toBe(0)
+
+    // Two vehicles, one without an expected value: neither is saved.
+    await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: 17 })
+    const two = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id, v2.id], noFuelSensor: true })
+    expect(two.status).toBe(400)
+    expect((await prisma.vehicleFuelSetting.findUnique({ where: { vehicleId: v1.id } })).noFuelSensor).toBe(false)
+
+    // Clearing the expected value while the flag is on is refused too; blank in the same request as the flag also.
+    await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], noFuelSensor: true })
+    expect((await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: null })).status).toBe(400)
+    expect((await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: null, noFuelSensor: true })).status).toBe(400)
+    expect((await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: null, noFuelSensor: false })).status).toBe(200)
+    const notBool = await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], noFuelSensor: 'yes' })
+    expect(notBool.status).toBe(400)
+  })
+
+  it('the Fuel report lists a flagged vehicle with no calibration and no reading, with its expected value marked', async () => {
+    const { v1 } = fx.vehicles
+    await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: 17, noFuelSensor: true })
+    const q = `from=${new Date(NOW - 3600_000).toISOString()}&to=${new Date(NOW).toISOString()}`
+    const res = await request(app).get(`/api/fuel/report?${q}`).set(auth(fx.tokens.bgUserA1a))
+    const v = res.body.data.vehicles.find(x => x.vehicleId === v1.id)
+    expect(v).toMatchObject({ calibrated: false, events: [], limits: { expected: { lPer100: 17, noSensor: true } } })
+  })
+})
+
 describe('the Fuel report uses each vehicle’s own threshold', () => {
   // Both vehicles lose 8 L while parked; the default is 15 L whatever the tank (2026-12-02).
   const levels = [500, 500, 500, 492, 492, 492, 492]

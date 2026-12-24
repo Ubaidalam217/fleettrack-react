@@ -12,6 +12,14 @@
  *   Tolerance (%)           how far above expected is still normal; empty = 20 %.
  *   Empty expected          = no consumption check for that vehicle.
  *
+ *   No fuel sensor          (client, 2026-12-24: "a fuel consumption assumption like 17 L/100 km,
+ *                           then it shows the fuel consumption") a per-vehicle flag, `noFuelSensor`.
+ *                           A flagged vehicle with an expected L/100 km gets its litres ESTIMATED
+ *                           from distance x expected / 100 (utils/fuelEconomy.js) where a trip has
+ *                           no fuel figure, always marked "Estimated" and never judged. The flag
+ *                           means nothing without an expected value, so saving it without one is
+ *                           refused (noSensorError).
+ *
  * Which threshold wins, most specific first:
  *   1. the Fuel Report's "Threshold for all vehicles" when it is typed (one run, all vehicles);
  *   2. the vehicle's own value;
@@ -31,6 +39,10 @@ export const LIMIT_RANGES = Object.freeze({
   tolerancePct: [1, 200],
 })
 export const LIMIT_FIELDS = Object.freeze(Object.keys(LIMIT_RANGES))
+/** The on / off settings next to the numbers (not ranges). */
+export const LIMIT_FLAGS = Object.freeze(['noFuelSensor'])
+/** What the person is told when "No fuel sensor" is on without an expected L/100 km. */
+export const NO_SENSOR_NEEDS_EXPECTED = 'Enter the expected L/100 km first: fuel is estimated from it.'
 
 const fin = v => typeof v === 'number' && Number.isFinite(v)
 const pos = v => (fin(v) && v > 0 ? v : null)
@@ -95,14 +107,24 @@ export function thresholdText(t) {
 
 /**
  * The expected consumption of a vehicle, or null when none is set (no check).
- * @returns {null | { lPer100: number, tolerancePct: number, limitLPer100: number }}
+ * @returns {null | { lPer100: number, tolerancePct: number, limitLPer100: number, noSensor?: true }}
  *   limitLPer100: expected x (1 + tolerance), above it is abnormal
+ *   noSensor: only when the vehicle is flagged "No fuel sensor" (client, 2026-12-24): the
+ *   Fuel Economy figures estimate its trips' litres from lPer100 (utils/fuelEconomy.js)
  */
 export function expectedOf(setting) {
   const lPer100 = pos(setting?.expectedLPer100Km)
   if (!lPer100) return null
   const tolerancePct = pos(setting?.tolerancePct) ?? DEFAULT_TOLERANCE_PCT
-  return { lPer100, tolerancePct, limitLPer100: r1(lPer100 * (1 + tolerancePct / 100)) }
+  return { lPer100, tolerancePct, limitLPer100: r1(lPer100 * (1 + tolerancePct / 100)), ...(setting?.noFuelSensor === true ? { noSensor: true } : {}) }
+}
+
+/**
+ * "No fuel sensor" needs an expected L/100 km: the message when `limits` ({ noFuelSensor,
+ * expectedLPer100Km }, the values AFTER a change) has the flag on and no expected value, else null.
+ */
+export function noSensorError(limits) {
+  return limits?.noFuelSensor === true && !pos(limits?.expectedLPer100Km) ? NO_SENSOR_NEEDS_EXPECTED : null
 }
 
 /** Actual vs expected: difference in % (+25 = 25 % above), rounded to 0.1; null when either is missing. */
@@ -119,6 +141,8 @@ export function isAbnormal(lPer100, expected) {
 /**
  * Check one Limits form (strings or numbers): `{ values, errors }`; '' / null / undefined = empty (null).
  * Only the fields present in `input` are returned (an absent field = not changed).
+ * `noFuelSensor` is a true / false; with it on, an expected value that is in the same input must be set
+ * (the server checks the saved value again for a change of the flag alone).
  */
 export function checkLimits(input) {
   const values = {}
@@ -133,5 +157,8 @@ export function checkLimits(input) {
     else if (n < lo || n > hi) errors[f] = `${lo} – ${hi}`
     else values[f] = n
   }
+  if ('noFuelSensor' in (input ?? {})) values.noFuelSensor = input.noFuelSensor === true
+  if (values.noFuelSensor && 'expectedLPer100Km' in values && values.expectedLPer100Km === null) errors.noFuelSensor = NO_SENSOR_NEEDS_EXPECTED
+  else if (values.noFuelSensor && 'expectedLPer100Km' in errors) errors.noFuelSensor = NO_SENSOR_NEEDS_EXPECTED
   return { values, errors }
 }

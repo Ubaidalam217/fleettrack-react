@@ -507,12 +507,15 @@ model FuelCalibration {
 /// every upload, so these survive a new calibration. Empty values: AUTO threshold
 /// (15 L since 2026-12-02, DEFAULT_FILL_DRAIN_L), drain = fill, no consumption check, tolerance 20 %
 /// (src/utils/fuelLimits.js). Every change is kept in VehicleFuelSettingChange.
+/// noFuelSensor (client, 2026-12-24): the vehicle has no fuel sensor, so its trips' litres are
+/// ESTIMATED from distance x expectedLPer100Km / 100 and marked Estimated (needs expectedLPer100Km).
 model VehicleFuelSetting {
   vehicleId         String    @id
   fillThresholdL    Float?
   drainThresholdL   Float?
   expectedLPer100Km Float?
   tolerancePct      Float?
+  noFuelSensor      Boolean   @default(false)
   updatedAt         DateTime  @updatedAt
   updatedById       String?
   updatedByName     String?
