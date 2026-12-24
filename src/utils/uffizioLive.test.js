@@ -33,7 +33,7 @@ describe('uffizioToLive', () => {
   it('no calibration: no litres, the raw value on the card', () => {
     const v = uffizioToLive(row({ fuel: { port: 'P', raw: 3796, calibrated: false, litres: null } }), BASE, NOW)
     expect(v.fuelLevel).toBeNull()
-    expect(fuelText(v.uffizio.fuel)).toBe('Raw 3796 (not calibrated)')
+    expect(fuelText(v.uffizio.fuel)).toBe('3796 raw')
     expect(fuelText(row().fuel)).toBe('212.4 L of 400 L')
     expect(fuelText({ raw: 30022, calibrated: true, litres: null, flag: 'out_of_range' })).toBe('Out of range (raw 30022)')
     expect(fuelText(null)).toBeNull()

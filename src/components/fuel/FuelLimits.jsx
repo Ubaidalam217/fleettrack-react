@@ -10,6 +10,10 @@ import { autoHint, checkLimits, DEFAULT_FILL_DRAIN_L, DEFAULT_TOLERANCE_PCT, LIM
  * check). `FuelLimitsFields` is the four inputs, used by the calibration dialog; `FuelLimits`
  * is the block with its own Save, used in the vehicle's Fuel section (Vehicle information and
  * the Settings › Master › Fuel row). The rules are src/utils/fuelLimits.js.
+ *
+ * "No fuel sensor on this vehicle" (client, 2026-12-24) sits under the Expected field: it only
+ * means something with an expected L/100 km (the fuel is then estimated from distance x expected,
+ * marked Estimated), so ticking it without one is refused with a plain message, not saved quietly.
  */
 
 const CSS = `
@@ -22,6 +26,9 @@ const CSS = `
 .fl-in[aria-invalid="true"]{border-color:#dc2626}
 .fl-in:disabled{opacity:.7}
 .fl-err{font-size:11px;color:#dc2626;margin-top:3px}
+.fl-chk{display:flex;align-items:flex-start;gap:7px;font-size:12.5px;font-weight:650;color:var(--c-text1);cursor:pointer;line-height:1.35}
+.fl-chk input{accent-color:var(--ft-accent);margin-top:2px;flex-shrink:0}
+.fl-chk input:disabled{cursor:not-allowed}
 .fl-hint{font-size:11px;color:var(--c-text3);line-height:1.45;margin-top:8px}
 .fl-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px}
 .fl-btn{height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--ft-accent);background:var(--ft-accent);color:#fff;font-size:12px;font-weight:700;cursor:pointer}
@@ -38,8 +45,8 @@ const FIELDS = [
 ]
 
 const text = v => (v === null || v === undefined ? '' : String(v))
-/** The form values of a limits view. */
-export const limitsForm = l => Object.fromEntries(FIELDS.map(f => [f.key, text(l?.[f.key])]))
+/** The form values of a limits view (the numbers as text, "No fuel sensor" as a true / false). */
+export const limitsForm = l => ({ ...Object.fromEntries(FIELDS.map(f => [f.key, text(l?.[f.key])])), noFuelSensor: l?.noFuelSensor === true })
 
 /** The four inputs (controlled). `values` / `errors` keyed by field; onChange(key, value). */
 export function FuelLimitsFields({ values, errors = {}, onChange, disabled = false, idPrefix = 'fl', tankCapacityL = null }) {
@@ -59,6 +66,18 @@ export function FuelLimitsFields({ values, errors = {}, onChange, disabled = fal
           </div>
         ))}
       </div>
+      <div style={{ marginTop: 10 }}>
+        <label className="fl-chk" htmlFor={`${idPrefix}-noFuelSensor`}>
+          <input
+            id={`${idPrefix}-noFuelSensor`} type="checkbox" checked={values.noFuelSensor === true} disabled={disabled}
+            aria-invalid={!!errors.noFuelSensor || undefined} aria-describedby={`${idPrefix}-noFuelSensor-h`}
+            onChange={e => onChange('noFuelSensor', e.target.checked)}
+          />
+          <span>No fuel sensor on this vehicle</span>
+        </label>
+        <div className="fl-hint" id={`${idPrefix}-noFuelSensor-h`} style={{ marginTop: 3, marginLeft: 22 }}>Fuel is estimated from distance × expected L/100 km and marked Estimated.</div>
+        {errors.noFuelSensor && <div className="fl-err" role="alert" style={{ marginLeft: 22 }}>{errors.noFuelSensor}</div>}
+      </div>
       <div className="fl-hint">
         {autoHint(tankCapacityL)}. Drain empty = the same as fill. Expected empty = no consumption check; tolerance empty = {DEFAULT_TOLERANCE_PCT} %.
         {' '}Ranges: threshold {LIMIT_RANGES.fillThresholdL.join(' – ')} L, expected {LIMIT_RANGES.expectedLPer100Km.join(' – ')} L/100 km, tolerance {LIMIT_RANGES.tolerancePct.join(' – ')} %.
@@ -68,10 +87,14 @@ export function FuelLimitsFields({ values, errors = {}, onChange, disabled = fal
 }
 
 const when = iso => (iso ? new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
-const changeText = c => FIELDS
-  .filter(f => (c.before?.[f.key] ?? null) !== (c.after?.[f.key] ?? null))
-  .map(f => `${f.label.replace(/ \(.*\)$/, '')}: ${c.before?.[f.key] ?? 'empty'} → ${c.after?.[f.key] ?? 'empty'}`)
-  .join(', ')
+const onOff = v => (v === true ? 'on' : 'off')
+const changeText = c => [
+  ...FIELDS
+    .filter(f => (c.before?.[f.key] ?? null) !== (c.after?.[f.key] ?? null))
+    .map(f => `${f.label.replace(/ \(.*\)$/, '')}: ${c.before?.[f.key] ?? 'empty'} → ${c.after?.[f.key] ?? 'empty'}`),
+  // Rows from before 2026-12-24 do not have the flag: they read as off.
+  ...((c.before?.noFuelSensor === true) !== (c.after?.noFuelSensor === true) ? [`No fuel sensor: ${onOff(c.before?.noFuelSensor)} → ${onOff(c.after?.noFuelSensor)}`] : []),
+].join(', ')
 
 /**
  * The Limits block with its own Save.
@@ -113,6 +136,7 @@ export default function FuelLimits({ vehicleId, limits, history = [], tankCapaci
         <span className="fl-hint" style={{ marginTop: 0 }}>
           In use: {thresholdText(limits?.thresholds)}
           {limits?.expected ? ` · expected ${limits.expected.lPer100} L/100 km, abnormal above ${limits.expected.limitLPer100}` : ''}
+          {limits?.expected?.noSensor ? ' · no fuel sensor: fuel estimated from distance × expected' : ''}
           {limits?.updatedAt ? ` · changed ${when(limits.updatedAt)}${limits.updatedByName ? ` by ${limits.updatedByName}` : ''}` : ''}
         </span>
       </div>

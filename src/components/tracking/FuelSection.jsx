@@ -149,7 +149,9 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
               <span><b>{data.fault.text}</b><br />Not shown as litres and left out of fills, drains and consumption. Check the sensor or its calibration.</span>
             </div>
           )}
-          {data.ports.length === 0 ? (
+          {data.ports.length === 0 && data.limits?.expected?.noSensor ? (
+            <div className="vf-note">No fuel sensor on this vehicle: its fuel is estimated from distance × expected {data.limits.expected.lPer100} L/100 km and marked Estimated in the fuel reports.</div>
+          ) : data.ports.length === 0 ? (
             <div className="vf-note">No fuel reading in the last 7 days.{data.vehicle.dataSource === 'UFFIZIO' ? ' No fuel value has been received for this vehicle.' : ' A tracker is read once a fuel input is chosen with Calibrate (Input 1 / 2, CAN litres or CAN percent).'}</div>
           ) : (
             <div className="vf-grid">
@@ -170,10 +172,11 @@ export default function FuelSection({ vehicleId, vehicleName = '', hideEmpty = f
           <div className="vf-note" style={{ marginBottom: 4 }}>
             <b style={{ color: 'var(--c-text2)' }}>Calibration in use:</b> {calibrationText(cal)}
             {cal && <> · {cal.fileName ? `from ${cal.fileName}` : 'typed in'} · {when(cal.createdAt)}{cal.createdByName ? ` · ${cal.createdByName}` : ''}</>}
-            {!cal && ' — readings show raw until one is applied in Settings › Master › Fuel.'}
+            {!cal && !data.limits?.expected?.noSensor && ' — readings show the sensor’s raw value until one is applied in Settings › Master › Fuel.'}
           </div>
-          {(cal || data.limits?.updatedAt) && data.limits && (
-            // The vehicle's own fill / drain threshold and expected consumption (2026-11-30).
+          {(cal || data.limits?.updatedAt || (access.canWrite && owned)) && data.limits && (
+            // The vehicle's own fill / drain threshold and expected consumption (2026-11-30); also for a vehicle
+            // with no calibration, so "No fuel sensor" can be set on one that has none (2026-12-24).
             <FuelLimits
               vehicleId={vehicleId}
               limits={data.limits}

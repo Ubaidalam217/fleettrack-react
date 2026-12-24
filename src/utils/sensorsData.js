@@ -47,7 +47,7 @@ const counter = v => { const n = num(v); return n != null && n > 0 ? n : null }
  * its fuel over CAN, so the percent logic below showed nothing). `info` is
  * GET /api/fuel/series for today: { calibrated, calibration, latest, series,
  * events, summary }. Level in litres from the latest calibrated reading (the
- * raw value with a 'not calibrated' note when there is no table), consumed
+ * raw value with a 'raw sensor value' note when there is no table), consumed
  * today from the device's day counter when it has one, else from the series
  * (start + fills - drains - end), and the fills / drains of the Fuel report.
  * Null when the vehicle has no fuel configuration or reading.
@@ -74,7 +74,7 @@ function configuredFuel(messages, info, nowSec) {
   const events = info.calibrated ? info.events ?? [] : null
   return {
     levelUnit: litres != null || faulty ? 'L' : 'raw',
-    note: calibrated ? null : 'not calibrated',
+    note: calibrated ? null : 'raw sensor value',
     currentLevel: fresh ? value : null,
     lastLevel: !fresh ? value : null,
     lastLevelAt: !fresh && valueTs ? Math.floor(new Date(valueTs).getTime() / 1000) : null,

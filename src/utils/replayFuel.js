@@ -19,7 +19,7 @@ export function fuelFromServer(info) {
   return {
     source: 'fuel',
     unit: info.calibrated ? 'L' : 'raw',
-    note: info.calibrated ? null : 'not calibrated',
+    note: info.calibrated ? null : 'raw sensor value',
     series: info.series.filter(p => fin(p?.ts) && fin(p?.v)).map(p => ({ ts: p.ts, v: p.v })),
     events: info.calibrated ? (info.events ?? []).filter(e => e.kind === 'fill' || e.kind === 'drain') : [],
   }

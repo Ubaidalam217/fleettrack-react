@@ -25,6 +25,10 @@ import FuelSection, { calibrationText } from '../../components/tracking/FuelSect
  * / Voltage sheet or type the table, with the tank capacity and the reading
  * method, for one vehicle or many at once. A row opens the vehicle's fuel
  * sensor as last read and its calibration history.
+ *
+ * A vehicle with no calibration shows the sensor's raw value; the pill says so because the admin
+ * has an action to take (client, 2026-12-24: "Raw value — no calibration", no "not calibrated").
+ * A vehicle flagged "No fuel sensor" is listed too, with a pill that its fuel is estimated.
  */
 
 const CSS = `
@@ -87,11 +91,12 @@ export default function Fuel(props) {
       id: v.id, label: vehicleLabel(v) || v.imei || v.id, company: companyName(v.companyId),
       dataSource: v.dataSource, owned: v.owned !== false,
       calibration: o?.calibration ?? null, limits: o?.limits ?? null, ports: o?.ports ?? [], hasFuel: !!o?.ports?.length, fault: o?.fault ?? null,
+      noSensor: o?.limits?.noFuelSensor === true,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }).sort((a, b) => (b.hasFuel - a.hasFuel) || a.label.localeCompare(b.label)), [vehicles, byVehicle, companies])
-  const anyFuel = all.some(v => v.hasFuel || v.calibration)
-  const rows = all.filter(v => (!onlyFuel || !anyFuel || v.hasFuel || v.calibration)
+  const anyFuel = all.some(v => v.hasFuel || v.calibration || v.noSensor)
+  const rows = all.filter(v => (!onlyFuel || !anyFuel || v.hasFuel || v.calibration || v.noSensor)
     && (!q.trim() || `${v.label} ${v.company}`.toLowerCase().includes(q.trim().toLowerCase())))
   const knownPorts = [...new Set((overview ?? []).flatMap(o => o.ports.map(p => p.port)).filter(p => !['ain.1', 'ain.2', 'can', 'can.fuel.level', 'can.fuel.volume'].includes(p)))].sort()
   const writable = all.filter(v => v.owned)
@@ -128,7 +133,7 @@ export default function Fuel(props) {
             <div className="fu-bar">
               <div style={{ minWidth: 0, flex: '1 1 240px' }}>
                 <h2 id="fu-cal">Calibration</h2>
-                <p>Upload the Fuel Liter / Voltage sheet for one vehicle or many. Without a calibration a vehicle’s fuel shows as the raw sensor value.</p>
+                <p>Upload the Fuel Liter / Voltage sheet for one vehicle or many. Without a calibration a vehicle’s fuel shows as the raw sensor value. A vehicle with no fuel sensor can be set up under Limits in its row (No fuel sensor on this vehicle).</p>
               </div>
               <div className="fu-tools">
                 <div style={{ position: 'relative' }}>
@@ -181,13 +186,14 @@ export default function Fuel(props) {
                                   {p.noReadingSince && <div className="fu-sub">{lastRealText(p)}</div>}
                                   {v.fault && <div className="fu-fault" role="alert"><AlertTriangle size={12} aria-hidden="true" />{v.fault.text}</div>}
                                 </>
-                              ) : <span className="fu-sub">No reading in 7 days</span>}
+                              ) : <span className="fu-sub">{v.noSensor ? 'No fuel sensor' : 'No reading in 7 days'}</span>}
                             </td>
                             <td>
                               {v.calibration
                                 ? <><div>{calibrationText(v.calibration)}</div><div className="fu-sub">{v.calibration.fileName || 'typed in'}{v.calibration.createdByName ? ` · ${v.calibration.createdByName}` : ''}</div>
                                   {v.limits?.thresholds && <div className="fu-sub">Fill / drain at {thresholdText(v.limits.thresholds)}</div>}</>
-                                : pill('#d97706', 'Not calibrated')}
+                                : v.noSensor ? pill('#2563eb', 'No fuel sensor (estimated)')
+                                  : v.hasFuel ? pill('#d97706', 'Raw value — no calibration') : <span className="fu-sub">No fuel reading</span>}
                             </td>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               {access.canWrite && v.owned && (

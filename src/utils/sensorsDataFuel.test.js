@@ -38,10 +38,10 @@ describe('Fuel Monitoring from the fuel pipeline', () => {
     expect(f).toMatchObject({ levelUnit: 'L', currentLevel: 22, consumedToday: 8, fillEvents: 1, theftEvents: 2, note: null })
   })
 
-  it('shows the raw value and a not-calibrated note without a table, and a stale value as the last one', () => {
+  it('shows the raw value plainly (no "not calibrated") without a table, and a stale value as the last one', () => {
     const info = { calibration: null, calibrated: false, latest: { raw: 84, litres: null, ts: new Date((NOW - 7200) * 1000).toISOString() }, series: [{ ts: 1, v: 84 }], events: [], summary: { readings: 1 } }
     const f = computeSensors([], {}, info, NOW).fuel
-    expect(f).toMatchObject({ levelUnit: 'raw', note: 'not calibrated', currentLevel: null, lastLevel: 84, fillEvents: null })
+    expect(f).toMatchObject({ levelUnit: 'raw', note: 'raw sensor value', currentLevel: null, lastLevel: 84, fillEvents: null })
   })
 
   it('a faulty latest reading is never shown as a level: a warning and the last good level instead', () => {

@@ -28,7 +28,7 @@ describe('Fuel Level rows', () => {
   it('start, end, lowest, highest in litres, raw when not calibrated, a note why when odd', () => {
     const rows = levelRows([entry, raw, none])
     expect(rows[0]).toMatchObject({ vehicle: 'AB 1234', start: '60.0 L', end: '42.5 L', min: '30.0 L', max: '75.0 L', note: '1 faulty reading event: 2 readings left out' })
-    expect(rows[1]).toMatchObject({ start: '3,796', end: '3,500', note: 'Not calibrated: raw values' })
+    expect(rows[1]).toMatchObject({ start: '3,796', end: '3,500', note: 'Raw sensor values' })
     expect(rows[2]).toMatchObject({ start: '—', note: 'No readings' })
   })
 })

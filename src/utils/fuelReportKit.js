@@ -136,7 +136,7 @@ export const pdfColumns = cols => cols.map(c => ({ key: c.key, label: c.label, w
 export const val = (v, unit) => (v === null || v === undefined ? '—' : unit === 'L' ? fmtLitres(v) : fmtRaw(v))
 
 const noteOf = v => (!v.summary.readings && !v.faults?.length ? 'No readings'
-  : !v.calibrated ? 'Not calibrated: raw values'
+  : !v.calibrated ? 'Raw sensor values'
   : v.faults?.length ? `${v.faults.length} faulty reading event${v.faults.length === 1 ? '' : 's'}: ${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} left out`
   : v.outOfRange ? `${v.outOfRange} reading${v.outOfRange === 1 ? '' : 's'} outside the calibration left out` : '')
 

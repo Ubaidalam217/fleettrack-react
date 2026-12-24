@@ -6,7 +6,7 @@ describe('replay fuel', () => {
     const cal = fuelFromServer({ calibrated: true, series: [{ ts: 1000, v: 50 }, { ts: 2000, v: 20 }], events: [{ kind: 'drain', startTs: 1500, litres: 30, before: 50, after: 20 }] })
     expect(cal).toMatchObject({ unit: 'L', note: null, events: [{ kind: 'drain' }] })
     const raw = fuelFromServer({ calibrated: false, series: [{ ts: 1000, v: 84 }], events: [{ kind: 'fill' }] })
-    expect(raw).toMatchObject({ unit: 'raw', note: 'not calibrated', events: [] })
+    expect(raw).toMatchObject({ unit: 'raw', note: 'raw sensor value', events: [] })
     expect(fuelFromServer({ series: [] })).toBeNull()
     expect(fuelFromServer(null)).toBeNull()
   })

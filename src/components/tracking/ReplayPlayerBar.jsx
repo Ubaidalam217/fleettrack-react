@@ -282,9 +282,8 @@ export default function ReplayPlayerBar({
         <b style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{Math.round(current?.speed ?? 0)} km/h</b>
         <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtStamp(current?.ts)}</span>
         {fuelNow && (
-          <span className="rpb-fuelchip" title={fuel.note ? `Fuel ${fuel.note}` : 'Fuel at this moment'}>
-            <b>{fuel.unit === 'L' ? `${(Math.round(fuelNow.v * 10) / 10).toFixed(1)} L` : `raw ${Math.round(fuelNow.v * 10) / 10}`}</b>
-            {fuel.unit !== 'L' && <small>(not calibrated)</small>}
+          <span className="rpb-fuelchip" title={fuel.unit === 'L' ? 'Fuel at this moment' : 'Fuel at this moment (raw sensor value)'}>
+            <b>{fuel.unit === 'L' ? `${(Math.round(fuelNow.v * 10) / 10).toFixed(1)} L` : `${Math.round(fuelNow.v * 10) / 10} raw`}</b>
           </span>
         )}
         <span className="rpb-addr" title={address ?? undefined}>{address ? shortenAddress(address, 3) : ''}</span>

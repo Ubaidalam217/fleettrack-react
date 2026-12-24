@@ -54,7 +54,7 @@ export default function FuelLevelReport(props) {
     title, subtitle: 'FleetmaxX', filters: paperFilters.map(([k, v]) => [k, plain(v)]), printDate: report.printDate, systemName: 'FleetmaxX',
     reportSummary: summary, hiddenColumns: hiddenCols,
     figures: list.map(v => ({
-      heading: plain(`${v.label}${v.company ? ` - ${v.company}` : ''} - fuel level${v.calibrated ? ' (litres)' : ' (raw sensor value, not calibrated)'}`),
+      heading: plain(`${v.label}${v.company ? ` - ${v.company}` : ''} - fuel level${v.calibrated ? ' (litres)' : ' (raw sensor value)'}`),
       image: renderFuelChartPng({ series: v.series, events: eventsOf(v), bands: bandsOf(v), unit: v.unit }),
       format: 'jpeg',
       aspect: 420 / 1600,
@@ -117,7 +117,7 @@ export default function FuelLevelReport(props) {
                         {!v.calibrated && v.summary.readings > 0 && (
                           <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12, color: 'var(--c-text2)', padding: '7px 10px', borderRadius: 9, background: 'color-mix(in srgb, #d97706 10%, transparent)', marginBottom: 8 }}>
                             <Info size={14} aria-hidden="true" style={{ color: '#d97706', flexShrink: 0, marginTop: 1 }} />
-                            Not calibrated: the graph shows the sensor’s raw value. Apply a calibration in Settings › Master › Fuel.
+                            Showing the sensor’s raw value. Apply a calibration in Settings › Master › Fuel for litres.
                           </div>
                         )}
                         <FuelLineChart

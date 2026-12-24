@@ -137,11 +137,11 @@ export function mergeLive(flespi, uffizio) {
 /** Only the Flespi vehicles (reports, engines and anything that reads Flespi telemetry). */
 export const withoutUffizio = list => (list ?? []).filter(v => !isUffizioVehicle(v))
 
-/** "245.6 L" / "raw 3796" / null — the card's fuel line. */
+/** "245.6 L" / "3796 raw" / null — the card's fuel line (the raw value plainly, client, 2026-12-24). */
 export function fuelText(f) {
   if (!f) return null
   const l = fuelLitresOf(f)
   if (l !== null) return `${l.toFixed(1)} L${fin(f.tankCapacityL) && f.tankCapacityL > 0 ? ` of ${Math.round(f.tankCapacityL)} L` : ''}`
   if (f.calibrated && f.flag === 'out_of_range') return `Out of range (raw ${f.raw})`
-  return fin(f.raw) ? `Raw ${f.raw} (not calibrated)` : null
+  return fin(f.raw) ? `${f.raw} raw` : null
 }

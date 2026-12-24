@@ -11,11 +11,14 @@ export const fmtRaw = v => (v === null || v === undefined || !Number.isFinite(Nu
 /** 25 of a 45 L tank → "56% of the 45 L tank"; '' without a usable tank. */
 export const tankShareText = (litres, tank) => (Number(tank) > 0 && Number.isFinite(Number(litres)) ? `${Math.round((Number(litres) / Number(tank)) * 100)}% of the ${nf(tank, Number.isInteger(Number(tank)) ? 0 : 1)} L tank` : '')
 
-/** Why a reading has no litres, in plain words. */
+/**
+ * Why a reading has no litres, in plain words. A vehicle with no calibration just shows what the
+ * sensor sends (client, 2026-12-24: "show the value all the time, even raw"): no "not calibrated".
+ */
 export function flagText(flag) {
   switch (flag) {
     case 'out_of_range': return 'Outside the calibration — not converted'
-    case 'no_calibration': return 'Not calibrated — raw value'
+    case 'no_calibration': return 'Raw sensor value'
     case 'no_tank': return 'Tank capacity missing'
     case 'other_port': return 'Not the calibrated port'
     case 'clamped': return 'At the end of the table'

@@ -640,10 +640,10 @@ function sinceLabel(ts) {
   return s < 48 * 3600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`
 }
 
-/** "22 L", "22.0 L (not calibrated)" for a raw value, "40%" for the percent sensors. */
+/** "22 L", "255 raw" for a raw value (client, 2026-12-24: shown plainly), "40%" for the percent sensors. */
 function fuelLevelText(fuel, value) {
   if (fuel.levelUnit === 'L') return `${Number(value).toFixed(1)} L${fuel.tankL > 0 ? ` (${Math.round((Number(value) / fuel.tankL) * 100)}% of ${Number(fuel.tankL)} L)` : ''}`
-  if (fuel.levelUnit === 'raw') return `${Number(value)} raw (${fuel.note})`
+  if (fuel.levelUnit === 'raw') return `${Number(value)} raw`
   return `${value.toFixed(0)}%`
 }
 
@@ -740,7 +740,7 @@ function Sensors({ v }) {
               {fuel.faultText}. It is not shown as a level and is left out of fills, drains and consumption.
             </div>
           )}
-          {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Fuel is {fuel.note}. Set it up with Calibrate to get the tank level, alerts and the Fuel report.</div>}
+          {fuel.note && <div style={{ fontSize: 11.5, color: 'var(--c-text3)', margin: '6px 0 2px' }}>Showing the sensor’s {fuel.note}. Calibrate it to get litres, the tank level, alerts and the Fuel report.</div>}
           {actions}
         </Section>
       )}
