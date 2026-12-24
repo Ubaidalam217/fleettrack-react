@@ -46,6 +46,7 @@ import { validate } from '../middleware/validate.js'
 import { clampGrant } from '../lib/permissions.js'
 import { revokeGrant, revokeGrantsAround } from '../lib/flespiGrant.js'
 import { ERP_ROLES, erpModulesFor, isErpModule } from '../lib/erpModules.js'
+import { erpFlagAllowed } from '../lib/erpAccess.js'
 
 const router = Router()
 
@@ -60,7 +61,8 @@ const roleField = z.enum([
 /**
  * ERP access (routes/erpVerify.js). Optional on create and update; omitted means
  * "leave it as it is". SUPER_ADMIN only: any other role sending it gets a 403
- * (resolveErp), and only a Super Admin is ever shown it (withErp).
+ * (resolveErp), and only a Super Admin is ever shown it (withErp). Only a
+ * GGB_ADMIN account may have it on: switching it on for another role is a 400.
  */
 const erpField = z
   .object({
@@ -169,9 +171,19 @@ const USER_INCLUDE = {
  */
 function resolveErp(req) {
   const erp = req.body.erp
-  if (erp === undefined) return {}
+  // ERP access is for GGB accounts only (owner, 2026-12-24; lib/erpAccess.js).
+  // Any other role is written with the flag OFF on every save, whether or not
+  // the request touched it, so a role change away from GGB admin cannot leave
+  // a live flag behind.
+  const forcedOff = erpFlagAllowed(req.body.role) ? {} : { erpAccess: false }
+  if (erp === undefined) return forcedOff
   if (req.user.role !== ROLES.SUPER_ADMIN) {
     throw forbidden('Only a Super Admin can change ERP access')
+  }
+  if (erp.access && !erpFlagAllowed(req.body.role)) {
+    throw badRequest('ERP access is only for Group Global Admin accounts', {
+      'erp.access': 'Only a Group Global Admin account can open the ERP',
+    })
   }
   const role = erp.role ?? null
   if (erp.access && !role) {
@@ -181,7 +193,7 @@ function resolveErp(req) {
   if (erp.access && role === 'employee' && modules.length === 0) {
     throw badRequest('Choose at least one ERP module for an employee', { 'erp.modules': 'Choose at least one' })
   }
-  return { erpAccess: erp.access, erpRole: role, erpModules: modules }
+  return { erpAccess: erp.access, erpRole: role, erpModules: modules, ...forcedOff }
 }
 
 /** publicUser(), plus the ERP section for a Super Admin caller only. */

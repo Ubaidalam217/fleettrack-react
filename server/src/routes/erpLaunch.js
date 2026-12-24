@@ -14,7 +14,8 @@
  *      ticket used only if it is unused and unexpired, so a ticket opens the ERP
  *      once and a replay or a late one is refused. The account is checked again
  *      at that moment and the answer is the same shape as /verify, plus
- *      superAdmin (see lib/erpAccess.js).
+ *      superAdmin (see lib/erpAccess.js). Both carry `profile`: the GGB company
+ *      profile the ERP prints for the account (lib/ggbProfile.js), or null.
  *
  * Not under /api/erp/: the public FleetmaxX site closes that path in nginx
  * (the ERP's deploy/enable_fleetmax_login.sh), and the browser needs this one.
@@ -35,6 +36,7 @@ import prisma from '../prisma.js'
 import env from '../env.js'
 import { asyncHandler } from '../lib/http.js'
 import { erpIdentity, erpRefusal } from '../lib/erpAccess.js'
+import { erpProfileFor } from '../lib/ggbProfile.js'
 
 export const ERP_LAUNCH_TTL_MS = 60_000
 /** Tickets are kept this long after they expire (for the redeem's reason code), then deleted. */
@@ -163,7 +165,7 @@ export async function redeemHandler(req, res, next) {
         user: {
           select: {
             id: true, email: true, role: true, status: true, mustChangePassword: true,
-            shortName: true, erpAccess: true, erpRole: true, erpModules: true,
+            shortName: true, erpAccess: true, erpRole: true, erpModules: true, ggbId: true,
           },
         },
       },
@@ -177,8 +179,10 @@ export async function redeemHandler(req, res, next) {
     const refusal = erpRefusal(row?.user)
     if (refusal) return refuse(refusal, row?.user?.id)
 
+    // The GGB company profile the ERP prints for this account (null: its default).
+    const profile = await erpProfileFor(row.user)
     audit('erp_redeem', { result: 'ok', userId: row.user.id, ticketId: row.id, clientIp: erpClientIp(req) })
-    res.json(erpIdentity(row.user))
+    res.json(erpIdentity(row.user, profile))
   } catch (err) {
     next(err)
   }

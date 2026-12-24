@@ -68,28 +68,53 @@ describe('POST /api/erp-launch', () => {
       role: 'master_admin',
       modules: [],
       superAdmin: true,
+      // A Super Admin prints the ERP's own default company.
+      profile: null,
     })
   })
 
   it('gives an account with ERP access its own role and modules', async () => {
-    await grantErp('hassan@alhabtoorlog.ae', { modules: ['finance_invoices', 'dashboard', 'nope'] })
-    const res = await launch(app, 'bgUserA1a')
+    await grantErp('ggba@fleetmax.test', { modules: ['finance_invoices', 'dashboard', 'nope'] })
+    const res = await launch(app, 'ggbAdminA')
     expect(res.status).toBe(200)
     const r = await redeem(app, res.body.data.ticket)
     expect(r.status).toBe(200)
-    expect(r.body).toEqual({
+    expect(r.body).toMatchObject({
       ok: true,
-      email: 'hassan@alhabtoorlog.ae',
-      name: 'hassan@alhabtoorlog.ae',
+      email: 'ggba@fleetmax.test',
+      name: 'ggba@fleetmax.test',
       role: 'employee',
       modules: ['dashboard', 'finance_invoices'],
       superAdmin: false,
     })
+    // No profile saved yet: the GGB's own name, everything else blank, no images.
+    expect(r.body.profile).toMatchObject({
+      key: fx.ggbA.id, configured: false, legalName: 'Gulf Telematics', trn: null, bankIban: null, logo: null, stamp: null,
+    })
+  })
+
+  it('a BG user, Group admin or sub-user with a stored flag is still refused (GGB accounts only)', async () => {
+    for (const email of ['hassan@alhabtoorlog.ae', 'groupa1@fleetmax.test', 'dispatch@alhabtoorlog.ae']) await grantErp(email)
+    for (const who of ['bgUserA1a', 'groupAdminA1', 'subUserA1a']) {
+      const res = await launch(app, who)
+      expect(res.status, who).toBe(403)
+      expect(res.body.error.code).toBe('NO_ERP_ACCESS')
+    }
+    expect(await prisma.erpLaunchTicket.count()).toBe(0)
+  })
+
+  it('a ticket of an account demoted from GGB admin after the launch is refused at redeem', async () => {
+    await grantErp('ggba@fleetmax.test')
+    const { ticket } = (await launch(app, 'ggbAdminA')).body.data
+    await prisma.user.update({ where: { email: 'ggba@fleetmax.test' }, data: { role: 'BG_USER', ggbId: null, bgId: fx.bgA1a.id } })
+    const r = await redeem(app, ticket)
+    expect(r.status).toBe(401)
+    expect(r.body).toEqual({ ok: false })
   })
 
   it('an ERP master_admin set on a normal account is not a Super Admin', async () => {
-    await grantErp('hassan@alhabtoorlog.ae', { role: 'master_admin' })
-    const res = await launch(app, 'bgUserA1a')
+    await grantErp('ggba@fleetmax.test', { role: 'master_admin' })
+    const res = await launch(app, 'ggbAdminA')
     const r = await redeem(app, res.body.data.ticket)
     expect(r.body).toMatchObject({ ok: true, role: 'master_admin', modules: [], superAdmin: false })
   })
@@ -97,7 +122,7 @@ describe('POST /api/erp-launch', () => {
   it('refuses every account without ERP access with 403, and creates nothing', async () => {
     await grantErp('dispatch@alhabtoorlog.ae', { access: false })
     await prisma.user.update({ where: { email: 'y.kareem@emiratescold.ae' }, data: { erpAccess: true, erpRole: null } })
-    for (const who of ['ggbAdminA', 'groupAdminA1', 'bgUserA1a', 'bgUserB1a', 'subUserA1a']) {
+    for (const who of ['ggbAdminA', 'ggbAdminB', 'groupAdminA1', 'bgUserA1a', 'bgUserB1a', 'subUserA1a']) {
       const res = await launch(app, who)
       expect(res.status, who).toBe(403)
       expect(res.body.error).toEqual({ message: 'You do not have ERP access', code: 'NO_ERP_ACCESS' })
@@ -107,8 +132,11 @@ describe('POST /api/erp-launch', () => {
   })
 
   it('refuses an inactive account and one still on a handed-over password', async () => {
-    await grantErp('retired@alhabtoorlog.ae')
-    await grantErp('fresh@alhabtoorlog.ae')
+    // Made GGB admins first, so the refusal is the status / password, not the role.
+    for (const email of ['retired@alhabtoorlog.ae', 'fresh@alhabtoorlog.ae']) {
+      await prisma.user.update({ where: { email }, data: { role: 'GGB_ADMIN', bgId: null, ggbId: fx.ggbA.id } })
+      await grantErp(email)
+    }
     expect((await launch(app, 'inactiveUser')).status).toBe(403)
     expect((await launch(app, 'freshUser')).status).toBe(428)
     expect(await prisma.erpLaunchTicket.count()).toBe(0)
@@ -144,8 +172,8 @@ describe('POST /api/erp-launch', () => {
     expect((await launch(limited, 'superAdmin')).status).toBe(200)
     expect((await launch(limited, 'superAdmin')).status).toBe(200)
     expect((await launch(limited, 'superAdmin')).status).toBe(429)
-    await grantErp('hassan@alhabtoorlog.ae')
-    expect((await launch(limited, 'bgUserA1a')).status).toBe(200)
+    await grantErp('ggba@fleetmax.test')
+    expect((await launch(limited, 'ggbAdminA')).status).toBe(200)
   })
 
   it('deletes tickets that expired long ago when a new one is made', async () => {
@@ -189,7 +217,7 @@ describe('POST /api/erp/redeem', () => {
   })
 
   it('checks the account again at redeem time', async () => {
-    await grantErp('hassan@alhabtoorlog.ae')
+    await grantErp('ggba@fleetmax.test')
     const changes = [
       { erpAccess: false },
       { status: 'Inactive' },
@@ -198,11 +226,11 @@ describe('POST /api/erp/redeem', () => {
     ]
     for (const data of changes) {
       await prisma.user.update({
-        where: { email: 'hassan@alhabtoorlog.ae' },
+        where: { email: 'ggba@fleetmax.test' },
         data: { erpAccess: true, erpRole: 'employee', status: 'Active', mustChangePassword: false },
       })
-      const { ticket } = (await launch(app, 'bgUserA1a')).body.data
-      await prisma.user.update({ where: { email: 'hassan@alhabtoorlog.ae' }, data })
+      const { ticket } = (await launch(app, 'ggbAdminA')).body.data
+      await prisma.user.update({ where: { email: 'ggba@fleetmax.test' }, data })
       const r = await redeem(app, ticket)
       expect(r.status, JSON.stringify(data)).toBe(401)
       expect(r.body).toEqual({ ok: false })
@@ -210,9 +238,9 @@ describe('POST /api/erp/redeem', () => {
   })
 
   it('refuses a ticket whose account was deleted', async () => {
-    await grantErp('hassan@alhabtoorlog.ae')
-    const { ticket } = (await launch(app, 'bgUserA1a')).body.data
-    await prisma.user.delete({ where: { email: 'hassan@alhabtoorlog.ae' } })
+    await grantErp('ggba@fleetmax.test')
+    const { ticket } = (await launch(app, 'ggbAdminA')).body.data
+    await prisma.user.delete({ where: { email: 'ggba@fleetmax.test' } })
     expect((await redeem(app, ticket)).status).toBe(401)
   })
 
@@ -263,11 +291,13 @@ describe('POST /api/erp/redeem', () => {
 
 describe('erpAccess on the account\'s own session', () => {
   it('is true for a Super Admin and for an account with ERP access, false otherwise', async () => {
-    await grantErp('hassan@alhabtoorlog.ae')
+    await grantErp('ggba@fleetmax.test')
     const me = async who => (await request(app).get('/api/auth/me').set(auth(fx.tokens[who]))).body.user
+    // A flag stored on a non-GGB account (only possible by hand) reads as off.
+    await grantErp('hassan@alhabtoorlog.ae')
     expect((await me('superAdmin')).erpAccess).toBe(true)
-    expect((await me('bgUserA1a')).erpAccess).toBe(true)
-    for (const who of ['ggbAdminA', 'groupAdminA1', 'bgUserB1a', 'subUserA1a']) {
+    expect((await me('ggbAdminA')).erpAccess).toBe(true)
+    for (const who of ['ggbAdminB', 'groupAdminA1', 'bgUserA1a', 'bgUserB1a', 'subUserA1a']) {
       const u = await me(who)
       expect(u.erpAccess, who).toBe(false)
       // Only the flag: the role and modules stay with the Super Admin's forms.
@@ -277,8 +307,8 @@ describe('erpAccess on the account\'s own session', () => {
   })
 
   it('comes with the login answer, and access with no role counts as none', async () => {
-    await prisma.user.update({ where: { email: 'hassan@alhabtoorlog.ae' }, data: { erpAccess: true, erpRole: null } })
-    let res = await request(app).post('/api/auth/login').send({ email: 'hassan@alhabtoorlog.ae', password: TEST_PASSWORD })
+    await prisma.user.update({ where: { email: 'ggba@fleetmax.test' }, data: { erpAccess: true, erpRole: null } })
+    let res = await request(app).post('/api/auth/login').send({ email: 'ggba@fleetmax.test', password: TEST_PASSWORD })
     expect(res.status).toBe(200)
     expect(res.body.user.erpAccess).toBe(false)
     res = await request(app).post('/api/auth/login').send({ email: 'super@fleetmax.test', password: TEST_PASSWORD })
@@ -286,7 +316,7 @@ describe('erpAccess on the account\'s own session', () => {
   })
 
   it('is never on the users list, even for a Super Admin reading it', async () => {
-    await grantErp('hassan@alhabtoorlog.ae')
+    await grantErp('ggba@fleetmax.test')
     const list = await request(app).get('/api/users').set(auth(fx.tokens.superAdmin))
     for (const u of list.body.data) expect(u.erpAccess).toBeUndefined()
   })

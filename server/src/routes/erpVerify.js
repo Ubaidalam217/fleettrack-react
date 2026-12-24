@@ -44,6 +44,8 @@ import { hashPassword, verifyPassword } from '../lib/password.js'
 import { normalizeEmail } from '../lib/text.js'
 import { ERP_ROLES, erpModulesFor } from '../lib/erpModules.js'
 import { erpClientIp, redeemHandler } from './erpLaunch.js'
+import { erpFlagAllowed } from '../lib/erpAccess.js'
+import { erpProfileFor } from '../lib/ggbProfile.js'
 
 /** Shorter than this is treated as unset: a guessable token is no lock. */
 export const ERP_TOKEN_MIN_LENGTH = 32
@@ -187,6 +189,7 @@ export function createErpVerifyRouter({ limits } = {}) {
               select: {
                 email: true, passwordHash: true, status: true, mustChangePassword: true,
                 shortName: true, erpAccess: true, erpRole: true, erpModules: true,
+                role: true, ggbId: true,
               },
             })
           : null
@@ -202,6 +205,10 @@ export function createErpVerifyRouter({ limits } = {}) {
         else if (!user) reason = 'no_account'
         else if (!passwordOk) reason = 'bad_password'
         else if (user.status !== 'Active') reason = 'inactive'
+        // ERP access is for GGB accounts only (lib/erpAccess.js); a flag left on
+        // any other role is read as off. A Super Admin keeps today's rule here:
+        // its stored flag decides, as no form can set one.
+        else if (user.role !== 'SUPER_ADMIN' && !erpFlagAllowed(user.role)) reason = 'not_ggb'
         else if (user.erpAccess !== true) reason = 'no_erp_access'
         // A handed-over password (new account, or reset by an admin) is known to
         // whoever handed it over; it opens nothing in the ERP until changed.
@@ -213,12 +220,16 @@ export function createErpVerifyRouter({ limits } = {}) {
           return res.status(401).json(FAIL)
         }
 
+        res.set('Cache-Control', 'no-store')
         res.json({
           ok: true,
           email: user.email,
           name: user.shortName || user.email,
           role: user.erpRole,
           modules: erpModulesFor(user.erpRole, user.erpModules),
+          // The GGB company profile the ERP prints for this account, or null
+          // for its own default company (lib/ggbProfile.js).
+          profile: await erpProfileFor(user),
         })
       } catch (err) {
         next(err)

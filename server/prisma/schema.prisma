@@ -70,6 +70,75 @@ model Ggb {
   businessGroups BusinessGroup[]
   users          User[]
   logo           NodeLogo?
+  /// The company identity this GGB prints on its ERP documents (GgbProfile).
+  profile        GgbProfile?
+}
+
+/// The company identity one GGB prints on every ERP document (2026-12-24): the
+/// ERP's "Company Profile", moved here so each GGB has its own. Read and written
+/// by a Super Admin only (routes/ggbProfile.js); sent to the ERP inside the
+/// /api/erp/verify and /api/erp/redeem answers (lib/ggbProfile.js), which is the
+/// only way it reaches the ERP.
+///
+/// Every text column is optional and blank means "print nothing": the ERP's rule
+/// is to leave a field off a document rather than print something incorrect, so
+/// placeholders such as "to be provided" are never stored (lib/ggbProfile.js).
+///
+/// Three images, the logo, the stamp and the signature. The logo is a separate image from
+/// NodeLogo (the report-header logo). Both: PNG or JPEG only (never SVG),
+/// checked by their own first bytes, at most 512 KB and 4096 px a side. The
+/// *Sha256 columns let the ERP skip rewriting an unchanged image.
+model GgbProfile {
+  ggbId String @id
+
+  legalName         String?
+  legalForm         String?
+  addressLine1      String?
+  addressLine2      String?
+  city              String?
+  country           String?
+  trn               String?
+  bankName          String?
+  bankAccountNumber String?
+  bankSwift         String?
+  bankIban          String?
+  bankCurrency      String?
+  tel               String?
+  poBox             String?
+  email             String?
+  website           String?
+
+  logoMime   String?
+  logoData   Bytes?
+  logoWidth  Int?
+  logoHeight Int?
+  logoSha256 String?
+
+  /// The GGB's own rubber stamp, printed where an ERP document prints the
+  /// default company's stamp. Same rules as the logo. No stamp = none printed.
+  stampMime   String?
+  stampData   Bytes?
+  stampWidth  Int?
+  stampHeight Int?
+  stampSha256 String?
+
+  /// The authorised signatory's handwritten signature, printed above the
+  /// "For <legal name>" line. Same rules as the logo. None = none printed.
+  signatureMime   String?
+  signatureData   Bytes?
+  signatureWidth  Int?
+  signatureHeight Int?
+  signatureSha256 String?
+  /// Printed under the signature when set.
+  signatoryName  String?
+  signatoryTitle String?
+
+  updatedAt DateTime @updatedAt
+  /// Email of the Super Admin who saved it last. Text, not a relation: the
+  /// account may be deleted later and the profile must stay.
+  updatedBy String?
+
+  ggb Ggb @relation(fields: [ggbId], references: [id], onDelete: Cascade)
 }
 
 /// An optional tier between a GGB and its BGs. A BG with no Group is its own
@@ -594,7 +663,9 @@ model User {
   myAccount Json?
 
   // ── ERP sign-in (routes/erpVerify.js) ───────────────────────────────────
-  // Set by a Super Admin only (routes/users.js). The ERP asks FleetmaxX to
+  // Set by a Super Admin only, and only on a GGB_ADMIN account (2026-12-24,
+  // routes/users.js); on any other role it is forced off and read as off
+  // (lib/erpAccess.js). The ERP asks FleetmaxX to
   // check the password at each of its sign-ins and takes the role and modules
   // from here, so a change applies at the account's next ERP sign-in.
 

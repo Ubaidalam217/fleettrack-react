@@ -143,6 +143,9 @@ export function createApp({ erpVerifyLimits, erpLaunchLimits } = {}) {
   // A stop photo is up to 3 MB of image.
   app.use(['/api/journeys', '/api/route-templates', '/api/journey-templates', '/api/journey-addresses', '/api/route-optimization', '/api/public/journey'], express.json({ limit: '6mb' }))
   app.use(['/api/ggbs/:id/logo', '/api/groups/:id/logo', '/api/bgs/:id/logo', '/api/branches/:id/logo'], express.json({ limit: '8mb' }))
+  // A GGB's company profile for the ERP: text fields plus a logo, a stamp and a
+  // signature of at most 512 KB each (base64, lib/ggbProfile.js).
+  app.use('/api/ggbs/:id/profile', express.json({ limit: '2300kb' }))
   // The Flespi webhook: batches of device messages, so its own larger limit.
   // Mounted before the request log and before auth — it has its own token.
   app.use('/api/ingest', express.json({ limit: '20mb' }), ingestRoutes)

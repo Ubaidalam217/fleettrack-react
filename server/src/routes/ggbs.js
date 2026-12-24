@@ -14,6 +14,7 @@ import { optionalEmail, requiredText } from '../lib/fields.js'
 import { assertCanWrite, findScopedOrThrow, scopedWhere } from '../lib/scope.js'
 import { validate } from '../middleware/validate.js'
 import { logoRoutes } from './nodeLogos.js'
+import ggbProfileRoutes from './ggbProfile.js'
 import { revokeGrantsUnderGgb } from '../lib/flespiGrant.js'
 
 const router = Router()
@@ -98,5 +99,8 @@ router.delete(
 
 // The node's logo for report headers (routes/nodeLogos.js).
 router.use(logoRoutes('ggb'))
+
+// The company profile it prints in the ERP, Super Admin only (routes/ggbProfile.js).
+router.use(ggbProfileRoutes)
 
 export default router
