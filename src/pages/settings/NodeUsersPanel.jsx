@@ -16,7 +16,7 @@ import { sessionLevel, atLeast, openCount, ALL_SCREENS } from '../../data/screen
 import { handleApiError } from './pageChrome'
 import { IS_REAL } from '../../data/mode'
 import ErpAccessSection, { ErpBadge, useCanManageErp } from './ErpAccessSection'
-import { validateErp } from '../../data/erpModules'
+import { erpAllowedFor, validateErp } from '../../data/erpModules'
 
 /**
  * The login accounts that belong to one GGB, Group, BG or Branch, managed
@@ -101,7 +101,7 @@ function StatusPill({ status }) {
   )
 }
 
-function AccountRow({ title, sub, status, onEdit, onDelete, onPermissions, access, erp }) {
+function AccountRow({ title, sub, status, onEdit, onDelete, onPermissions, access, erp, role }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: '1px solid var(--c-border2)' }}>
       <div style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, var(--ft-accent) 14%, transparent)', color: 'var(--ft-accent)' }}>
@@ -111,7 +111,7 @@ function AccountRow({ title, sub, status, onEdit, onDelete, onPermissions, acces
         <div style={{ fontSize: 12.5, fontWeight: 650, color: 'var(--c-text1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
         {sub && <div style={{ fontSize: 11, color: 'var(--c-text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>}
       </div>
-      <ErpBadge erp={erp} />
+      <ErpBadge erp={erp} role={role} />
       <StatusPill status={status} />
       {onPermissions && (
         <button type="button" onClick={onPermissions} title="Permissions" aria-label={`Permissions for ${title}`}
@@ -293,7 +293,9 @@ function AccountForm({ draft, setDraft, onCancel, onSave, saving, errors }) {
           </div>
         </Field>
       </div>
+      {/* GGB admin accounts only (owner, 2026-12-24): renders nothing for a Group admin or BG user. */}
       <ErpAccessSection
+        role={draft.role ?? 'BG_USER'}
         value={draft.erp}
         onChange={erp => setDraft(d => ({ ...d, erp }))}
         errors={errors}
@@ -367,7 +369,7 @@ export default function NodeUsersPanel({ kind, node, bgId, roleKey, onClose, pus
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = 'Enter a valid email'
     else if (!draft.id && isLoginEmailTaken(email)) next.email = 'This email already has an account'
     if (draft.password && draft.password.length < 8) next.password = 'At least 8 characters'
-    if (canErp) Object.assign(next, validateErp(draft.erp))
+    if (canErp && erpAllowedFor(draft.role)) Object.assign(next, validateErp(draft.erp))
     if (Object.keys(next).length) { setErrors(next); return }
 
     const clean = { ...draft, email, shortName: (draft.shortName ?? '').trim(), mobile: (draft.mobile ?? '').trim() }
@@ -444,6 +446,7 @@ export default function NodeUsersPanel({ kind, node, bgId, roleKey, onClose, pus
                   status={a.status}
                   access={a.permissions}
                   erp={a.erp}
+                  role={isAdmin ? a.role : 'BG_USER'}
                   onEdit={mayEditOwn ? () => openEdit(a) : null}
                   onDelete={mayAddOwn ? () => setPending(a) : null}
                   onPermissions={mayEditOwn ? () => openPerms(a, isAdmin ? a.role : 'BG_USER', perms =>
@@ -472,6 +475,7 @@ export default function NodeUsersPanel({ kind, node, bgId, roleKey, onClose, pus
                   status={s.status}
                   access={s.permissions}
                   erp={s.erp}
+                  role="SUB_USER"
                   onEdit={mayEditSub ? () => editSub(s) : null}
                   onPermissions={mayEditSub ? () => openPerms(s, 'SUB_USER', perms =>
                     savePerms(() => updateSubuser(s.id, { ...s, permissions: perms }), s.email)) : null}

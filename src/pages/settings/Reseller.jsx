@@ -15,6 +15,7 @@ import PageNotice from './PageNotice'
 import NodeLogoField from './NodeLogoField'
 import { uploadStagedLogo } from './nodeLogo'
 import OrgTabs from './OrgTabs'
+import GgbProfileDialog, { CompanyProfileButton, useCanEditGgbProfile } from './GgbProfileDialog'
 import NodeUsersPanel, { UsersButton, useNodeUserCount, PermissionsButton, NodePermissionsDialog, useCanSetPermissions, NewNodeUsers, emptyNewUser, validateNewUsers, createNodeUsers, useMayAddNodeUsers } from './NodeUsersPanel'
 import NodeVehiclesPanel, { VehiclesButton, useNodeVehicleCount } from './NodeVehiclesPanel'
 import { useSession } from '../../data/session'
@@ -47,7 +48,11 @@ export default function Reseller(props) {
   const [vehiclesOf, setVehiclesOf] = useState(null)
   const [permsFor, setPermsFor] = useState(null)
   const mayPerms = useCanSetPermissions()
+  // The ERP company profile of a GGB: Super Admin only (GgbProfileDialog.jsx).
+  const mayProfile = useCanEditGgbProfile()
+  const [profileOf, setProfileOf] = useState(null)
   const showUsers = access.roleKey !== 'SUB_USER' && usersLevel(session.user, 'users') !== 'none'
+  const showManage = showUsers || mayProfile
 
   const [draft,   setDraft]   = useState(null)
   // A new node's logo, uploaded once the save has given it an id.
@@ -188,13 +193,14 @@ export default function Reseller(props) {
               </TableToolbar>
 
               <SettingsTable
-                columns={showUsers ? [...COLUMNS, {
+                columns={showManage ? [...COLUMNS, {
                   key: '__users', label: 'Manage',
                   render: row => (
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <UsersButton count={countUsers(row)} onClick={() => setUsersOf(row)} />
-                      <VehiclesButton count={countVehicles(row)} onClick={() => setVehiclesOf(row)} />
-                      {mayPerms && <PermissionsButton onClick={() => setPermsFor(row)} />}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {showUsers && <UsersButton count={countUsers(row)} onClick={() => setUsersOf(row)} />}
+                      {showUsers && <VehiclesButton count={countVehicles(row)} onClick={() => setVehiclesOf(row)} />}
+                      {showUsers && mayPerms && <PermissionsButton onClick={() => setPermsFor(row)} />}
+                      {mayProfile && <CompanyProfileButton onClick={() => setProfileOf(row)} />}
                     </div>
                   ),
                 }] : COLUMNS}
@@ -236,6 +242,10 @@ export default function Reseller(props) {
           onOpenUsers={() => { setUsersOf(permsFor); setPermsFor(null) }}
           onClose={() => setPermsFor(null)}
         />
+      )}
+
+      {profileOf && mayProfile && (
+        <GgbProfileDialog ggb={profileOf} push={push} onClose={() => setProfileOf(null)} />
       )}
 
       {vehiclesOf && (

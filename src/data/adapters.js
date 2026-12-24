@@ -283,7 +283,7 @@ export const user = {
     shortName: orNull(r.shortName),
     mobile: orNull(r.mobile),
     ...(r.permissions ? { screenAccess: r.permissions } : {}),
-    ...erpPayload(r),
+    ...erpPayload(r, 'BG_USER'),
   }),
   toApiUpdate: r => ({
     role: 'BG_USER',
@@ -292,7 +292,7 @@ export const user = {
     shortName: orNull(r.shortName),
     mobile: orNull(r.mobile),
     ...(r.permissions ? { screenAccess: r.permissions } : {}),
-    ...erpPayload(r),
+    ...erpPayload(r, 'BG_USER'),
   }),
 }
 
@@ -405,7 +405,7 @@ export const subuser = {
       passwordRecoveryEmail: orNull(r.passwordRecoveryEmail),
       selectionMode: r.selectionMode ?? 'object',
     },
-    ...erpPayload(r),
+    ...erpPayload(r, 'SUB_USER'),
   }),
 
   toApiCreate: r => ({

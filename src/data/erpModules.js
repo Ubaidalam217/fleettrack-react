@@ -124,10 +124,23 @@ export function erpToApi(erp) {
 }
 
 /**
- * The `erp` key for a create/update body: present only when the form holds an
- * ERP section (a Super Admin is editing), so nothing is ever sent for other roles.
+ * The one account role that may open the ERP (owner, 2026-12-24). The server
+ * enforces the same rule (server/src/lib/erpAccess.js); this only decides
+ * which forms show the section.
  */
-export const erpPayload = row => (row && row.erp ? { erp: erpToApi(row.erp) } : {})
+export const ERP_ACCESS_ROLE = 'GGB_ADMIN'
+export const erpAllowedFor = role => role === ERP_ACCESS_ROLE
+
+/**
+ * The `erp` key for a create/update body: present only when the form holds an
+ * ERP section (a Super Admin is editing) AND the account is a GGB admin, so
+ * nothing is ever sent for other roles (the server switches theirs off).
+ *
+ * @param {object} row
+ * @param {string} [role] the account's role; defaults to row.role
+ */
+export const erpPayload = (row, role = row?.role) =>
+  row && row.erp && erpAllowedFor(role) ? { erp: erpToApi(row.erp) } : {}
 
 const sortModules = list => {
   const held = new Set(Array.isArray(list) ? list : [])

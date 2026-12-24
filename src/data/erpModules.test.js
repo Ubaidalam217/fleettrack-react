@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ERP_MODULE_GROUPS, ERP_MODULE_KEYS, ERP_ROLE_OPTIONS, emptyErp, erpBadge, erpGroupState,
+  ERP_MODULE_GROUPS, ERP_MODULE_KEYS, ERP_ROLE_OPTIONS, emptyErp, erpAllowedFor, erpBadge, erpGroupState,
   erpPayload, erpToApi, erpToFe, toggleErpGroup, toggleErpModule, validateErp,
 } from './erpModules'
 import * as serverCopy from '../../server/src/lib/erpModules.js'
@@ -85,11 +85,17 @@ describe('ERP form logic', () => {
 })
 
 describe('ERP fields through the adapters', () => {
-  it('sends erp only when the form holds an ERP section', () => {
+  it('sends erp only when the form holds an ERP section, for a GGB admin account', () => {
     expect(erpPayload({})).toEqual({})
     expect(erpPayload({ erp: null })).toEqual({})
-    expect(erpPayload({ erp: { access: true, role: 'master_admin', modules: [] } }))
-      .toEqual({ erp: { access: true, role: 'master_admin', modules: [] } })
+    const erp = { access: true, role: 'master_admin', modules: [] }
+    expect(erpPayload({ erp }, 'GGB_ADMIN')).toEqual({ erp })
+    expect(erpPayload({ role: 'GGB_ADMIN', erp })).toEqual({ erp })
+    for (const role of ['SUPER_ADMIN', 'GROUP_ADMIN', 'BG_USER', 'SUB_USER', undefined]) {
+      expect(erpPayload({ erp }, role), String(role)).toEqual({})
+    }
+    expect(erpAllowedFor('GGB_ADMIN')).toBe(true)
+    expect(erpAllowedFor('BG_USER')).toBe(false)
   })
 
   it('a row read without ERP data (not a Super Admin) is saved without it', () => {
@@ -100,11 +106,13 @@ describe('ERP fields through the adapters', () => {
     expect(user.toApiCreate(fe)).not.toHaveProperty('erp')
   })
 
-  it('a Super Admin row round-trips its ERP access on every account kind', () => {
+  it('a Super Admin row round-trips its ERP access on a GGB admin only; other kinds never send it', () => {
     const erp = { access: true, role: 'employee', modules: ['activity'] }
     const base = { id: 'u1', email: 'a@b.ae', status: 'Active', erp }
-    expect(user.toApiUpdate(user.toFe({ ...base, role: 'BG_USER', scope: { bgId: 'bg1' } })).erp).toEqual(erp)
     expect(admin.toApiUpdate(admin.toFe({ ...base, role: 'GGB_ADMIN', scope: { ggbId: 'g1' } })).erp).toEqual(erp)
-    expect(subuser.toApiUpdate(subuser.toFe({ ...base, role: 'SUB_USER', scope: { bgId: 'bg1' } })).erp).toEqual(erp)
+    expect(admin.toApiUpdate(admin.toFe({ ...base, role: 'GROUP_ADMIN', scope: { groupId: 'gr1' } }))).not.toHaveProperty('erp')
+    expect(user.toApiUpdate(user.toFe({ ...base, role: 'BG_USER', scope: { bgId: 'bg1' } }))).not.toHaveProperty('erp')
+    expect(user.toApiCreate(user.toFe({ ...base, role: 'BG_USER', scope: { bgId: 'bg1' } }))).not.toHaveProperty('erp')
+    expect(subuser.toApiUpdate(subuser.toFe({ ...base, role: 'SUB_USER', scope: { bgId: 'bg1' } }))).not.toHaveProperty('erp')
   })
 })

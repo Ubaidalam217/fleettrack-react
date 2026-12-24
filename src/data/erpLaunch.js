@@ -20,10 +20,12 @@ export const ERP_TOO_MANY = 'Too many attempts. Try again in a minute.'
 /**
  * Show the entry? Only in real mode (the demo has no ERP behind it), and only
  * when the account's own session says so (erpAccess, worked out by the server:
- * a Super Admin always, anyone else when a Super Admin gave them ERP access).
+ * a Super Admin always, a Group Global Admin when a Super Admin gave it ERP
+ * access). Any other role never sees it, whatever the flag says (owner,
+ * 2026-12-24; the server reads a stray flag as off too).
  */
 export function showErpEntry({ isReal, user }) {
-  return isReal === true && user?.erpAccess === true
+  return isReal === true && user?.erpAccess === true && (user.role === 'SUPER_ADMIN' || user.role === 'GGB_ADMIN')
 }
 
 /** The message to show under the entry for a failed launch. */

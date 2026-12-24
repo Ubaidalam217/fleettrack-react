@@ -10,7 +10,13 @@ const OK_ACTION = 'https://erp.example.test/api/auth/fleetmax-sso'
 describe('showErpEntry', () => {
   it('shows the entry only in real mode, to an account whose own session says erpAccess', () => {
     expect(showErpEntry({ isReal: true, user: { role: 'SUPER_ADMIN', erpAccess: true } })).toBe(true)
-    expect(showErpEntry({ isReal: true, user: { role: 'BG_USER', erpAccess: true } })).toBe(true)
+    expect(showErpEntry({ isReal: true, user: { role: 'GGB_ADMIN', erpAccess: true } })).toBe(true)
+  })
+
+  it('hides it from every role but Super Admin and GGB admin, whatever the flag says', () => {
+    for (const role of ['GROUP_ADMIN', 'BG_USER', 'SUB_USER', undefined]) {
+      expect(showErpEntry({ isReal: true, user: { role, erpAccess: true } }), String(role)).toBe(false)
+    }
   })
 
   it('hides it from everyone else', () => {

@@ -4,7 +4,7 @@ import { inputStyle } from './formStyles'
 import { useSession } from '../../data/session'
 import { IS_REAL } from '../../data/mode'
 import {
-  ERP_MODULE_GROUPS, ERP_ROLE_OPTIONS, emptyErp, erpBadge, erpGroupState,
+  ERP_MODULE_GROUPS, ERP_ROLE_OPTIONS, emptyErp, erpAllowedFor, erpBadge, erpGroupState,
   toggleErpGroup, toggleErpModule,
 } from '../../data/erpModules'
 
@@ -15,6 +15,8 @@ import {
  * Super Admin only, on both sides: this section renders for nobody else, and
  * the server refuses the field from anybody else (routes/users.js). It only
  * exists against the real API; the ERP asks the server at its own sign-in.
+ * And only on a Group Global Admin account (owner, 2026-12-24): the BG user
+ * and sub-user forms never show it.
  */
 export function useCanManageErp() {
   const { user } = useSession()
@@ -45,10 +47,13 @@ function GroupCheckbox({ state, onChange, label }) {
  * @param {(erp) => void} onChange
  * @param {object} errors         form errors; reads 'erp.role' and 'erp.modules'
  * @param {boolean} [bare]        no heading or divider: the caller frames it
+ * @param {string} role           the account's role: the section exists for a
+ *                                Group Global Admin account only (owner,
+ *                                2026-12-24; the server refuses it for others)
  */
-export default function ErpAccessSection({ value, onChange, errors = {}, bare = false }) {
+export default function ErpAccessSection({ value, onChange, errors = {}, bare = false, role }) {
   const allowed = useCanManageErp()
-  if (!allowed) return null
+  if (!allowed || !erpAllowedFor(role)) return null
 
   const erp = value ?? emptyErp()
   const set = patch => onChange({ ...erp, ...patch })
@@ -154,8 +159,12 @@ export default function ErpAccessSection({ value, onChange, errors = {}, bare = 
   )
 }
 
-/** "ERP: on / off" for a list row. Renders nothing for a non-Super-Admin (no erp data). */
-export function ErpBadge({ erp }) {
+/**
+ * "ERP: on / off" for a list row. Renders nothing for a non-Super-Admin (no erp
+ * data), or for an account whose role cannot open the ERP when `role` is given.
+ */
+export function ErpBadge({ erp, role }) {
+  if (role !== undefined && !erpAllowedFor(role)) return null
   const b = erpBadge(erp)
   if (!b) return null
   return (
