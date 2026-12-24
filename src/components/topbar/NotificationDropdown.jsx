@@ -6,6 +6,7 @@ import { IS_REAL } from '../../data/mode'
 import { useAlertEvents, markAlertEventsRead, markAllAlertEventsRead } from '../../data/alertEvents'
 import { severityTone, alertTypeIcon } from '../alerts/alertStyle'
 import { eventVehicleName, eventDetail } from '../alerts/alertFormat'
+import { ticketPath } from '../../data/tickets'
 
 // ── Severity display config ────────────────────────────────────────────────
 const SEV = {
@@ -65,6 +66,8 @@ function serverItem(e) {
     message:     eventDetail(e),
     timestamp:   Date.parse(e.occurredAt),
     read:        !!e.readAt,
+    // A support-ticket notice carries its ticket; clicking it opens the ticket.
+    ticketId:    e.ticketId ?? null,
     vehicleName: eventVehicleName(e),
     tone:        { color: tone.color, bg: tone.bg, icon: <Icon size={13} strokeWidth={2.4} /> },
   }
@@ -75,7 +78,7 @@ function NotifItem({ item, onRead }) {
   const sev = item.tone || SEV[item.severity] || SEV.info
   return (
     <button
-      onClick={() => onRead(item.id)}
+      onClick={() => onRead(item.id, item)}
       style={{
         display: 'flex', alignItems: 'flex-start', gap: 10,
         width: '100%', padding: '10px 14px', textAlign: 'left',
@@ -197,9 +200,14 @@ export default function NotificationDropdown() {
   const unreadAlerts = IS_REAL ? server.unreadCount : local.unreadAlerts
   const { announcements, unreadAnnouncements } = local
 
-  const markRead = id => {
+  const markRead = (id, item) => {
     if (IS_REAL && tab === 'alerts') markAlertEventsRead([id])
     else local.markRead(id)
+    // A support-ticket notice opens its ticket.
+    if (item?.ticketId) {
+      setOpen(false)
+      navigate(ticketPath(item.ticketId))
+    }
   }
   const markAllRead = () => {
     if (IS_REAL && tab === 'alerts') markAllAlertEventsRead()

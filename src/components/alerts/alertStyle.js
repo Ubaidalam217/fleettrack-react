@@ -15,7 +15,7 @@ import {
   Gauge, Hourglass, LogIn, LogOut, MapPin, Power, PowerOff, WifiOff,
   Thermometer, Moon, IdCard, Bell, SlidersHorizontal, UserX, CircleGauge, Wrench, ChevronsDown, ChevronsUp,
   ShieldAlert, BatteryWarning, Siren, Activity, ServerCrash,
-  Route, Clock, Signal, Coffee, Truck, CircleStop, ShieldCheck, Ban, Fuel, TrendingUp, TriangleAlert,
+  Route, Clock, Signal, Coffee, Truck, CircleStop, ShieldCheck, Ban, Fuel, TrendingUp, TriangleAlert, MessageCircle,
 } from 'lucide-react'
 import { journeyAlertKind } from '../../utils/journeyAlertTypes'
 
@@ -59,6 +59,9 @@ export const ALERT_TYPE_ICON = {
   // Not rules: raised by the Device Data Monitor (server lib/dataMonitor.js), Super Admin only.
   data_overload:    Activity,
   request_overload: ServerCrash,
+  // A support ticket's notice, for the one account it concerns (server lib/tickets.js).
+  ticket_new:       MessageCircle,
+  ticket_update:    MessageCircle,
 }
 
 /** Journey alerts (type journey_<event>, server lib/journeys.js): one icon per kind. */

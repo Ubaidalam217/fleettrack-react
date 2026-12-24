@@ -30,14 +30,16 @@ export const atLeast = (level, need) => (RANK[level] ?? 3) >= RANK[need]
 /** Levels a screen of this kind offers. An approval right is off or on. */
 export const levelsFor = kind => (kind === 'page' ? LEVELS.slice(0, 2)
   : kind === 'approval' ? [LEVELS[0], { ...LEVELS[2], label: 'Can approve', short: 'Approve' }]
-    : LEVELS)
+    : kind === 'staff' ? [LEVELS[0], { ...LEVELS[2], label: 'Support staff', short: 'Staff' }]
+      : LEVELS)
 
 /**
  * Screens closed unless given (design §A.6): 'HSE must approve' only holds if
- * an account with no permission map cannot approve. Mirror of DENY_BY_DEFAULT
- * in server/src/lib/permissions.js.
+ * an account with no permission map cannot approve; support tickets are the
+ * same: nobody is support staff until a Super Admin says so. Mirror of
+ * DENY_BY_DEFAULT in server/src/lib/permissions.js.
  */
-export const DENY_BY_DEFAULT = new Set(['journey-approval'])
+export const DENY_BY_DEFAULT = new Set(['journey-approval', 'tickets'])
 
 /** The catalogue, grouped the way the permission editor shows it. */
 export const SCREEN_MODULES = [
@@ -82,6 +84,14 @@ export const SCREEN_MODULES = [
       { id: '/settings/expense',  label: 'Expense',            kind: 'data' },
       { id: '/settings/reminder-rule', label: 'Reminder Rule',  kind: 'data', hint: 'Also Mark done in Reminder Status' },
       { id: '/settings/fuel',     label: 'Fuel calibration',   kind: 'data', hint: 'Upload and edit fuel calibrations' },
+    ],
+  },
+  {
+    // Support tickets (client, 2026-12-24). Everybody raises and sees their own;
+    // this one makes an account support staff, who see every ticket.
+    id: 'support', label: 'Support',
+    screens: [
+      { id: 'tickets', label: 'Support tickets', kind: 'staff', hint: 'Off unless given. Support staff see every ticket, add staff-only notes and set the status and assignee.' },
     ],
   },
 ]

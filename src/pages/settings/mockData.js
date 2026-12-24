@@ -269,6 +269,8 @@ export function upgradeAlertType(type, settings = {}) {
 
 export function alertTypeLabel(value) {
   // Journey alerts (server type journey_<event>) have no rule behind them.
+  // A support ticket's notice (server type ticket_new / ticket_update) is no alert rule either.
+  if (value === 'ticket_new' || value === 'ticket_update') return 'Support ticket'
   return ALERT_TYPES.find(t => t.value === value)?.label || LEGACY_ALERT_TYPES[value]?.label || journeyAlertLabel(value) || '—'
 }
 

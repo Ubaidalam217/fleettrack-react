@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Check, CheckCheck, Clock, MapPin, Truck, User, Building2, BellRing, Timer, Flag } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Check, CheckCheck, Clock, MapPin, Truck, User, Building2, BellRing, Timer, Flag, MessageCircle } from 'lucide-react'
+import { ticketPath } from '../../data/tickets'
 import SeverityChip from '../../components/alerts/SeverityChip'
 import { severityTone, alertTypeIcon } from '../../components/alerts/alertStyle'
 import { uaeDateTime, relativeTime, eventVehicleName, eventDetail, mapsLink, endMapsLink, eventSpanText } from '../../components/alerts/alertFormat'
@@ -144,6 +145,15 @@ function EventRow({ event }) {
             >
               <Flag size={12} /> End on map
             </a>
+          )}
+          {event.ticketId && (
+            <Link
+              to={ticketPath(event.ticketId)}
+              onClick={() => markAlertEventsRead([event.id])}
+              style={{ ...meta, color: 'var(--ft-accent)', fontWeight: 600, textDecoration: 'none' }}
+            >
+              <MessageCircle size={12} /> Open ticket
+            </Link>
           )}
         </div>
       </div>

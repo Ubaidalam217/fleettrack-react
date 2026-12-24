@@ -68,6 +68,9 @@ import JourneyAlerts           from './pages/journeys/JourneyAlerts'
 import RouteOptimization       from './pages/journeys/RouteOptimization'
 import PublicJourney           from './pages/journeys/PublicJourney'
 import JourneyReport           from './pages/reports/JourneyReport'
+// Support tickets (client 2026-12-24)
+import TicketList              from './pages/support/TicketList'
+import TicketDetail            from './pages/support/TicketDetail'
 import PushPermissionModal from './components/PushPermissionModal'
 import ErrorBoundary       from './components/ErrorBoundary'
 import AuthGate            from './components/AuthGate'
@@ -314,6 +317,10 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/journeys/optimize"   element={guard(<RouteOptimization {...themeProps} />)} />
         <Route path="/journeys/:id"        element={guard(<JourneyDetail   {...themeProps} />)} />
         <Route path="/journeys/:id/edit"   element={guard(<JourneyForm     key="edit" {...themeProps} />)} />
+
+        {/* Support tickets (client 2026-12-24): the sidebar's Support entry. Open to every signed-in account. */}
+        <Route path="/support/tickets"     element={guard(<TicketList      {...themeProps} />)} />
+        <Route path="/support/tickets/:id" element={guard(<TicketDetail    {...themeProps} />)} />
 
         <Route path="*"               element={<Navigate to="/login" replace />} />
       </Routes>

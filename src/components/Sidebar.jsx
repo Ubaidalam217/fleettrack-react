@@ -2,12 +2,13 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, MapPin, BarChart2,
-  MessageCircle, Bell, Megaphone, ChevronDown,
+  Bell, Megaphone, ChevronDown,
   Route, Building2, Loader2,
 } from 'lucide-react'
 import { useCurrentUser, initials, firstName } from '../services/authUser'
 import SettingsMenu from './sidebar/SettingsMenu'
 import ReportsMenu from './sidebar/ReportsMenu'
+import SupportNavItem from './sidebar/SupportNavItem'
 import { ALL_REPORTS } from './sidebar/reportsNav'
 import { useCanOpen, useScreenLevel, atLeast } from '../data/screens'
 import { useSession } from '../data/session'
@@ -71,170 +72,6 @@ function loadCollapsed() {
   } catch {
     return new Set()
   }
-}
-
-// ── Support Modal ─────────────────────────────────────────────────────────
-function SupportModal({ onClose }) {
-  const [email,    setEmail]    = useState('')
-  const [message,  setMessage]  = useState('')
-  const [sending,  setSending]  = useState(false)
-  const [toastOn,  setToastOn]  = useState(false)
-
-  const handleSubmit = async e => {
-    e.preventDefault()
-    setSending(true)
-    await new Promise(r => setTimeout(r, 900))
-    setSending(false)
-    setToastOn(true)
-    setTimeout(() => { setToastOn(false); onClose() }, 2200)
-  }
-
-  return (
-    <>
-      {/* Backdrop */}
-      <div
-        style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.45)' }}
-        onClick={onClose}
-      />
-
-      {/* Panel */}
-      <div style={{
-        position: 'fixed', zIndex: 101,
-        top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
-        width: 'min(420px, calc(100vw - 32px))',
-        background: 'var(--c-card)',
-        border: '1px solid var(--c-border)',
-        borderRadius: 14,
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-        display: 'flex', flexDirection: 'column',
-        animation: 'scaleIn 0.18s ease',
-      }}>
-        {/* Header */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--c-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 8, background: 'color-mix(in srgb, var(--ft-accent) 10%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ft-accent)' }}>
-              <MessageCircle size={16} />
-            </div>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--c-text1)' }}>Contact Support</div>
-              <div style={{ fontSize: 11, color: 'var(--c-text3)' }}>Powered by Solves Inn</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text3)', padding: 4, borderRadius: 6, display: 'flex' }}
-            onMouseEnter={e => e.currentTarget.style.background = 'var(--c-hover)'}
-            onMouseLeave={e => e.currentTarget.style.background = 'none'}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} style={{ padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Company info */}
-          <div style={{ padding: '10px 12px', borderRadius: 8, background: 'color-mix(in srgb, var(--ft-accent) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--ft-accent) 15%, transparent)', fontSize: 12, color: 'var(--c-text2)' }}>
-            <strong style={{ color: 'var(--c-text1)' }}>Solves Inn</strong> provides 24/7 fleet support.
-            Average response time: <strong style={{ color: 'var(--ft-accent)' }}>under 2 hours</strong>.
-          </div>
-
-          {/* Email */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--c-text1)', marginBottom: 6 }}>
-              Your Email
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              required
-              placeholder="your@email.com"
-              style={{
-                width: '100%', boxSizing: 'border-box',
-                padding: '9px 12px', borderRadius: 8, outline: 'none',
-                border: '1px solid var(--c-border2)',
-                background: 'var(--c-input)', color: 'var(--c-text1)',
-                fontSize: 13,
-              }}
-              onFocus={e => e.target.style.borderColor = 'var(--ft-accent)'}
-              onBlur={e => e.target.style.borderColor = 'var(--c-border2)'}
-            />
-          </div>
-
-          {/* Message */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--c-text1)', marginBottom: 6 }}>
-              Message
-            </label>
-            <textarea
-              value={message}
-              onChange={e => setMessage(e.target.value)}
-              required
-              rows={4}
-              placeholder="Describe your issue or question..."
-              style={{
-                width: '100%', boxSizing: 'border-box',
-                padding: '9px 12px', borderRadius: 8, outline: 'none',
-                border: '1px solid var(--c-border2)',
-                background: 'var(--c-input)', color: 'var(--c-text1)',
-                fontSize: 13, resize: 'vertical', minHeight: 90, fontFamily: 'inherit',
-              }}
-              onFocus={e => e.target.style.borderColor = 'var(--ft-accent)'}
-              onBlur={e => e.target.style.borderColor = 'var(--c-border2)'}
-            />
-          </div>
-
-          {/* Submit */}
-          <button
-            type="submit"
-            disabled={sending}
-            style={{
-              padding: '10px 0', borderRadius: 8, border: 'none',
-              background: sending ? 'color-mix(in srgb, var(--ft-accent) 45%, #fff)' : 'var(--ft-accent)',
-              color: '#fff', fontWeight: 700, fontSize: 13,
-              cursor: sending ? 'not-allowed' : 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              transition: 'background 0.15s',
-            }}
-          >
-            {sending ? (
-              <>
-                <div style={{ width: 14, height: 14, border: '2px solid rgba(255,255,255,0.35)', borderTopColor: '#fff', borderRadius: '50%', animation: 'db-spin 0.7s linear infinite' }} />
-                Sending...
-              </>
-            ) : (
-              <>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                Submit Request
-              </>
-            )}
-          </button>
-        </form>
-      </div>
-
-      {/* Toast */}
-      {toastOn && (
-        <div style={{
-          position: 'fixed', bottom: 24, right: 24, zIndex: 200,
-          background: '#22c55e', color: '#fff',
-          borderRadius: 10, padding: '10px 18px',
-          display: 'flex', alignItems: 'center', gap: 8,
-          fontSize: 13, fontWeight: 600,
-          boxShadow: '0 6px 24px rgba(34,197,94,0.4)',
-          animation: 'fadeInUp 0.3s ease',
-        }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>
-          Support request sent!
-        </div>
-      )}
-
-      <style>{`
-        @keyframes db-spin { to { transform: rotate(360deg) } }
-      `}</style>
-    </>
-  )
 }
 
 // The CSS lives here rather than in index.css because every rule is scoped to
@@ -372,7 +209,6 @@ let savedNavScroll = 0
 
 export default function Sidebar({ sidebarOpen }) {
   const location = useLocation()
-  const [supportOpen, setSupportOpen] = useState(false)
   const [collapsed, setCollapsed]     = useState(loadCollapsed)
   const [autoOpen, setAutoOpen]       = useState(
     () => typeof window === 'undefined' || window.innerWidth >= DESKTOP_MIN
@@ -535,20 +371,12 @@ export default function Sidebar({ sidebarOpen }) {
               </div>
             </div>
 
-            <button
-              onClick={() => setSupportOpen(true)}
-              className="ft-sb-item"
-              style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', fontFamily: 'inherit' }}
-            >
-              <MessageCircle size={16} strokeWidth={1.9} style={{ flexShrink: 0 }} />
-              <span>Support</span>
-            </button>
+            {/* Support tickets (client, 2026-12-24); replaced a form that sent nothing. */}
+            <SupportNavItem />
           </div>
 
         </div>
       </aside>
-
-      {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
     </>
   )
 }
