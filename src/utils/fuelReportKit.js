@@ -7,12 +7,17 @@
  *   Fuel Level        per-vehicle summary (start, end, lowest, highest) + the level graph
  *   Fill & Drain      the events table (fills, drains, faulty readings) + the counts
  *   Fuel Consumption  per-vehicle litres used + the per-trip table
+ *
+ * Estimated litres (client, 2026-12-24): a vehicle marked "No fuel sensor" with an expected L/100 km
+ * (the report's `limits.expected.noSensor`) gets distance x expected / 100 for a trip with no fuel
+ * figure (utils/fuelEconomy.js estimatedFuel). Every such figure carries "est." IN THE CELL (not only
+ * in a column the user may hide), the Basis says "Estimated", and the vehicle's note says so.
  */
 
 import { fmtLitres, fmtRaw } from './fuelFormat.js'
 import { contextText } from './fuelEvents.js'
 import { thresholdText } from './fuelLimits.js'
-import { economyByDay } from './fuelEconomy.js'
+import { economyByDay, estimatedFuel, ESTIMATED_TEXT } from './fuelEconomy.js'
 
 export const UAE = 4 * 3600_000
 export const MAX_DAYS = 31
@@ -128,7 +133,11 @@ export const TRIP_COLUMNS = [
   { key: 'drains',    label: 'Drains',        width: '6%',  pdf: 6, align: 'right' },
   { key: 'basis',     label: 'Basis',         width: '8%',  pdf: 8 },
 ]
-export const BASIS_TEXT = { counter: 'Fuel counter', level: 'Level' }
+export const BASIS_TEXT = { counter: 'Fuel counter', level: 'Level', estimated: ESTIMATED_TEXT }
+/** "12.3 L" -> "12.3 L est." for an estimated figure; short enough for a narrow column and the PDF. */
+export const estTag = (text, estimated) => (estimated ? `${text} est.` : text)
+/** The expected value of a vehicle whose litres are estimated, else null (the vehicle's `limits` as the Fuel report sends them). */
+const estimateOf = v => (v?.limits?.expected?.noSensor ? v.limits.expected : null)
 /** The columns as a PDF / Excel table wants them. */
 export const pdfColumns = cols => cols.map(c => ({ key: c.key, label: c.label, width: c.pdf, align: c.align, ...(c.hrefKey ? { hrefKey: c.hrefKey } : {}) }))
 
@@ -215,27 +224,51 @@ export const faultCountOf = list => list.reduce((n, v) => n + (v.faults?.length 
 export function consumptionRows(list, tripsOf, { tripsLoading = false } = {}) {
   return list.map(v => {
     const t = tripsOf(v.vehicleId)
-    const total = economyByDay((t?.trips ?? []).filter(x => x.fuel), null).total
+    // A vehicle with no fuel sensor keeps its trips without a figure (they are estimated); any other drops them.
+    const expected = estimateOf(v)
+    const total = economyByDay(expected ? (t?.trips ?? []) : (t?.trips ?? []).filter(x => x.fuel), expected).total
     const note = t?.error ? `Trips could not be loaded: ${t.error}`
       : !t ? (tripsLoading ? 'Loading the trips…' : 'No trips')
       : !total.trips ? 'No trip with fuel data'
-      : total.faulty ? 'Faulty readings in a trip *' : ''
+      : total.faulty ? 'Faulty readings in a trip *'
+      : total.estimated ? 'Estimated from distance × expected L/100 km' : ''
     return {
       key: v.vehicleId, vehicle: v.label,
       trips: String(total.trips), distance: `${total.km.toFixed(1)} km`,
-      used: total.litres === null ? '—' : fmtLitres(total.litres),
-      per100: total.lPer100 === null ? '—' : total.lPer100.toFixed(1),
+      used: total.litres === null ? '—' : estTag(fmtLitres(total.litres), total.estimated),
+      per100: total.lPer100 === null ? '—' : estTag(total.lPer100.toFixed(1), total.estimated),
       period: v.calibrated ? val(v.summary.used, 'L') : '—',
       note,
     }
   })
 }
 
-/** Fuel Consumption: every trip with its fuel, by start time. `placeOf(lat, lng)` gives the place text. */
+/**
+ * Fuel Consumption: every trip with its fuel, by start time. `placeOf(lat, lng)` gives the place text.
+ * A trip of a "No fuel sensor" vehicle with no figure of its own is listed with its ESTIMATED litres
+ * (est. in the cells, Basis "Estimated"); no start / end level, fills or drains are made up for it.
+ */
 export function tripRows(list, tripsOf, placeOf) {
-  return list.flatMap(v => (tripsOf(v.vehicleId)?.trips ?? []).filter(t => t.fuel).map(t => {
-    const f = t.fuel
+  return list.flatMap(v => (tripsOf(v.vehicleId)?.trips ?? []).map(t => {
+    const est = t.fuel ? null : estimatedFuel(t, estimateOf(v))
+    if (!t.fuel && !est) return null
     const L = x => (x == null ? '—' : fmtLitres(x))
+    if (est) {
+      return {
+        key: `${v.vehicleId}-t${t.startTs}`,
+        vehicle: v.label,
+        tStart: fmtTime(t.startTs * 1000), tEnd: fmtTime(t.endTs * 1000),
+        from: placeOf(t.startLat, t.startLng), to: placeOf(t.endLat, t.endLng),
+        distance: `${t.distanceKm.toFixed(1)} km`,
+        fuelStart: '—', fuelEnd: '—',
+        consumed: estTag(fmtLitres(est.consumedL), true),
+        per100: est.lPer100 == null ? '—' : estTag(est.lPer100.toFixed(1), true),
+        fills: '—', drains: '—',
+        basis: BASIS_TEXT.estimated,
+        ts: t.startTs,
+      }
+    }
+    const f = t.fuel
     return {
       key: `${v.vehicleId}-t${t.startTs}`,
       vehicle: v.label,
@@ -250,5 +283,5 @@ export function tripRows(list, tripsOf, placeOf) {
       basis: `${BASIS_TEXT[f.source]}${f.faulty ? ', faulty reading' : ''}`,
       ts: t.startTs,
     }
-  })).sort((a, b) => a.ts - b.ts)
+  }).filter(Boolean)).sort((a, b) => a.ts - b.ts)
 }

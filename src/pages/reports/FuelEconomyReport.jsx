@@ -18,6 +18,7 @@ import { formatPrintDate } from '../../utils/movementReport'
 import { exportGeoZonePdf, exportGeoZoneExcel } from '../../utils/geoZoneExport'
 import { fmtLitres } from '../../utils/fuelFormat'
 import { economyByDay, abnormalOf, STATUS_LABEL, MIN_TRIP_KM_FOR_ABNORMAL } from '../../utils/fuelEconomy'
+import { estTag } from '../../utils/fuelReportKit'
 import { DEFAULT_TOLERANCE_PCT } from '../../utils/fuelLimits'
 import { uffizioNotes } from '../../utils/uffizioReports'
 import UffizioFootnote from '../../components/reports/UffizioFootnote'
@@ -36,6 +37,11 @@ import { useTripFuel } from '../../hooks/useTripFuel'
  *
  *   variant 'economy'   every day: distance, litres, L/100 km, km/L, expected, difference, status
  *   variant 'abnormal'  only the days and trips above expected x (1 + tolerance)
+ *
+ * Estimated litres (client, 2026-12-24): a vehicle marked "No fuel sensor" with an expected value gets
+ * distance x expected / 100 for the trips with no fuel figure (utils/fuelEconomy.js). Such a day or
+ * total says "Estimated" in the Status column (screen, PDF and Excel), its litres and L/100 km carry
+ * "est.", it is never judged above / normal, and it is left out of the abnormal lists.
  *
  * Screen, PDF and Excel on the Movement paper with the account logo (the export helper and
  * PaperTable draw it).
@@ -103,7 +109,7 @@ const ABN_TRIP_COLUMNS = [
   { key: 'excess',   label: 'Excess',        width: '9%',  pdf: 9, align: 'right' },
 ]
 
-const STATUS_COLOR = { normal: '#15803d', above: '#dc2626', missing: '#b45309', faulty: '#9f1239' }
+const STATUS_COLOR = { normal: '#15803d', above: '#dc2626', missing: '#b45309', faulty: '#9f1239', estimated: '#2563eb' }
 const num = (v, d = 1) => (v === null || v === undefined ? '-' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }))
 const pct = v => (v === null || v === undefined ? '-' : `${v > 0 ? '+' : ''}${num(v)} %`)
 const chip = s => (s ? (
@@ -159,10 +165,11 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
       // Each vehicle's calibration and Limits (expected L/100 km, tolerance).
       const overview = await fetchFuelOverview()
       const byId = new Map((overview ?? []).map(o => [String(o.vehicleId), o]))
-      const pool = vehicles.filter(v => (allSelected ? byId.get(v.id)?.calibration : selectedIds.includes(v.id)))
+      // "All fuel vehicles": the ones with a calibration, and the ones marked "No fuel sensor" (their litres are estimated).
+      const pool = vehicles.filter(v => (allSelected ? (byId.get(v.id)?.calibration || byId.get(v.id)?.limits?.noFuelSensor) : selectedIds.includes(v.id)))
       const list = pool.slice(0, MAX_VEHICLES).map(v => {
         const o = byId.get(v.id)
-        return { vehicleId: v.id, label: v.label, company: v.company, uffizio: v.uffizio, calibrated: !!o?.calibration, expected: o?.limits?.expected ?? null, hasDevice: deviceOf(v.id) != null }
+        return { vehicleId: v.id, label: v.label, company: v.company, uffizio: v.uffizio, calibrated: !!o?.calibration, expected: o?.limits?.expected ?? null, noSensor: !!o?.limits?.expected?.noSensor, hasDevice: deviceOf(v.id) != null }
       })
       setReport({
         vehicles: list, cut: Math.max(0, pool.length - MAX_VEHICLES),
@@ -196,11 +203,11 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
   })
   const economyGroups = economy.map(({ v, days, total }) => {
     const note = statusOf(v)
-    const head = `${v.label}${v.company ? `   ·   ${v.company}` : ''}   ·   ${v.expected ? `expected ${num(v.expected.lPer100)} L/100 km, abnormal above ${num(v.expected.limitLPer100)} (+${num(v.expected.tolerancePct, 0)} %)` : 'no expected consumption set'}${!v.calibrated ? '   ·   no fuel calibration' : ''}`
+    const head = `${v.label}${v.company ? `   ·   ${v.company}` : ''}   ·   ${v.expected ? `expected ${num(v.expected.lPer100)} L/100 km, abnormal above ${num(v.expected.limitLPer100)} (+${num(v.expected.tolerancePct, 0)} %)` : 'no expected consumption set'}${v.noSensor ? '   ·   no fuel sensor: litres estimated from distance' : !v.calibrated ? '   ·   no fuel calibration' : ''}`
     const row = (key, d, strong = false) => ({
       key, strong,
-      day: strong ? 'Total' : fmtDay(d.day), trips: String(d.trips), km: num(d.km), litres: d.litres === null ? '-' : num(d.litres),
-      lPer100: num(d.lPer100), kmPerL: num(d.kmPerL, 2), expected: expectedText(v.expected), diff: pct(d.diffPct),
+      day: strong ? 'Total' : fmtDay(d.day), trips: String(d.trips), km: num(d.km), litres: d.litres === null ? '-' : estTag(num(d.litres), d.estimated),
+      lPer100: d.lPer100 === null ? '-' : estTag(num(d.lPer100), d.estimated), kmPerL: d.kmPerL === null ? '-' : estTag(num(d.kmPerL, 2), d.estimated), expected: expectedText(v.expected), diff: pct(d.diffPct),
       status: chip(d.status), statusText: d.status ? STATUS_LABEL[d.status] : '-',
     })
     // A vehicle with nothing to show says why, across the row (a band, not a squeezed Date cell).
@@ -208,7 +215,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
     const rows = note && !days.length
       ? [band(note)]
       : [...days.map(d => row(`${v.vehicleId}-${d.day}`, d)), ...(days.length ? [row(`${v.vehicleId}-total`, total, true)] : [])]
-    if (!rows.length) rows.push(band(v.calibrated ? 'No trips in this period.' : 'No fuel data for this vehicle.'))
+    if (!rows.length) rows.push(band(v.calibrated || v.noSensor ? 'No trips in this period.' : 'No fuel data for this vehicle.'))
     return { key: v.vehicleId, label: head, rows, total: false }
   })
 
@@ -223,6 +230,9 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
     km: num(r.km), litres: num(r.litres), actual: num(r.lPer100), expected: num(v.expected.lPer100), limit: num(v.expected.limitLPer100), excess: pct(r.excessPct),
   })))
   const withoutExpected = list.filter(v => !v.expected)
+  // Estimated fuel is never checked (an estimate equals the expected value), so these vehicles are named, not silently skipped.
+  const estimatedOnly = list.filter(v => v.noSensor)
+  const anyEstimated = economy.some(e => e.total.estimated)
   // Never a quiet "nothing abnormal" for a vehicle whose trips could not be read.
   const notLoaded = list.filter(v => v.expected && (!v.hasDevice || tripFuel.byVehicle.get(v.vehicleId)?.error))
 
@@ -239,18 +249,20 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
         { label: 'Abnormal days', value: String(abnDayRows.length) },
         { label: `Abnormal trips (${MIN_TRIP_KM_FOR_ABNORMAL} km or more)`, value: String(abnTripRows.length) },
         ...(withoutExpected.length ? [{ label: 'Without an expected value (not checked)', value: withoutExpected.map(v => v.label).join(', ') }] : []),
+        ...(estimatedOnly.length ? [{ label: 'Estimated fuel, no fuel sensor (not checked)', value: estimatedOnly.map(v => v.label).join(', ') }] : []),
         ...(notLoaded.length ? [{ label: 'Trips could not be loaded (not checked)', value: notLoaded.map(v => v.label).join(', ') }] : []),
       ]
     : [
         { label: 'Vehicles', value: String(list.length) },
         { label: 'Distance', value: `${num(totals.km)} km` },
-        { label: 'Litres', value: fmtLitres(totals.litres) },
+        { label: 'Litres', value: `${fmtLitres(totals.litres)}${anyEstimated ? ' (includes Estimated)' : ''}` },
       ]
   const uffizioPresent = list.some(v => v.uffizio)
   const notes = [
     ...uffizioNotes({ present: uffizioPresent }),
     'L/100 km is worked out over the trips that have a fuel figure; under 1 km a day shows "-". Litres: the vehicle\'s fuel counter where it has one, else fuel at start + fills - drains - fuel at end.',
     `Status: Above expected = more than the expected L/100 km plus its tolerance (default ${DEFAULT_TOLERANCE_PCT} %). Expected values are set per vehicle in Settings > Master > Fuel > Limits.`,
+    ...(anyEstimated || estimatedOnly.length ? ['Estimated (est.): the vehicle has no fuel sensor, so its litres are the distance x its expected L/100 km. They are not measured and are never compared with the expected value or listed as abnormal.'] : []),
   ]
 
   const exportOpts = () => ({
@@ -331,7 +343,7 @@ export default function FuelEconomyReport({ variant = 'economy', ...props }) {
                 </div>
               </div>
               {!list.length ? (
-                <div style={{ ...CARD_SURFACE, padding: 24, fontSize: 13, color: 'var(--c-text2)' }}>No fuel vehicle in this selection. A vehicle counts once it has a fuel calibration (Settings › Master › Fuel).</div>
+                <div style={{ ...CARD_SURFACE, padding: 24, fontSize: 13, color: 'var(--c-text2)' }}>No fuel vehicle in this selection. A vehicle counts once it has a fuel calibration or is marked No fuel sensor (Settings › Master › Fuel).</div>
               ) : abnormal ? (
                 <div style={{ display: 'grid', gap: 18 }}>
                   <PaperTable

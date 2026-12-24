@@ -82,6 +82,8 @@ export function useFuelReport({ trips = false, places = null, push }) {
         vehicleIds: allSelected ? null : selectedIds,
         threshold: thresholdNum ?? undefined,
         allowance: allowanceNum,
+        // Fuel Consumption also lists the vehicles with no fuel sensor (their litres are estimated).
+        estimated: trips,
       })
       setReport({ ...d, fromMs: dayStartMs(from), toMs: Math.min(Date.now(), dayStartMs(to) + 86400_000 - 1), printDate: formatPrintDate(), range: { from, to }, thresholdL: thresholdNum, allowanceLph: allowanceNum })
     } catch (err) {

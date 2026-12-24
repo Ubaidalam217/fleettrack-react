@@ -77,6 +77,38 @@ describe('Fuel Consumption rows', () => {
   })
 })
 
+describe('Fuel Consumption: a vehicle with no fuel sensor (client, 2026-12-24)', () => {
+  const trip = (startTs, km, fuel) => ({ startTs, endTs: startTs + 1800, distanceKm: km, startLat: 24.1, startLng: 54.1, endLat: null, endLng: null, fuel })
+  const f = (consumedL, extra = {}) => ({ startL: 60, endL: 50, fills: 0, drains: 0, refillL: 0, drainL: 0, consumedL, source: 'level', lPer100: Math.round(consumedL / 0.5) / 10, faulty: false, ...extra })
+  const noSensor = { vehicleId: 'n1', label: 'NS 17', calibrated: false, unit: 'raw', summary: { readings: 0, fills: 0, drains: 0 }, events: [], faults: [], series: [], limits: { expected: { lPer100: 17, tolerancePct: 20, limitLPer100: 20.4, noSensor: true } } }
+  const withSensorGap = { ...entry, limits: { expected: { lPer100: 17, tolerancePct: 20, limitLPer100: 20.4 } } } // expected, but NOT flagged
+  const trips = [trip(1_000_000, 100, null), trip(1_010_000, 50, null)]
+  const tripsOf = () => ({ trips })
+
+  it('per vehicle: the estimated litres and L/100 km say "est." in the cell, and the note says why', () => {
+    const [r] = consumptionRows([noSensor], tripsOf)
+    expect(r).toMatchObject({ trips: '2', distance: '150.0 km', used: '25.5 L est.', per100: '17.0 est.', note: 'Estimated from distance × expected L/100 km' })
+  })
+  it('per trip: estimated litres, no made-up levels, fills or drains; Basis "Estimated"', () => {
+    const rows = tripRows([noSensor], tripsOf, () => '—')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ distance: '100.0 km', consumed: '17.0 L est.', per100: '17.0 est.', fuelStart: '—', fuelEnd: '—', fills: '—', drains: '—', basis: 'Estimated' })
+    expect(rows[1]).toMatchObject({ consumed: '8.5 L est.' })
+  })
+  it('a measured trip of the same vehicle stays measured, with no est.', () => {
+    const mixed = () => ({ trips: [trip(1_000_000, 50, f(10)), trip(1_010_000, 100, null)] })
+    const rows = tripRows([noSensor], mixed, () => '—')
+    expect(rows[0]).toMatchObject({ consumed: '10.0 L', basis: 'Level' })
+    expect(rows[1]).toMatchObject({ consumed: '17.0 L est.', basis: 'Estimated' })
+    // The vehicle's total says Estimated because part of it is.
+    expect(consumptionRows([noSensor], mixed)[0]).toMatchObject({ used: '27.0 L est.' })
+  })
+  it('a vehicle WITH a sensor (even with an expected value) is never estimated: its trips with no figure stay out', () => {
+    expect(tripRows([withSensorGap], tripsOf, () => '—')).toEqual([])
+    expect(consumptionRows([withSensorGap], tripsOf)[0]).toMatchObject({ trips: '0', used: '—', note: 'No trip with fuel data' })
+  })
+})
+
 describe('shared bits', () => {
   it('UAE days and times', () => {
     expect(presetDays('today', new Date(Date.UTC(2026, 10, 30, 21, 0)))).toEqual({ from: '2026-12-01', to: '2026-12-01' })

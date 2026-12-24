@@ -139,11 +139,13 @@ describe('"No fuel sensor" (client, 2026-12-24)', () => {
     expect(notBool.status).toBe(400)
   })
 
-  it('the Fuel report lists a flagged vehicle with no calibration and no reading, with its expected value marked', async () => {
+  it('the Fuel report lists a flagged vehicle with no calibration and no reading only for Fuel Consumption (estimated=1), with its expected value marked', async () => {
     const { v1 } = fx.vehicles
     await put(fx.tokens.bgUserA1a, { vehicleIds: [v1.id], expectedLPer100Km: 17, noFuelSensor: true })
     const q = `from=${new Date(NOW - 3600_000).toISOString()}&to=${new Date(NOW).toISOString()}`
-    const res = await request(app).get(`/api/fuel/report?${q}`).set(auth(fx.tokens.bgUserA1a))
+    const plain = await request(app).get(`/api/fuel/report?${q}`).set(auth(fx.tokens.bgUserA1a))
+    expect(plain.body.data.vehicles.find(x => x.vehicleId === v1.id)).toBeUndefined()
+    const res = await request(app).get(`/api/fuel/report?${q}&estimated=1`).set(auth(fx.tokens.bgUserA1a))
     const v = res.body.data.vehicles.find(x => x.vehicleId === v1.id)
     expect(v).toMatchObject({ calibrated: false, events: [], limits: { expected: { lPer100: 17, noSensor: true } } })
   })

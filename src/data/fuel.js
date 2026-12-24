@@ -21,7 +21,8 @@ export const applyFuelCalibration = body => request('/api/fuel/calibrations', { 
 export const removeFuelCalibration = id => request(`/api/fuel/calibrations/${encodeURIComponent(id)}`, { method: 'DELETE' })
 /**
  * Each vehicle's own fuel limits (2026-11-30): body { vehicleIds, fillThresholdL?, drainThresholdL?,
- * expectedLPer100Km?, tolerancePct? }; a field left out is not changed, null clears it.
+ * expectedLPer100Km?, tolerancePct?, noFuelSensor? (true / false, needs an expected value) }; a field
+ * left out is not changed, null clears it.
  */
 export const saveFuelLimits = body => request('/api/fuel/limits', { method: 'PUT', body })
 /** "Import the last 2 days" of a Flespi vehicle's fuel readings: { added, source, error?, skipped? }. */
@@ -37,9 +38,10 @@ export const fetchFuelSeries = ({ vehicleId, from, to }) => request('/api/fuel/s
 /**
  * The Fuel report: { from, to, threshold, vehicles: [...] } (server/src/lib/fuel.js buildFuelReport).
  * `threshold` empty = each vehicle's own (else Auto); typed = for all vehicles.
+ * `estimated`: also list the vehicles marked "No fuel sensor" (Fuel Consumption shows their estimated litres).
  */
-export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance }) =>
-  request('/api/fuel/report', { query: { from, to, vehicleIds: vehicleIds?.length ? vehicleIds.join(',') : undefined, threshold, allowance: allowance || undefined } })
+export const fetchFuelReport = ({ from, to, vehicleIds, threshold, allowance, estimated }) =>
+  request('/api/fuel/report', { query: { from, to, vehicleIds: vehicleIds?.length ? vehicleIds.join(',') : undefined, threshold, allowance: allowance || undefined, estimated: estimated ? '1' : undefined } })
 
 /**
  * The Dashboard's Fuel & Energy card (server/src/lib/fuelDashboard.js): { from, to, days: [{ date,

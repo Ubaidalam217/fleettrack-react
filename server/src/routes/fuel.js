@@ -104,7 +104,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
 /**
  * GET /api/fuel/report?from&to&vehicleIds=a,b&threshold=15&allowance=0 — the Fuel report
  * (lib/fuel.js buildFuelReport). No vehicleIds: every visible vehicle with a
- * calibration, a reading in the period, or the "No fuel sensor" flag. `threshold` is "for all vehicles"; without it each
+ * calibration or a reading in the period (`estimated=1`: or the "No fuel sensor" flag). `threshold` is "for all vehicles"; without it each
  * vehicle uses its own (else the default 15 L, src/utils/fuelLimits.js).
  */
 const reportQuery = z.object({
@@ -114,10 +114,12 @@ const reportQuery = z.object({
   threshold: z.union([z.null(), z.coerce.number().min(1, 'At least 1 litre').max(1000)]).optional(),
   // Optional: litres per hour the engine may use, taken off a fall (default 0).
   allowance: z.union([z.null(), z.coerce.number().min(0, 'Not below 0').max(200, 'Up to 200 L/h')]).optional(),
+  // Fuel Consumption only (2026-12-24): also list the vehicles flagged "No fuel sensor", whose litres are estimated.
+  estimated: z.enum(['1', 'true']).optional(),
 })
 
 router.get('/report', validate(reportQuery, 'query'), asyncHandler(async (req, res) => {
-  const { from, to, vehicleIds, threshold, allowance } = req.validatedQuery
+  const { from, to, vehicleIds, threshold, allowance, estimated } = req.validatedQuery
   if (to < from) throw badRequest('The From date must be before the To date', { from: 'After To' })
   if (to - from > REPORT_MAX_DAYS * 86400_000 + 3600_000) throw badRequest(`Up to ${REPORT_MAX_DAYS} days at a time`, { to: `Up to ${REPORT_MAX_DAYS} days` })
   const wanted = vehicleIds ? [...new Set(vehicleIds.split(',').map(s => s.trim()).filter(Boolean))].slice(0, 100) : null
@@ -131,8 +133,9 @@ router.get('/report', validate(reportQuery, 'query'), asyncHandler(async (req, r
     const [withReadings, withCal, noSensor] = await Promise.all([
       prisma.fuelReading.groupBy({ by: ['vehicleId'], where: { vehicleId: { in: ids }, ts: { gte: from, lte: to } } }),
       prisma.fuelCalibration.findMany({ where: { vehicleId: { in: ids }, active: true }, select: { vehicleId: true } }),
-      // Flagged "No fuel sensor" (2026-12-24): in the list so Fuel Consumption can show its estimated litres.
-      prisma.vehicleFuelSetting.findMany({ where: { vehicleId: { in: ids }, noFuelSensor: true }, select: { vehicleId: true } }),
+      // Flagged "No fuel sensor" (2026-12-24): listed only for Fuel Consumption (`estimated`), which shows their
+      // estimated litres; the other reports have nothing to show for a vehicle with no sensor.
+      estimated ? prisma.vehicleFuelSetting.findMany({ where: { vehicleId: { in: ids }, noFuelSensor: true }, select: { vehicleId: true } }) : [],
     ])
     const keep = [...new Set([...withReadings.map(r => r.vehicleId), ...withCal.map(c => c.vehicleId), ...noSensor.map(c => c.vehicleId)])].slice(0, 100)
     vehicles = keep.length ? await prisma.vehicle.findMany({ where: { id: { in: keep } }, select }) : []

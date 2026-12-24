@@ -10,7 +10,7 @@ import { useFuelReport } from '../../hooks/useFuelReport'
 import { IS_REAL } from '../../data/mode'
 import { ReportSkeleton } from '../../components/Skeleton'
 import {
-  CONSUMPTION_COLUMNS, TRIP_COLUMNS, consumptionRows, tripRows, fmtDay, plainRow, pdfColumns,
+  CONSUMPTION_COLUMNS, TRIP_COLUMNS, BASIS_TEXT, consumptionRows, tripRows, fmtDay, plainRow, pdfColumns,
 } from '../../utils/fuelReportKit'
 
 /**
@@ -22,7 +22,12 @@ import {
  *
  * Data through hooks/useFuelReport.js with the trips (loaded one vehicle at a time after the
  * report); the fill / drain threshold is each vehicle's own, so there is no threshold option here.
+ *
+ * A vehicle marked "No fuel sensor" (Settings › Master › Fuel › Limits) with an expected L/100 km is
+ * listed with ESTIMATED litres, distance x expected / 100, tagged "est." in the cells, "Estimated" in
+ * Basis, and explained in the notes of the screen, PDF and Excel (client, 2026-12-24).
  */
+const ESTIMATED_NOTE = 'est. = Estimated: the vehicle has no fuel sensor, so its litres are the distance × its expected L/100 km (Settings › Master › Fuel › Limits). No fuel level, fills or drains are made up for it.'
 export default function FuelConsumptionReport(props) {
   const title = useReportTitle('Fuel Consumption')
   const { toasts, push, dismiss } = useToasts()
@@ -39,10 +44,16 @@ export default function FuelConsumptionReport(props) {
     ['From', fmtDay(report.range.from)],
     ['To', fmtDay(report.range.to)],
   ] : []
-  const summary = [{ label: 'Vehicles', value: String(list.length) }, { label: 'Trips with fuel data', value: String(trips.length) }]
+  const estimatedTrips = trips.filter(t => t.basis === BASIS_TEXT.estimated).length
+  const summary = [
+    { label: 'Vehicles', value: String(list.length) },
+    { label: 'Trips with fuel data', value: String(trips.length) },
+    ...(estimatedTrips ? [{ label: 'Of which Estimated (no fuel sensor)', value: String(estimatedTrips) }] : []),
+  ]
   const exportOpts = () => ({
     title, subtitle: 'FleetmaxX', filters: paperFilters, printDate: report.printDate, systemName: 'FleetmaxX',
     reportSummary: summary, hiddenColumns: hiddenCols,
+    notes: estimatedTrips || sumRows.some(r => /^Estimated/.test(r.note)) ? [ESTIMATED_NOTE] : [],
     tables: [
       { heading: 'Summary', columns: pdfColumns(CONSUMPTION_COLUMNS), rows: sumRows.map(plainRow) },
       ...(trips.length ? [{ heading: 'Trips: fuel used in each trip', columns: pdfColumns(TRIP_COLUMNS), rows: trips.map(plainRow) }] : []),
@@ -92,6 +103,7 @@ export default function FuelConsumptionReport(props) {
                     <p className="report-screen-only" style={{ margin: '8px 2px 0', fontSize: 11.5, color: 'var(--c-text3)', lineHeight: 1.5 }}>
                       Trips are the Trip report’s own (ignition on to off). Consumed = fuel at start + fills − drains − fuel at end, or the vehicle’s own fuel counter where it has one (Basis).
                       * The sensor sent faulty readings during the trip, so the figure may be incomplete. L/100 km needs a trip of at least 1 km.
+                      {(estimatedTrips > 0 || sumRows.some(r => /^Estimated/.test(r.note))) && ` ${ESTIMATED_NOTE}`}
                       {tripErrors > 0 && ` The trips of ${tripErrors} vehicle${tripErrors === 1 ? '' : 's'} could not be loaded.`}
                     </p>
                   </div>
