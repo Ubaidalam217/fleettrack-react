@@ -123,7 +123,8 @@ describe('the calls', () => {
   }
   const last = fetch => {
     const [url, init] = fetch.mock.calls.at(-1)
-    return { url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined }
+    // The address without the server origin, so the test reads the same with or without VITE_API_URL in a local .env.
+    return { url: String(url).replace(/^https?:\/\/[^/]+/, ''), method: init.method, body: init.body ? JSON.parse(init.body) : undefined }
   }
 
   it('lists with the whole answer, so the page gets the total and who is reading', async () => {
