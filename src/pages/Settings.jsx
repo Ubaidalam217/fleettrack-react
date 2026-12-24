@@ -390,7 +390,7 @@ export default function Settings({ isDark, toggleTheme, themeMode, setTheme }) {
         <main className="flex-1 overflow-y-auto no-scrollbar" style={{ padding: '24px clamp(16px, 3vw, 32px) 40px' }}>
           <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: SECTION_GAP }}>
             <div>
-              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--c-text1)' }}>Account Settings</h1>
+              <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: 'var(--c-text1)' }}>Account Settings</h1>
               <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--c-text3)' }}>Your profile, password and preferences.</p>
             </div>
             <ProfileSection push={push} />

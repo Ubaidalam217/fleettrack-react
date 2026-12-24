@@ -404,7 +404,7 @@ export default function Reports({ isDark, toggleTheme, themeMode, setTheme }) {
             {/* ── Page header ── */}
             <div className="report-screen-only" style={{ marginBottom: 16 }}>
               <ReportsBackLink />
-              <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--c-text1)', margin: 0 }}>Movement Report</h1>
+              <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-text1)', margin: 0 }}>Movement Report</h1>
               <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '4px 0 0' }}>
                 Per-vehicle movement log derived from tracker telemetry — start-ups, driving, idling and ignition-off events with cumulative distance and location.
               </p>

@@ -463,7 +463,7 @@ export default function GeoZoneReport({ isDark, toggleTheme, themeMode, setTheme
 
             <div className="report-screen-only" style={{ marginBottom: 16 }}>
               <ReportsBackLink />
-              <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--c-text1)', margin: 0 }}>{title}</h1>
+              <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-text1)', margin: 0 }}>{title}</h1>
               <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '4px 0 0' }}>
                 Trips, visits and dwell time at your geofences and addresses, derived from one tracker-data fetch per run.
               </p>

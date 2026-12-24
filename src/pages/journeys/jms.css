@@ -59,11 +59,11 @@
 @media (max-width: 900px) { .j-live { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── layout ── */
-.j-page { padding: 22px 20px 48px; max-width: 1480px; margin: 0 auto; }
+.j-page { padding: 22px 20px 48px; max-width: 1680px; margin: 0 auto; }
 @media (max-width: 640px) { .j-page { padding: 16px 12px 40px; } }
 .j-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
 .j-crumb { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--j-text3); margin-bottom: 6px; }
-.j-title { font-size: 30px; font-weight: 300; letter-spacing: -.01em; margin: 0; line-height: 1.1; color: var(--j-text1); }
+.j-title { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin: 0; line-height: 1.1; color: var(--j-text1); }
 .j-title b { font-weight: 600; }
 .j-sub { font-size: 13px; color: var(--j-text2); margin: 6px 0 0; }
 .j-grid { display: grid; gap: 16px; }
@@ -248,7 +248,7 @@
   .j-form-card .j-tl-row .j-badge { width: 24px; height: 24px; font-size: 11px; }
   .j-form-card .j-tl-row::before { left: 11px; top: 26px; }
   .j-form-card .j-seg button { padding: 0 9px; }
-  .j-title { font-size: 24px; }
+  .j-title { font-size: 21px; }
 }
 /* Settings and Live Journeys on a phone. */
 @media (max-width: 640px) {

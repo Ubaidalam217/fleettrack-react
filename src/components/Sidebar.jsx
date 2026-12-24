@@ -335,7 +335,7 @@ function ErpNavItem() {
         aria-label={busy ? 'Opening ERP' : 'Open ERP'}
         aria-busy={busy ? 'true' : 'false'}
         aria-describedby={error ? 'ft-sb-erp-error' : undefined}
-        style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', font: 'inherit' }}
+        style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', fontFamily: 'inherit' }}
       >
         {busy
           ? <Loader2 size={16} strokeWidth={2} className="ft-sb-spin" style={{ flexShrink: 0 }} aria-hidden="true" />
@@ -538,7 +538,7 @@ export default function Sidebar({ sidebarOpen }) {
             <button
               onClick={() => setSupportOpen(true)}
               className="ft-sb-item"
-              style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', font: 'inherit' }}
+              style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', fontFamily: 'inherit' }}
             >
               <MessageCircle size={16} strokeWidth={1.9} style={{ flexShrink: 0 }} />
               <span>Support</span>

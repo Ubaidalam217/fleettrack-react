@@ -262,7 +262,7 @@ export default function Announcements({ isDark, toggleTheme, themeMode, setTheme
             {/* ── Page header ── */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--c-text1)', margin: 0 }}>Announcements</h1>
+                <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-text1)', margin: 0 }}>Announcements</h1>
                 {unreadAnnouncements > 0 && (
                   <span style={{ fontSize: 11, fontWeight: 700, color: '#fff', background: 'var(--ft-accent)', borderRadius: 20, padding: '2px 9px' }}>
                     {unreadAnnouncements} unread

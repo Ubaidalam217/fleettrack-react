@@ -11,7 +11,7 @@
  */
 
 export const FIELD_LABEL = {
-  fontSize: 9.5, fontWeight: 700, letterSpacing: '0.04em',
+  fontSize: 11, fontWeight: 700, letterSpacing: '0.04em',
   textTransform: 'uppercase', color: 'var(--c-text3)',
   display: 'block', marginBottom: 4,
 }
@@ -19,12 +19,12 @@ export const FIELD_LABEL = {
 export function inputStyle(invalid) {
   return {
     width: '100%', boxSizing: 'border-box',
-    padding: '8px 10px',
+    padding: '9px 11px',
     borderRadius: 8,
-    border: `1px solid ${invalid ? '#ef4444' : 'var(--c-border)'}`,
-    background: 'var(--c-input)',
+    border: `1px solid ${invalid ? '#ef4444' : 'var(--c-border2)'}`,
+    background: 'var(--c-card)',
     color: 'var(--c-text1)',
-    fontSize: 12.5,
+    fontSize: 13.5,
     outline: 'none',
   }
 }

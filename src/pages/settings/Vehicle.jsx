@@ -550,7 +550,7 @@ export default function Vehicle(props) {
                   name="subGroup"
                   value={draft.subGroup}
                   onChange={e => set('subGroup', e.target.value)}
-                  placeholder="Heavy"
+                  placeholder="e.g. Heavy"
                   style={inputStyle(false)}
                 />
               </Field>
@@ -561,7 +561,7 @@ export default function Vehicle(props) {
                   value={draft.vehicleNumber}
                   onChange={e => set('vehicleNumber', e.target.value)}
                   aria-invalid={!!errors.vehicleNumber || undefined}
-                  placeholder="AD 12345-G1"
+                  placeholder="e.g. AD 12345-G1"
                   style={inputStyle(!!errors.vehicleNumber)}
                 />
               </Field>
@@ -571,7 +571,7 @@ export default function Vehicle(props) {
                   name="vehicleId"
                   value={draft.vehicleId}
                   onChange={e => set('vehicleId', e.target.value)}
-                  placeholder="FL-01"
+                  placeholder="e.g. FL-01"
                   style={inputStyle(false)}
                 />
               </Field>
@@ -611,7 +611,7 @@ export default function Vehicle(props) {
                     value={draft.imei}
                     onChange={e => set('imei', e.target.value)}
                     aria-invalid={!!errors.imei || undefined}
-                    placeholder="863071011234501"
+                    placeholder="e.g. 863071011234501"
                     style={inputStyle(!!errors.imei)}
                   />
                 )}
@@ -632,7 +632,7 @@ export default function Vehicle(props) {
                   value={draft.deviceType ?? ''}
                   onChange={e => set('deviceType', e.target.value)}
                   aria-invalid={!!errors.deviceType || undefined}
-                  placeholder="Teltonika FMC130"
+                  placeholder="e.g. Teltonika FMC130"
                   style={inputStyle(!!errors.deviceType)}
                 />
                 <datalist id="flespi-device-types">
@@ -671,7 +671,7 @@ export default function Vehicle(props) {
                     value={draft.odoReading ?? odo.value}
                     onChange={e => set('odoReading', e.target.value)}
                     disabled={!draft.id || odo.loading || odo.deviceKm == null}
-                    placeholder={draft.id ? '150000' : '—'}
+                    placeholder={draft.id ? 'e.g. 150000' : '—'}
                     style={{ ...inputStyle(!!errors.odoReading), opacity: !draft.id || odo.deviceKm == null ? 0.6 : 1 }}
                   />
                 </Field>
@@ -685,7 +685,7 @@ export default function Vehicle(props) {
                     inputMode="numeric"
                     value={draft.odometer}
                     onChange={e => set('odometer', e.target.value)}
-                    placeholder="184320"
+                    placeholder="e.g. 184320"
                     style={inputStyle(false)}
                   />
                 </Field>
@@ -696,7 +696,7 @@ export default function Vehicle(props) {
                   name="make"
                   value={draft.make}
                   onChange={e => set('make', e.target.value)}
-                  placeholder="Volvo"
+                  placeholder="e.g. Volvo"
                   style={inputStyle(false)}
                 />
               </Field>
@@ -706,7 +706,7 @@ export default function Vehicle(props) {
                   name="model"
                   value={draft.model}
                   onChange={e => set('model', e.target.value)}
-                  placeholder="FH16"
+                  placeholder="e.g. FH16"
                   style={inputStyle(false)}
                 />
               </Field>

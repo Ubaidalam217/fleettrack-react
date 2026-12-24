@@ -37,7 +37,7 @@ export default function ReportFrame({ title, desc, children, isDark, toggleTheme
           <div style={{ padding: '20px 24px 48px' }}>
             <div className="report-screen-only" style={{ marginBottom: 16 }}>
               <ReportsBackLink />
-              <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--c-text1)', margin: 0 }}>{title}</h1>
+              <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-text1)', margin: 0 }}>{title}</h1>
               {desc && <p style={{ fontSize: 12.5, color: 'var(--c-text3)', margin: '4px 0 0' }}>{desc}</p>}
             </div>
             {excludesUffizio && <UffizioExcludedNote reason={typeof excludesUffizio === 'string' ? excludesUffizio : undefined} />}
