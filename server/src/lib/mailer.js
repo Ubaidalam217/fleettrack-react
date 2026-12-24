@@ -30,7 +30,7 @@ const SEVERITY_COLOR = { Low: '#64748b', Medium: '#d97706', High: '#dc2626', Cri
 const escape = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 /** Uae local "30 Oct 2026, 21:46". */
-function uaeTime(date) {
+export function uaeTime(date) {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Dubai', day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: false,
@@ -72,6 +72,28 @@ export async function sendAlertEmail(recipients, event) {
     return true
   } catch (err) {
     console.error(`[fleetmax] alert email to ${recipients.length} recipient(s) failed: ${err.message}`)
+    return false
+  }
+}
+
+/**
+ * Send one ready-made message (a support ticket update, lib/tickets.js). Same
+ * rules as the alert e-mail: a no-op returning false while SMTP is not set up,
+ * and a failed send is logged, never thrown — a mail problem must not fail the
+ * request that caused it.
+ */
+export async function sendNotice(recipients, { subject, text, html }) {
+  if (!recipients.length) return false
+  if (!isMailConfigured()) {
+    if (!warned) console.warn('[fleetmax] emails are off: set SMTP_HOST and MAIL_FROM in server/.env')
+    warned = true
+    return false
+  }
+  try {
+    await getTransport().sendMail({ from: env.MAIL_FROM, to: recipients.join(', '), subject, text, html })
+    return true
+  } catch (err) {
+    console.error(`[fleetmax] email to ${recipients.length} recipient(s) failed: ${err.message}`)
     return false
   }
 }

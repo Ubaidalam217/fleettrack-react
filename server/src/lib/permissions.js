@@ -27,7 +27,7 @@ const FULL = 'addDelete'
  * true from day one only if an account with no permission map cannot approve.
  * A Super Admin still can, and assigns the approvers.
  */
-export const DENY_BY_DEFAULT = Object.freeze(new Set(['journey-approval']))
+export const DENY_BY_DEFAULT = Object.freeze(new Set(['journey-approval', 'tickets']))
 
 /** An account's level on one screen. */
 export function levelOf(screenAccess, screenId) {
@@ -53,6 +53,17 @@ export function journeysLevel(user, role) {
 export function canApproveJourneys(user, role) {
   if (role === ROLES.SUPER_ADMIN) return true
   return atLeast(levelOf(user?.screenAccess, 'journey-approval'), 'modify')
+}
+
+/**
+ * Is this account support staff (client, 2026-12-24: "Ticketing system")? A
+ * Super Admin, or an account a Super Admin gave the Support tickets screen at
+ * Edit or above. Staff see every ticket, add staff-only notes, and set a ticket's
+ * status, assignee and impact; everybody else sees and changes only their own.
+ */
+export function isSupportStaff(user, role) {
+  if (role === ROLES.SUPER_ADMIN) return true
+  return atLeast(levelOf(user?.screenAccess, 'tickets'), 'modify')
 }
 
 /** API prefix → the Settings screen whose level governs writes there. */

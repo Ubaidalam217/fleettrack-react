@@ -177,6 +177,24 @@ const schema = z.object({
   MAIL_FROM: z.string().optional(),
 
   /**
+   * Support tickets (lib/tickets.js). SUPPORT_NOTIFY_EMAIL: an extra address (or
+   * several, comma-separated) told about every NEW ticket, besides the support
+   * staff's own accounts. Empty = nobody extra. Only used when SMTP is set up.
+   */
+  SUPPORT_NOTIFY_EMAIL: csv.refine(
+    list => list.every(e => z.string().email().safeParse(e).success),
+    'Each SUPPORT_NOTIFY_EMAIL entry must be an e-mail address'
+  ),
+  /**
+   * Where the app is, for the link in a ticket e-mail. Empty = the first
+   * FRONTEND_ORIGINS entry; if that is empty too, the e-mail carries no link.
+   */
+  APP_URL: z
+    .string()
+    .default('')
+    .refine(v => v === '' || z.string().url().safeParse(v).success, 'APP_URL must be a URL, e.g. https://app.example.com'),
+
+  /**
    * Mobile app over-the-air updates (routes/appUpdates.js): where the uploaded
    * updates live. Defaults to server/app-updates (gitignored).
    */

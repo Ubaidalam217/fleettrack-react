@@ -382,6 +382,8 @@ model Vehicle {
   fuelBackfills       FuelBackfill[]
   uffizioState        UffizioState?
   uffizioPositions    UffizioPosition[]
+  /// Support tickets raised about it (Ticket.vehicleId).
+  tickets             Ticket[]
 
   @@index([bgId])
   @@index([branchId])
@@ -698,6 +700,13 @@ model User {
   createdGeofences Geofence[]
   /// One-time tickets for the sidebar's ERP entry (routes/erpLaunch.js).
   erpLaunchTickets ErpLaunchTicket[]
+  /// Support tickets (routes/tickets.js): raised by this account, assigned to it,
+  /// and the comments, update-log entries and bell entries that name it.
+  ticketsCreated  Ticket[]        @relation("TicketCreatedBy")
+  ticketsAssigned Ticket[]        @relation("TicketAssignedTo")
+  ticketComments  TicketComment[]
+  ticketEvents    TicketEvent[]
+  ticketNotices   AlertEvent[]
 
   @@index([ggbId])
   @@index([groupId])
@@ -1036,14 +1045,23 @@ model AlertEvent {
   /// Set once the notification email went out; null when none was due or SMTP is off.
   emailedAt  DateTime?
 
+  /// A support-ticket notice (type ticket_*, lib/tickets.js) is for one person:
+  /// only that account sees it in its bell, whatever BG or role it has. Null for
+  /// every other event, which follow their BG as before.
+  userId   String?
+  ticketId String?
+
   alert   Alert?         @relation(fields: [alertId], references: [id], onDelete: SetNull)
   bg      BusinessGroup? @relation(fields: [bgId], references: [id], onDelete: Cascade)
   vehicle Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
   driver  Driver?        @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  user    User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket  Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([bgId, occurredAt])
   @@index([alertId, occurredAt])
   @@index([type, endedAt])
+  @@index([userId, occurredAt])
 }
 
 /// What the alert engine remembers per rule and subject (a device, or a driver
@@ -2221,4 +2239,123 @@ model ErpLaunchTicket {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// -- Support tickets (client, 2026-12-24: "Ticketing system") --
+
+enum TicketType {
+  ISSUE
+  SERVICE_REQUEST
+  QUESTION
+}
+
+enum TicketImpact {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketEventKind {
+  CREATED
+  COMMENT
+  STATUS
+  ASSIGNEE
+  IMPACT
+}
+
+/// A support ticket (routes/tickets.js). Any signed-in account raises one and
+/// sees its own; the support staff (a Super Admin, or an account given the
+/// Support tickets screen) see all of them. Never deleted in v1.
+model Ticket {
+  id     String @id @default(cuid())
+  /// Running number, never reused. Shown as TKT-<0000> (lib/tickets.js).
+  number Int    @unique @default(autoincrement())
+
+  type   TicketType
+  impact TicketImpact @default(LOW)
+  status TicketStatus @default(OPEN)
+  /// At most 100 characters; the description at most 5000, plain text.
+  title       String
+  description String
+
+  /// The vehicle it is about, if any. The ticket stays when the vehicle goes.
+  vehicleId String?
+  /// Which screen or report it happened in (free text, at most 80 characters).
+  area      String?
+
+  /// Who raised it and who works on it, as accounts. The names are kept beside
+  /// the ids so the ticket still reads after an account is deleted.
+  createdById    String?
+  createdByName  String
+  assignedToId   String?
+  assignedToName String?
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  /// The newest comment or change: the list is ordered by it.
+  lastActivityAt DateTime  @default(now())
+  resolvedAt     DateTime?
+  closedAt       DateTime?
+
+  vehicle    Vehicle?        @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  createdBy  User?           @relation("TicketCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  assignedTo User?           @relation("TicketAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  comments   TicketComment[]
+  events     TicketEvent[]
+  notices    AlertEvent[]
+
+  @@index([status])
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([createdAt])
+  @@index([lastActivityAt])
+}
+
+/// One comment on a ticket. `internal` = a staff-only note: never shown to the
+/// person who raised the ticket, in the app or by e-mail.
+model TicketComment {
+  id         String   @id @default(cuid())
+  ticketId   String
+  authorId   String?
+  authorName String
+  body       String
+  internal   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?  @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+}
+
+/// The update log: every create, comment, status, assignee and impact change.
+/// fromValue / toValue: the status or impact code (OPEN, HIGH…), or the
+/// person's name for an assignee change, written when it happened so the log
+/// reads the same later. A comment's text is not copied here, and the entry of
+/// a staff-only note is marked internal so the person who raised the ticket
+/// never sees that it exists.
+model TicketEvent {
+  id        String          @id @default(cuid())
+  ticketId  String
+  actorId   String?
+  actorName String
+  kind      TicketEventKind
+  fromValue String?
+  toValue   String?
+  internal  Boolean         @default(false)
+  createdAt DateTime        @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
 }

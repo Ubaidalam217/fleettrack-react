@@ -48,6 +48,19 @@ function journeyFilter(req, where) {
   return { AND: [where, { NOT: { type: { startsWith: 'journey_' } } }] }
 }
 
+/**
+ * A support-ticket notice (type ticket_*, lib/tickets.js) is for one person: it
+ * is in that account's bell and nobody else's, whatever BG or role either has.
+ * Every other event follows its BG as before.
+ */
+function ticketFilter(req, where) {
+  const ticket = { type: { startsWith: 'ticket_' } }
+  return { OR: [{ AND: [where, { NOT: ticket }] }, { AND: [ticket, { userId: req.user.id }] }] }
+}
+
+/** What this account's bell may show: its BG's alerts, and its own ticket notices. */
+const visibleEvents = req => ticketFilter(req, journeyFilter(req, scopedWhere('alertEvent', req.scope)))
+
 const INCLUDE = {
   // bgId: the owner BG, which of two twin events is kept (lib/alertTwins.js).
   // flespiDeviceId: the tracker a fuel alert (vehicle only) is reported under.
@@ -69,7 +82,7 @@ router.get(
       ? { OR: [{ deviceId: { in: wantedDevices } }, { deviceId: null, vehicle: { flespiDeviceId: { in: wantedDevices } } }] }
       : null
     const byVehicle = vehicleIds ? { vehicleId: { in: vehicleIds.split(',') } } : null
-    const scope = journeyFilter(req, scopedWhere('alertEvent', req.scope))
+    const scope = visibleEvents(req)
     const where = {
       AND: [
         scope,
@@ -106,7 +119,7 @@ router.post(
   '/read',
   validate(readBody),
   asyncHandler(async (req, res) => {
-    const scope = journeyFilter(req, scopedWhere('alertEvent', req.scope))
+    const scope = visibleEvents(req)
     // The same happening raised in another BG the caller also sees is read with it.
     const ids = req.body.ids && seesSeveralBgs(req.scope) ? await withTwinIds(scope, req.body.ids) : req.body.ids
     const { count } = await prisma.alertEvent.updateMany({

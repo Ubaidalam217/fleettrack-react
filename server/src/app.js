@@ -63,6 +63,7 @@ import journeyFormRoutes from './routes/journeyForms.js'
 import journeyTemplateRoutes from './routes/journeyTemplates.js'
 import routeOptimizationRoutes from './routes/routeOptimization.js'
 import { publicRouter as publicJourneyRoutes } from './routes/journeyPublic.js'
+import ticketRoutes from './routes/tickets.js'
 import { createErpVerifyRouter } from './routes/erpVerify.js'
 import { createErpLaunchRouter } from './routes/erpLaunch.js'
 import { tagSource, tagUserSource } from './lib/requestSource.js'
@@ -296,6 +297,9 @@ export function createApp({ erpVerifyLimits, erpLaunchLimits } = {}) {
   app.use('/api/journey-templates', journeyTemplateRoutes)
   app.use('/api/route-optimization', routeOptimizationRoutes)
   app.use('/api/journey-settings', requireScreen(WRITE_SCREENS['/api/journey-settings']), journeySettingRoutes)
+  // Support tickets (routes/tickets.js): any signed-in account raises and sees its
+  // own; the support staff see all. The routes check who may do what.
+  app.use('/api/tickets', ticketRoutes)
 
   app.use(notFoundHandler)
   app.use(errorHandler)
