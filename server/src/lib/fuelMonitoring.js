@@ -170,6 +170,8 @@ export async function buildFuelMonitoring(vehicleIds, { alerts = [], nowMs = Dat
       lastReadingAt: r ? r.ts.toISOString() : null,
       ageMin: lastTs === null ? null : Math.max(0, Math.round((nowMs - lastTs) / MIN)),
       level,
+      // The sensor's newest raw value (client, 2026-12-24: show the value, not only "not calibrated").
+      raw: r && Number.isFinite(Number(r.raw)) ? Number(r.raw) : null,
       fault: fault ? { since: new Date(fault.startTs).toISOString(), text: fault.text ?? null } : null,
     })
   }

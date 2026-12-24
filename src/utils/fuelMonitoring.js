@@ -32,7 +32,7 @@ export function monitoringStatus(data) {
   const watched = (s.total ?? 0) - (s.noCalibration ?? 0)
   if (watched <= 0) {
     return s.noCalibration
-      ? { tone: 'warn', text: `${plural(s.noCalibration, 'fuel vehicle', 'fuel vehicles')} not calibrated` }
+      ? { tone: 'warn', text: `${plural(s.noCalibration, 'fuel vehicle', 'fuel vehicles')} showing raw values` }
       : { tone: 'idle', text: 'No fuel vehicles yet' }
   }
   const parts = []
@@ -40,7 +40,7 @@ export function monitoringStatus(data) {
   if (s.silent) parts.push(`${plural(s.silent, 'vehicle', 'vehicles')} not reporting`)
   if (s.delayed) parts.push(`${plural(s.delayed, 'vehicle', 'vehicles')} delayed`)
   if (!parts.length) {
-    const extra = s.noCalibration ? ` · ${s.noCalibration} not calibrated` : ''
+    const extra = s.noCalibration ? ` · ${s.noCalibration} showing raw values` : ''
     return { tone: 'ok', text: `All vehicles reporting${extra}` }
   }
   return { tone: s.faulty || s.silent ? 'bad' : 'warn', text: parts.join(' · ') }
@@ -48,7 +48,7 @@ export function monitoringStatus(data) {
 
 export const TONE_COLORS = Object.freeze({ ok: '#10b981', warn: '#d97706', bad: '#dc2626', idle: 'var(--c-text3)' })
 
-const STATE_LABELS = Object.freeze({ faulty: 'Faulty reading', silent: 'Not reporting', delayed: 'Delayed', no_calibration: 'Not calibrated', ok: 'Reporting' })
+const STATE_LABELS = Object.freeze({ faulty: 'Faulty reading', silent: 'Not reporting', delayed: 'Delayed', no_calibration: 'Raw value', ok: 'Reporting' })
 export const stateLabel = state => STATE_LABELS[state] ?? state
 export const stateTone = state => (state === 'faulty' || state === 'silent' ? 'bad' : state === 'ok' ? 'ok' : 'warn')
 
@@ -62,8 +62,11 @@ export function vehicleText(v, nowMs = Date.now()) {
       return v.lastReadingAt ? `No reading since ${last}` : 'No reading in the last 30 days'
     case 'delayed':
       return `No reading since ${last} although the vehicle is running`
-    case 'no_calibration':
-      return 'Readings arrive but are not converted to litres: add a calibration'
+    case 'no_calibration': {
+      // The value comes first (client, 2026-12-24): "3796 raw · last reading 5 min ago".
+      if (!Number.isFinite(v.raw)) return 'Readings arrive but are not converted to litres: add a calibration'
+      return `${Math.round(v.raw * 10) / 10} raw${last ? ` · last reading ${last}` : ''} · add a calibration for litres`
+    }
     default:
       if (v.detail === 'parked') return `Parked, last reading ${last}`
       return v.lastReadingAt ? `Last reading ${last}` : ''

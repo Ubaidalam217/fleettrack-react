@@ -152,7 +152,7 @@ describe('GET /api/fuel/monitoring', () => {
     const by = Object.fromEntries(g.vehicles.map(v => [v.vehicleId, v]))
     expect(by[silent.id]).toMatchObject({ state: 'silent', detail: 'silent' })
     expect(by[never.id]).toMatchObject({ state: 'silent', detail: 'never', lastReadingAt: null, level: null })
-    expect(by[bare.id]).toMatchObject({ state: 'no_calibration', level: null })
+    expect(by[bare.id]).toMatchObject({ state: 'no_calibration', level: null, raw: 1210 })
     const sub = (await request(app).get('/api/fuel/monitoring').set(auth(fx.tokens.subUserA1a))).body.data
     expect(sub.vehicles.map(v => v.vehicleId)).toEqual([a.id])
     expect(sub.lastAlertCheckAt).toBeNull()
