@@ -79,11 +79,43 @@ export function utilization(month) {
  * null when the fleet did not drive.
  */
 export function safetyScore(events, km) {
+  return safetyScoreFromCounts(violationCounts(events), km)
+}
+
+/** The same score from how many events of each type there were ({ overspeed: 3, idle: 1 }). */
+export function safetyScoreFromCounts(counts, km) {
   if (!(km >= 1)) return null
   let penalty = 0
-  for (const e of events ?? []) penalty += SAFETY_WEIGHTS[e.type] ?? 0
+  for (const [type, n] of Object.entries(counts ?? {})) penalty += (SAFETY_WEIGHTS[type] ?? 0) * (n || 0)
   const per100 = (penalty * 100) / Math.max(km, SAFETY_BASE_KM)
   return Math.max(0, Math.min(100, round(100 - per100)))
+}
+
+/**
+ * The violation counts of one period from GET /api/alert-events/counts' groups
+ * ({ deviceId, type, before, after }): the per-type totals over the vehicles in
+ * `deviceIds` (a Set; null takes all). `period` is 'before' or 'after' the split.
+ */
+export function countsFromGroups(groups, period, deviceIds = null) {
+  const out = {}
+  for (const g of groups ?? []) {
+    if (SAFETY_WEIGHTS[g.type] == null || !g[period]) continue
+    if (deviceIds && !deviceIds.has(g.deviceId)) continue
+    out[g.type] = (out[g.type] ?? 0) + g[period]
+  }
+  return out
+}
+
+/** Local alert events ({ ts, type, deviceId }, seconds) as the same groups, split at `splitTs`. */
+export function groupsFromEvents(events, splitTs) {
+  const map = new Map()
+  for (const e of events ?? []) {
+    if (!Number.isFinite(e.deviceId) || e.deviceId === 0) continue
+    const k = `${e.deviceId}|${e.type}`
+    if (!map.has(k)) map.set(k, { deviceId: e.deviceId, type: e.type, before: 0, after: 0 })
+    map.get(k)[e.ts >= splitTs ? 'after' : 'before'] += 1
+  }
+  return [...map.values()]
 }
 
 /** How many of each counted event type. */

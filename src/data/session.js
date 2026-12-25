@@ -23,7 +23,8 @@
 
 import { useSyncExternalStore } from 'react'
 import { API_URL, IS_REAL } from './mode.js'
-import { configureHttp, request } from './http.js'
+import { clearRequestCache, configureHttp, request } from './http.js'
+import { clearPersisted } from '../utils/persistedCache.js'
 
 /**
  * The auth endpoints answer with their fields at the top level — { token, user,
@@ -141,6 +142,10 @@ function phaseFor(user) {
  */
 export function logout(notice = null) {
   clearStored()
+  // The last-known figures kept for a fast first paint (utils/persistedCache.js)
+  // and the kept reads (data/http.js) belong to this sign-in: gone with it.
+  clearPersisted()
+  clearRequestCache()
   remembered = false
   setState({ phase: PHASE.ANON, token: null, user: null, expiredNotice: notice })
 }
@@ -150,6 +155,10 @@ export async function login(email, password, remember = false) {
   // The token has to be live before any follow-up call, and setState is what the
   // http layer's getToken() reads.
   clearStored()
+  // A new token: whatever was kept for anyone else goes (the same user's own
+  // last-known figures may stay; they are keyed by user id and checked on read).
+  clearPersisted(data.user?.id)
+  clearRequestCache()
   remembered = !!remember
   writeStored(data.token, data.user)
   setState({
@@ -197,6 +206,8 @@ export async function restore() {
     return
   }
 
+  // A stored session of another user than the one whose figures are kept: drop theirs.
+  clearPersisted(stored.user?.id)
   setState({ token: stored.token, user: stored.user })
   try {
     await refreshMe()

@@ -260,6 +260,8 @@ async function fetchDay(deviceIds, dayStart, opts = {}) {
  * @param {AbortSignal} [opts.signal]
  * @param {(p: {done: number, total: number, text: string}) => void} [opts.onProgress]
  * @returns {Promise<{ byDevice: Map<number, object[]>, capped: boolean }>}
+ * (loadDaywiseMonth below also takes `opts.all`: the Dashboard's whole-fleet read of the
+ * Uffizio vehicles in a single server call.)
  */
 export async function fetchDaywiseMonth(deviceIds, year, month, opts = {}) {
   const { signal, onProgress } = opts
@@ -464,11 +466,20 @@ export const UFFIZIO_DAYWISE_BATCH = 50
  * for by id in batches, so a report of a few vehicles does not make the server read the
  * month of every one in scope (null when it cannot answer).
  */
-export async function uffizioFromServer(year, month, ids) {
+export async function uffizioFromServer(year, month, ids, { all = false } = {}) {
   try {
     const vehicleIds = ids.map(id => String(id).slice('uffizio:'.length))
     const derived = new Map()
     let capped = false
+    // The Dashboard wants the whole fleet: ONE call for the month, which the
+    // server keeps for a few minutes (`cachedAt`), instead of a chain of 50-vehicle
+    // calls (17 of them on a large fleet, each waiting for the one before).
+    if (all) {
+      const data = await apiGet('/api/reports/uffizio-daywise', { year, month })
+      if (!data || !Array.isArray(data.devices)) return null
+      for (const d of data.devices) derived.set(d.deviceId, d)
+      return { derived, capped: !!data.capped, cachedAt: data.cachedAt ?? null }
+    }
     for (let i = 0; i < vehicleIds.length; i += UFFIZIO_DAYWISE_BATCH) {
       const data = await apiGet('/api/reports/uffizio-daywise', { year, month, vehicleIds: vehicleIds.slice(i, i + UFFIZIO_DAYWISE_BATCH).join(',') })
       if (!data || !Array.isArray(data.devices)) return null
@@ -488,7 +499,7 @@ export async function uffizioFromServer(year, month, ids) {
  */
 function loadUffizioMonth(deviceIds, year, month, opts = {}) {
   const ids = [...deviceIds].sort(compareIds)
-  const key = `uffizio|${ids.join(',')}|${year}-${month}`
+  const key = `uffizio|${ids.join(',')}|${year}-${month}${opts.all ? '|all' : ''}`
   const hit = months.get(key)
   const monthEndMs = (uaeDayStart(year, month, daysInMonth(year, month)) + 86400) * 1000
   const settled = Date.now() - monthEndMs > UFFIZIO_SETTLE_MS
@@ -507,7 +518,7 @@ function loadUffizioMonth(deviceIds, year, month, opts = {}) {
     for (const id of ids) derived.set(id, deriveUffizioMonth(byDevice.get(id) ?? [], year, month))
     return { derived, capped }
   })
-  entry.promise = (IS_REAL ? uffizioFromServer(year, month, ids) : Promise.resolve(null))
+  entry.promise = (IS_REAL ? uffizioFromServer(year, month, ids, { all: !!opts.all }) : Promise.resolve(null))
     .then(server => {
       entry.fromServer = !!server
       return server ? { derived: pick(server.derived), capped: server.capped } : inBrowser()
