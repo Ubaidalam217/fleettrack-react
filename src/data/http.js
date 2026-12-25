@@ -62,9 +62,12 @@ export function configureHttp(handlers) {
  * One API call.
  *
  * @param path    e.g. '/api/vehicles' — always starts with a slash
- * @param options { method, body, query, auth, unwrap }
+ * @param options { method, body, query, auth, unwrap, signal, share }
  *                `auth: false`   for login, which has no token yet.
  *                `unwrap: false` to get the whole response envelope.
+ *                `share`         GETs of a few list paths share one answer between
+ *                                callers (see "Sharing identical reads" below);
+ *                                `false` opts out, a number opts in with that TTL.
  *
  * ── On `unwrap` ─────────────────────────────────────────────────────────────
  *
@@ -80,12 +83,22 @@ export function configureHttp(handlers) {
  * So the option is explicit at the call site rather than being inferred. A
  * convenience that quietly drops fields is only convenient until it isn't.
  */
-export async function request(
-  path,
-  { method = 'GET', body, query, auth = true, unwrap = true, signal } = {}
-) {
-  let url = `${API_URL}${path}`
+export function request(path, options = {}) {
+  const { method = 'GET', body, query, auth = true, unwrap = true, signal, share } = options
+  const url = buildUrl(path, query)
+  const ttl = shareTtl(method, path, share)
+  const payload =
+    ttl === null
+      ? fetchPayload(url, path, { method, body, auth, signal })
+      : sharedPayload(url, path, { method, body, auth, signal, ttl })
+  return payload.then(p => {
+    if (!unwrap) return p
+    return p?.data !== undefined ? p.data : p
+  })
+}
 
+function buildUrl(path, query) {
+  let url = `${API_URL}${path}`
   if (query) {
     // Undefined and '' are dropped rather than sent: `?bgId=` would reach the
     // server as an empty string and fail its min(1) validation, when what the
@@ -97,7 +110,86 @@ export async function request(
     const qs = params.toString()
     if (qs) url += `?${qs}`
   }
+  return url
+}
 
+// ── Sharing identical reads ─────────────────────────────────────────────────
+// The Dashboard and the pages around it ask for the same few lists from several
+// places at once (the alert list, the users, the fuel card, "my vehicles"). A
+// GET to one of these paths is therefore SHARED: a second identical call made
+// while the first is on its way waits for that one answer, and for a few
+// seconds afterwards the same answer is handed out again instead of a new
+// request. Every caller gets its own copy, so one cannot change what another
+// reads. A failure is never kept, a write (POST/PUT/DELETE) forgets every kept
+// answer, and the key includes the login token, so one account's answer is
+// never handed to another. `share: false` opts a call out; `share: <ms>` opts
+// any other GET in.
+
+/** Paths whose GETs are shared, and for how long a finished answer is reused. */
+const SHARE_RULES = [
+  { re: /^\/api\/alert-events(\/|\?|$)/, ttlMs: 10_000 },
+  { re: /^\/api\/users(\/|\?|$)/, ttlMs: 20_000 },
+  { re: /^\/api\/fuel\/dashboard(\?|$)/, ttlMs: 20_000 },
+  { re: /^\/api\/me\//, ttlMs: 20_000 },
+]
+const MAX_SHARED = 60
+
+const inflight = new Map() // key -> Promise<payload>
+const settled = new Map() // key -> { at, payload }
+
+/** Milliseconds a finished answer is reused, or null when this call is not shared. */
+function shareTtl(method, path, share) {
+  if (method !== 'GET' || share === false) return null
+  if (typeof share === 'number') return share
+  return SHARE_RULES.find(r => r.re.test(path))?.ttlMs ?? null
+}
+
+const copyOf = payload => {
+  if (payload === null || typeof payload !== 'object') return payload
+  return typeof structuredClone === 'function' ? structuredClone(payload) : JSON.parse(JSON.stringify(payload))
+}
+
+/** Forget every kept answer (a sign-in or sign-out, or a test). Requests already on their way still finish. */
+export function clearRequestCache() {
+  settled.clear()
+  inflight.clear()
+}
+
+function untilAborted(promise, signal) {
+  if (!signal) return promise
+  const aborted = () => Object.assign(new Error('Aborted'), { name: 'AbortError' })
+  if (signal.aborted) return Promise.reject(aborted())
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(aborted())
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
+function sharedPayload(url, path, { method, body, auth, signal, ttl }) {
+  const key = `${auth ? getToken() ?? '' : ''}|${method}|${url}|${body === undefined ? '' : JSON.stringify(body)}`
+  const hit = settled.get(key)
+  if (hit && Date.now() - hit.at < ttl) return Promise.resolve(copyOf(hit.payload))
+  let pending = inflight.get(key)
+  if (!pending) {
+    // The shared request is never aborted by one caller's signal: the others
+    // still want it. A caller that aborts just stops waiting.
+    pending = fetchPayload(url, path, { method, body, auth, signal: undefined })
+      .then(payload => {
+        if (inflight.get(key) === pending) {
+          settled.set(key, { at: Date.now(), payload })
+          while (settled.size > MAX_SHARED) settled.delete(settled.keys().next().value)
+        }
+        return payload
+      })
+      .finally(() => { if (inflight.get(key) === pending) inflight.delete(key) })
+    inflight.set(key, pending)
+  }
+  return untilAborted(pending, signal).then(copyOf)
+}
+
+/** One HTTP call; the whole response body (the envelope included), or an ApiError. */
+async function fetchPayload(url, path, { method, body, auth, signal }) {
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
@@ -140,8 +232,9 @@ export async function request(
   }
 
   if (res.ok) {
-    if (!unwrap) return payload
-    return payload?.data !== undefined ? payload.data : payload
+    // A write may have changed what a kept read says.
+    if (method !== 'GET') settled.clear()
+    return payload
   }
 
   const error = payload?.error ?? {}
