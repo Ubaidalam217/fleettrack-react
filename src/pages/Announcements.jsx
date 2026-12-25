@@ -257,7 +257,7 @@ export default function Announcements({ isDark, toggleTheme, themeMode, setTheme
         />
 
         <main className="flex-1 overflow-y-auto no-scrollbar">
-          <div style={{ maxWidth: 900, margin: '0 auto', padding: '20px 16px 40px' }}>
+          <div style={{ padding: '20px 24px 40px' }}>
 
             {/* ── Page header ── */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>

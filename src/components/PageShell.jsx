@@ -24,7 +24,7 @@ export default function PageShell({ title, subtitle, children, isDark, toggleThe
           themeMode={themeMode}
           setTheme={setTheme}
         />
-        <main className="flex-1 overflow-y-auto" style={{ padding: '24px 20px 40px' }}>
+        <main className="flex-1 overflow-y-auto" style={{ padding: '24px 24px 40px' }}>
           <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--c-text1)', margin: 0 }}>
             {title}
           </h1>

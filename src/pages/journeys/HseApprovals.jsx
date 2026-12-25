@@ -74,7 +74,7 @@ export default function HseApprovals(props) {
       {!data && <div className="j-skel" style={{ height: 220 }} />}
       {data && list.length === 0 && <div className="j-card j-empty">{tab === 'waiting' ? 'Nothing is waiting for approval.' : 'None.'}</div>}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 1000 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {list.map(j => {
           const n = j.stops.length
           const blocked = j.ownJourney || !data.canApprove

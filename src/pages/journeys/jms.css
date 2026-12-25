@@ -59,7 +59,7 @@
 @media (max-width: 900px) { .j-live { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── layout ── */
-.j-page { padding: 22px 20px 48px; max-width: 1680px; margin: 0 auto; }
+.j-page { padding: 24px 24px 48px; }
 @media (max-width: 640px) { .j-page { padding: 16px 12px 40px; } }
 .j-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
 .j-crumb { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--j-text3); margin-bottom: 6px; }

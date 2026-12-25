@@ -147,7 +147,7 @@ export default function Notifications({ isDark, toggleTheme, themeMode, setTheme
         />
 
         <main className="flex-1 overflow-y-auto no-scrollbar">
-          <div style={{ maxWidth: 900, margin: '0 auto', padding: '20px 16px 40px' }}>
+          <div style={{ padding: '20px 24px 40px' }}>
             {IS_REAL ? <ServerNotifications /> : <BrowserNotifications />}
           </div>
         </main>
