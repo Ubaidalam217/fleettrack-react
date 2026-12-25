@@ -3,6 +3,8 @@ import { liveBadgeState } from '../utils/liveBadge'
 
 // Each test imports the whole hook module afresh; on a busy machine the first import can pass the 5 s default.
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 })
+// These tests are written for mock mode; a local .env with VITE_API_URL must not switch them to real mode.
+vi.stubEnv('VITE_API_URL', '')
 
 // Who is signed in is the one thing the store reads from the session here.
 let uid = null
