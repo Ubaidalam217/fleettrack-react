@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { IS_REAL } from '../data/mode'
 import { get as apiGet, request } from '../data/http'
+import { cacheUserId } from '../data/cacheUser'
+import { readPersisted, removePersisted, writePersisted } from '../utils/persistedCache'
+import { DASH_KEPT_MAX_AGE_MS, alertEventsCodec, expensesCodec, monthCodec, tripsCodec } from '../utils/dashboardKept'
+import { uaeMidnightSec } from '../utils/uaeCalendar'
 import { reminderStatus } from '../data/reminders'
 import { listExpenses } from '../data/expenses'
 import { useAlerts } from '../data/settings'
@@ -10,7 +14,7 @@ import { fetchTodayMessages } from '../utils/todayMessages'
 import { tripsByVehicle } from '../utils/usageReports'
 import { compareIds, isUffizioId } from '../utils/uffizioReports'
 import {
-  SAFETY_WEIGHTS, monthFigures, utilization, safetyScore, violationCounts, liveUptime, fleetScore,
+  SAFETY_WEIGHTS, monthFigures, utilization, safetyScoreFromCounts, countsFromGroups, groupsFromEvents, liveUptime, fleetScore,
   todayFigures, driveEfficiency, maintenanceFigures, expenseFigures, imeiSet, pctChange,
   ALERT_WEEK_MS, normalizeAlertEvents,
 } from '../utils/dashboardStats'
@@ -56,7 +60,7 @@ function loadPrevMonth(prev, uffizioIds = []) {
   return cached(`prev|${prev.year}-${prev.month}|${uffizioIds.join(',')}`, async () => {
     const [data, own] = await Promise.all([
       apiGet('/api/reports/daywise', prev),
-      uffizioIds.length ? loadDaywiseMonth(uffizioIds, prev.year, prev.month).then(r => r.derived) : null,
+      uffizioIds.length ? loadDaywiseMonth(uffizioIds, prev.year, prev.month, { all: true }).then(r => r.derived) : null,
     ])
     if (!data || data.missingDays?.length) return null
     return new Map([...data.devices.map(d => [d.deviceId, d]), ...(own ?? [])])
@@ -65,22 +69,29 @@ function loadPrevMonth(prev, uffizioIds = []) {
 
 /**
  * The counted violations from the start of last month to now, as
- * `{ ts, type, deviceId }`. Real mode asks the alert engine's history once per
- * counted type (a type filter keeps ignition on/off noise out of the 2000-row
- * cap); mock mode has only the browser engine's stored alerts.
+ * `{ deviceId, type, before, after }` groups: how many of each counted type each
+ * tracker raised before / from `splitTs` (the start of this month). Real mode
+ * asks the server ONCE (GET /api/alert-events/counts counts in the database, so
+ * nothing is cut at a row cap and ignition on/off noise never counts); it used
+ * to be one list call per counted type. Mock mode has only the browser
+ * engine's stored alerts.
  */
-function loadViolations(fromTs) {
+function loadViolations(fromTs, splitTs) {
   if (!IS_REAL) {
     const items = getLocalNotifications()
       .filter(n => n.type === 'alert' && SAFETY_WEIGHTS[n.ruleId] != null && n.timestamp / 1000 >= fromTs)
       .map(n => ({ ts: n.timestamp / 1000, type: n.ruleId, deviceId: Number(n.vehicleId) }))
-    return Promise.resolve(items)
+    return Promise.resolve(groupsFromEvents(items, splitTs))
   }
-  return cached(`violations|${fromTs}`, async () => {
-    const lists = await Promise.all(Object.keys(SAFETY_WEIGHTS).map(type =>
-      request('/api/alert-events', { query: { type, limit: 2000, from: new Date(fromTs * 1000).toISOString() } })
-        .catch(() => [])))
-    return lists.flat().map(e => ({ ts: Date.parse(e.occurredAt) / 1000, type: e.type, deviceId: Number(e.deviceId) }))
+  return cached(`violations|${fromTs}|${splitTs}`, async () => {
+    const data = await request('/api/alert-events/counts', {
+      query: {
+        types: Object.keys(SAFETY_WEIGHTS).join(','),
+        from: new Date(fromTs * 1000).toISOString(),
+        split: new Date(splitTs * 1000).toISOString(),
+      },
+    })
+    return Array.isArray(data?.groups) ? data.groups : []
   })
 }
 
@@ -111,28 +122,46 @@ function loadExpenses(now) {
 }
 
 const PENDING = Object.freeze({ value: undefined, error: null })
+/** A loader whose result is too big or too short-lived to keep between visits. */
+const VOLATILE = Object.freeze({ volatile: true })
 
 /**
  * One loader's result: `{ value, error }`, value undefined while loading.
  * `deps` decide what is loaded; `tick` only asks for a fresh copy, and the
  * previous value stays on screen meanwhile instead of flashing "loading".
  */
-function useLoad(load, deps, tick = 0) {
-  const [state, setState] = useState({ base: null, key: null, value: undefined, error: null })
+function useLoad(name, load, deps, tick = 0, codec = null) {
+  // Stale-while-revalidate: the loader's last result for this user (memory, else
+  // localStorage, at most 6 h old) is the first value, so the card paints at once;
+  // the fresh read then replaces it. A failed refresh keeps what is shown.
+  const keep = codec?.volatile !== true
+  const [state, setState] = useState(() => {
+    const kept = keep ? readPersisted(cacheUserId(), `dash-${name}`, { maxAgeMs: DASH_KEPT_MAX_AGE_MS, decode: codec?.decode }) : null
+    return { base: null, key: null, value: kept?.value, error: null }
+  })
   const base = deps.join('|')
   const key = `${base}#${tick}`
   useEffect(() => {
     if (deps.includes('')) return undefined
     let live = true
+    const owner = cacheUserId()
     load().then(
-      value => { if (live) setState({ base, key, value, error: null }) },
-      err => { if (live) setState(s => ({ base, key, value: s.base === base ? s.value ?? null : null, error: err?.message || 'Could not load' })) },
+      value => {
+        if (!live) return
+        setState({ base, key, value, error: null })
+        // Only a real answer is kept (not "nothing yet"), and only for the user who asked.
+        if (keep && value !== undefined && value !== null && owner !== null && owner === cacheUserId()) {
+          writePersisted(owner, `dash-${name}`, codec?.encode ? codec.encode(value) : value, { memoryValue: value })
+        }
+      },
+      err => { if (live) setState(s => ({ base, key, value: s.value ?? null, error: err?.message || 'Could not load' })) },
     )
     return () => { live = false }
     // `key` stands for deps and tick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  return state.base === base ? state : PENDING
+  // Before this loader has answered for these deps, the kept value (if any) stands in.
+  return state.base === base || state.value !== undefined ? state : PENDING
 }
 
 /**
@@ -158,23 +187,38 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
   const monthKey = `${now.year}-${now.month}`
   const prevStart = uaeDayStart(prev.year, prev.month, 1)
 
-  const month = useLoad(() => loadDaywiseMonth(allIds, now.year, now.month).then(r => r.derived), [allKey, monthKey], tick)
-  const prevMonth = useLoad(() => loadPrevMonth(prev, allIds.filter(isUffizioId)), [allKey, monthKey])
-  const today = useLoad(() => fetchTodayMessages(allIds), [allKey], tick)
-  const violations = useLoad(() => loadViolations(prevStart), [allKey, monthKey], tick)
-  const reminders = useLoad(loadReminders, [allKey], tick)
-  const alertEvents = useLoad(loadAlertEvents, [allKey], tick)
-  const expenses = useLoad(() => loadExpenses(now), [allKey, monthKey])
+  // Every loader below is independent: each card fills as ITS read answers (or at
+  // once from the last kept result), and nothing waits for the slowest one.
+  // The Uffizio vehicles' months are one server call each (`all`), not a chain of batches.
+  // (The kept results are named by month/day, so a kept October is never shown as November.)
+  const month = useLoad(`month-${monthKey}`, () => loadDaywiseMonth(allIds, now.year, now.month, { all: true }).then(r => r.derived), [allKey, monthKey], tick, monthCodec)
+  const prevMonth = useLoad(`prevMonth-${monthKey}`, () => loadPrevMonth(prev, allIds.filter(isUffizioId)), [allKey, monthKey], 0, monthCodec)
+  // Today's messages for the whole fleet are far too big to keep: the trips cut from them are (below).
+  const today = useLoad('today', () => fetchTodayMessages(allIds), [allKey], tick, VOLATILE)
+  const violations = useLoad(`violations-${monthKey}`, () => loadViolations(prevStart, uaeDayStart(now.year, now.month, 1)), [allKey, monthKey], tick)
+  const reminders = useLoad('reminders', loadReminders, [allKey], tick)
+  const alertEvents = useLoad('alertEvents', loadAlertEvents, [allKey], tick, alertEventsCodec)
+  const expenses = useLoad(`expenses-${monthKey}`, () => loadExpenses(now), [allKey, monthKey], 0, expensesCodec)
 
   // Cutting today into trips is the costly step, so it runs when today's
-  // messages change — not on every live update that re-renders the page.
+  // messages change — not on every live update that re-renders the page. Until
+  // today's messages answer, today's trips kept from the last visit stand in.
+  const [dayKey] = useState(() => uaeMidnightSec())
+  const [keptTrips] = useState(() => readPersisted(cacheUserId(), `dash-todayTrips-${dayKey}`, { maxAgeMs: DASH_KEPT_MAX_AGE_MS, decode: tripsCodec.decode })?.value ?? null)
   const todayTrips = useMemo(
     // UAE time (the trip engine's default), like "today" itself — not the browser's zone.
-    () => (today.value ? tripsByVehicle(today.value, allVehicles ?? []) : null),
+    () => (today.value ? tripsByVehicle(today.value, allVehicles ?? []) : keptTrips),
     // allVehicles only supplies names; the ids are allKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [today.value, allKey],
+    [today.value, allKey, keptTrips],
   )
+  useEffect(() => {
+    const owner = cacheUserId()
+    if (today.value && todayTrips && owner !== null) {
+      writePersisted(owner, `dash-todayTrips-${dayKey}`, tripsCodec.encode(todayTrips), { memoryValue: todayTrips })
+      removePersisted(owner, `dash-todayTrips-${dayKey - 86400}`) // yesterday's
+    }
+  }, [today.value, todayTrips, dayKey])
 
   return useMemo(() => {
     const selected = selectedVehicles ?? []
@@ -189,10 +233,9 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
     const last = prevMonth.value ? monthFigures(prevMonth.value, ids, prevDays) : null
     const lastSamePeriod = prevMonth.value ? monthFigures(prevMonth.value, ids, Math.min(elapsed, prevDays)) : null
 
-    const curStart = uaeDayStart(now.year, now.month, 1)
-    const events = violations.value?.filter(e => idSet.has(e.deviceId)) ?? null
-    const curEvents = events?.filter(e => e.ts >= curStart) ?? null
-    const prevEvents = events?.filter(e => e.ts < curStart) ?? null
+    // The server's per-vehicle, per-type counts, cut to the filter's vehicles.
+    const curCounts = violations.value ? countsFromGroups(violations.value, 'after', idSet) : null
+    const prevCounts = violations.value ? countsFromGroups(violations.value, 'before', idSet) : null
 
     const todayStats = todayTrips ? todayFigures(todayTrips, ids) : null
 
@@ -202,8 +245,8 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
     const watchIds = ids.filter(id => !isUffizioId(id))
     const curWatched = month.value && watchIds.length < ids.length ? monthFigures(month.value, watchIds, elapsed) : cur
     const lastWatched = prevMonth.value && watchIds.length < ids.length ? monthFigures(prevMonth.value, watchIds, prevDays) : last
-    const safety = watched && curWatched && curEvents ? safetyScore(curEvents, curWatched.totalKm) : null
-    const safetyPrev = watched && lastWatched && prevEvents ? safetyScore(prevEvents, lastWatched.totalKm) : null
+    const safety = watched && curWatched && curCounts ? safetyScoreFromCounts(curCounts, curWatched.totalKm) : null
+    const safetyPrev = watched && lastWatched && prevCounts ? safetyScoreFromCounts(prevCounts, lastWatched.totalKm) : null
     const util = utilization(cur)
     const utilPrev = utilization(last)
     const uptime = liveUptime(selected)
@@ -227,7 +270,7 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
       todayError: today.error,
       safety,
       safetyPrev,
-      violations: curEvents ? violationCounts(curEvents) : null,
+      violations: curCounts,
       safetyWatched: watched,
       utilization: util,
       utilizationPrev: utilPrev,
