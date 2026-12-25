@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveBadgeState } from '../utils/liveBadge'
 
+// Each test imports the whole hook module afresh; on a busy machine the first import can pass the 5 s default.
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 })
+
 // Who is signed in is the one thing the store reads from the session here.
 let uid = null
 vi.mock('../data/cacheUser', () => ({ cacheUserId: () => uid }))
