@@ -1056,7 +1056,11 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
     .filter(v => {
       const q = search.trim().toLowerCase()
       if (!q) return true
+      // The company and the branch too (client, 2026-12-25: "Company is not in search on tracking page").
+      const where = attrsById.get(v.id)
       return (
+        (where?.companyName || '').toLowerCase().includes(q) ||
+        (where?.branchName  || '').toLowerCase().includes(q) ||
         String(v.id).includes(q) ||
         (v.name             || '').toLowerCase().includes(q) ||
         (v.ident            || '').toLowerCase().includes(q) ||
@@ -2015,7 +2019,7 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                     <input
                       value={search}
                       onChange={e => setSearch(e.target.value)}
-                      placeholder="Search plate, fleet no, driver, IMEI..."
+                      placeholder="Search plate, fleet no, driver, company, IMEI..."
                       style={{
                         width: '100%',
                         boxSizing: 'border-box',
