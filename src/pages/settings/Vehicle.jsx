@@ -318,6 +318,19 @@ export default function Vehicle(props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params])
 
+  // ?edit=<vehicle id> (the Live Map panel's Edit button): that vehicle's Edit
+  // form, once the list has loaded and only for someone who may edit it; the
+  // param is dropped either way so a refresh cannot reopen it.
+  useEffect(() => {
+    const id = params.get('edit')
+    if (!id || editing || access.loading) return
+    const row = vehicles.find(r => r.id === id)
+    if (!row) return
+    setParams({}, { replace: true })
+    if (access.canWrite && isOwned(row)) openEdit(row)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, vehicles, access.loading, access.canWrite])
+
   const set = (key, value) => {
     setDraft(d => {
       const next = { ...d, [key]: value }

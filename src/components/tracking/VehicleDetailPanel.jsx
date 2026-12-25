@@ -4,6 +4,8 @@ import { Truck, Cpu, Building2, MapPin, ListChecks, Pencil, Plus, Copy, Check } 
 import { validityState } from '../../utils/liveMapFilters'
 import { valueParts } from '../../utils/customFields'
 import { useNavigate } from 'react-router-dom'
+import { usePageAccess } from '../../pages/settings/pageChrome'
+import { periodicSensorGroups, trackerSensorGroups, editAccess, vehicleEditPath } from '../../utils/sensorGroups'
 import DeviceSettingsTab from './DeviceSettingsTab'
 import { statusColor, statusLabel } from '../../utils/vehicleStatus'
 import { hasDriver } from '../../services/vehicleMaster'
@@ -30,7 +32,7 @@ import { BASE_URL, HEADERS } from '../../hooks/flespiConfig'
 import SharedChip from '../SharedChip'
 import { sharedFromText } from '../../utils/vehiclePlacement'
 import { isUffizioVehicle, uffizioVehicleId, fuelText } from '../../utils/uffizioLive'
-import { CloudDownload } from 'lucide-react'
+import { CloudDownload, Fuel, Thermometer, BatteryCharging, Gauge, ToggleRight } from 'lucide-react'
 import { IS_REAL } from '../../data/mode'
 import { uaeMidnightSec } from '../../utils/uaeCalendar'
 import { fetchFuelSeries } from '../../data/fuel'
@@ -462,6 +464,120 @@ function UffizioRaw({ v }) {
   )
 }
 
+const GROUP_ICON = { fuel: Fuel, temperature: Thermometer, probes: Thermometer, power: BatteryCharging, engine: Gauge, inputs: ToggleRight }
+
+/** One card per sensor group (utils/sensorGroups.js); a missing value reads "—". */
+function SensorGroupCards({ groups }) {
+  return groups.map(g => (
+    <InfoCard key={g.id} icon={GROUP_ICON[g.id] ?? CloudDownload} title={g.title} wide>
+      <div className="vinfo-fields four">
+        {g.rows.map(r => <InfoField key={r.label} label={r.label} value={r.value} color={r.color} wrap />)}
+        {g.id === 'fuel' && g.extra}
+      </div>
+    </InfoCard>
+  ))
+}
+
+/**
+ * The Sensors tab of a vehicle fed by the periodic feed: every reading the row
+ * carries (fuel ports, temperatures, voltages, ignition, odometer, inputs…),
+ * a group only when it has data. Today's min/avg/max temperature needs a
+ * stored history, which this feed does not keep, so only the current value shows.
+ */
+function UffizioSensors({ v }) {
+  const groups = useMemo(() => periodicSensorGroups(v), [v])
+  return (
+    <>
+      <style>{VI_CSS}</style>
+      <div className="vinfo-wrap">
+        <div className="vinfo">
+          <SensorGroupCards groups={groups.map(g => (g.id === 'fuel' && v.uffizio?.fuel ? { ...g, extra: <UffizioTripFuel v={v} /> } : g))} />
+          {!groups.length && (
+            <div className="vinfo-card wide"><div className="vinfo-empty">No sensor data has been received for this vehicle yet.</div></div>
+          )}
+          {v.uffizio?.updatedAt || v.lastTs ? (
+            <div className="vinfo-note" style={{ gridColumn: '1 / -1' }}>
+              Latest record {fmtTs(v.lastTs)}. The vehicle reports about every 2 minutes; every field it sent is under Live Data.
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The Parameters tab of a vehicle with no device Console: its registration
+ * (editable through the toolbar's Edit button), what the platform knows about
+ * the device, and a plain note that device commands and settings are not
+ * available for this type of vehicle.
+ */
+function UffizioParameters({ v, onOpenTab }) {
+  const profile = useSettingsProfile(v.ident)
+  const row = profile.linked ? profile.vehicle : null
+  const u = v.uffizio ?? {}
+  const navigate = useNavigate()
+  const access = usePageAccess('vehicle')
+  const state = editAccess({ canWrite: access.canWrite, shared: !!(profile.linked && profile.shared), loading: access.loading })
+  const registerId = uffizioVehicleId(v.id)
+  const groupName = profile.linked && profile.groupName !== 'Business Group is its own group' && profile.groupName !== '—' ? profile.groupName : ''
+  const branchName = profile.linked && profile.branchName !== '—' ? profile.branchName : ''
+  return (
+    <>
+      <style>{VI_CSS}</style>
+      <div className="vinfo-wrap">
+        <div className="vinfo">
+          <InfoCard
+            icon={Truck}
+            title="Registration"
+            wide
+            aside={profile.shared ? <SharedChip title={`${sharedFromText(row)} — read-only`} /> : (
+              <button type="button" className="vinfo-btn" disabled={!state.enabled || !registerId} title={state.hint}
+                style={!state.enabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                onClick={() => navigate(vehicleEditPath(registerId))}>
+                <Pencil size={12} />Edit
+              </button>
+            )}
+          >
+            <div className="vinfo-fields four">
+              <InfoField label="Plate No" value={profile.plateNo || v.master?.plateNo} />
+              <InfoField label="Fleet No" value={profile.fleetNo || v.master?.fleetNo} />
+              <InfoField label="Vehicle Type" value={capitalise(v.master?.vehicleType || row?.vehicleType)} />
+              <InfoField label="Make & Model" value={profile.makeModel} />
+              <InfoField label="Asset Group" value={profile.subGroup} />
+              <InfoField label="Group" value={groupName} />
+              <InfoField label="Business Group" value={profile.bgName} />
+              <InfoField label="Branch" value={branchName} />
+              <InfoField label="Site" value={siteOf(row)} />
+              <InfoField label="Validity" value={row?.validUntil ? fmtDay(row.validUntil) : ''} />
+              <InfoField label="SIM / Mobile No" value={profile.mobileNo} />
+              <InfoField label="Device Type" value={profile.deviceType} />
+            </div>
+            {!state.enabled && !profile.shared && <div className="vinfo-note" style={{ marginTop: 10 }}>{state.hint}</div>}
+          </InfoCard>
+
+          <InfoCard
+            icon={Cpu}
+            title="Device"
+            wide
+            aside={<button type="button" className="vinfo-btn" onClick={() => onOpenTab?.('Live Data')}>View all data</button>}
+          >
+            <div className="vinfo-fields four">
+              <InfoField label="Unique ID (IMEI)" value={v.ident} mono after={v.ident && <CopyMini text={v.ident} label="IMEI" />} />
+              <InfoField label="Status" value={u.status} />
+              <InfoField label="Last record" value={fmtTs(v.lastTs)} />
+              <InfoField label="Fields received" value={u.raw ? String(Object.keys(u.raw).length) : null} />
+            </div>
+            <div className="vinfo-note" style={{ marginTop: 12 }}>
+              Device commands and settings, such as polling the device or changing its configuration, are not available for this type of vehicle.
+            </div>
+          </InfoCard>
+        </div>
+      </div>
+    </>
+  )
+}
+
 const EXPIRY_COLOR = { valid: '#16a34a', expiring: '#d97706', expired: '#ef4444' }
 
 /** A phone number as a tap-to-call link, or null when there is none. */
@@ -701,6 +817,8 @@ function Sensors({ v }) {
   }
 
   const { fuel, temperature } = data
+  // Every other reading the tracker last sent (probes, voltages, ignition, odometer, RPM, inputs).
+  const otherGroups = trackerSensorGroups(messages, v)
   // Upload calibration / Calibrate for this vehicle (same dialog and rights as Settings › Fuel).
   const actions = registerId ? (
     <FuelCalibrateActions
@@ -711,7 +829,7 @@ function Sensors({ v }) {
     />
   ) : null
 
-  if (!fuel && !temperature) {
+  if (!fuel && !temperature && !otherGroups.length) {
     return (
       <>
         <div style={{ padding: '28px 4px', textAlign: 'center', fontSize: 12.5, fontWeight: 600, color: 'var(--c-text3)' }}>
@@ -757,6 +875,14 @@ function Sensors({ v }) {
           </Grid>
         </Section>
       )}
+
+      {otherGroups.map(g => (
+        <Section key={g.id} title={g.title}>
+          <Grid>
+            {g.rows.map(r => <Field key={r.label} label={r.label} value={r.value} color={r.color} />)}
+          </Grid>
+        </Section>
+      ))}
     </>
   )
 }
@@ -1283,21 +1409,23 @@ function PencilIcon() {
  * create-and-link form when the device has no Settings record yet, so an
  * unmatched vehicle needs no call-to-action of its own further down the tab.
  */
-function ConsoleButton({ onClick }) {
+function ConsoleButton({ onClick, label = 'Parameters', title = 'Open the vehicle Parameters to edit or assign this asset', ariaLabel = 'Open vehicle Parameters', disabled = false }) {
   return (
     <button
-      onClick={onClick}
-      title="Open the vehicle Parameters to edit or assign this asset"
-      aria-label="Open vehicle Parameters"
+      onClick={disabled ? undefined : onClick}
+      aria-disabled={disabled || undefined}
+      title={title}
+      aria-label={ariaLabel}
       style={{
         display: 'flex', alignItems: 'center', gap: 5,
         height: 26, padding: '0 9px', borderRadius: 7,
         background: 'none', border: '1px solid var(--c-border2)',
-        color: 'var(--c-text2)', cursor: 'pointer',
+        color: 'var(--c-text2)', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.55 : 1,
         fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
         transition: 'background 0.15s, color 0.15s, border-color 0.15s',
       }}
       onMouseEnter={e => {
+        if (disabled) return
         e.currentTarget.style.background   = 'color-mix(in srgb, var(--ft-accent) 10%, transparent)'
         e.currentTarget.style.color        = 'var(--ft-accent)'
         e.currentTarget.style.borderColor  = 'var(--ft-accent)'
@@ -1310,8 +1438,31 @@ function ConsoleButton({ onClick }) {
     >
       <PencilIcon />
       {/* Client 2026-11-06: "Console" is called Parameters. */}
-      Parameters
+      {label}
     </button>
+  )
+}
+
+/**
+ * The same toolbar entry for a vehicle that has no device Console (its data
+ * arrives as a periodic feed): it opens Settings › Vehicle on that vehicle's
+ * Edit form, the one place the registration is edited, with its own rules.
+ * Without the right to edit it stays visible but disabled, saying why.
+ */
+function EditVehicleButton({ v }) {
+  const navigate = useNavigate()
+  const access = usePageAccess('vehicle')
+  const profile = useSettingsProfile(v.ident)
+  const state = editAccess({ canWrite: access.canWrite, shared: !!(profile.linked && profile.shared), loading: access.loading })
+  const registerId = uffizioVehicleId(v.id)
+  return (
+    <ConsoleButton
+      label="Edit"
+      ariaLabel="Edit this vehicle"
+      title={state.hint}
+      disabled={!state.enabled || !registerId}
+      onClick={() => navigate(vehicleEditPath(registerId))}
+    />
   )
 }
 
@@ -1394,9 +1545,10 @@ export default function VehicleDetailPanel({
           ))}
         </div>
 
-        {(onOpenConsole || onToggleMin || onToggleMax) && (
+        {(onOpenConsole || isUffizioVehicle(vehicle) || onToggleMin || onToggleMax) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '0 10px 0 8px' }}>
             {onOpenConsole && <ConsoleButton onClick={onOpenConsole} />}
+            {!onOpenConsole && isUffizioVehicle(vehicle) && <EditVehicleButton v={vehicle} />}
             {onToggleMin && (
               <SizeButton
                 icon={minimized ? 'expandUp' : 'minimize'}
@@ -1430,13 +1582,13 @@ export default function VehicleDetailPanel({
         {tab === 'Driver Info'  && <DriverInfo  v={vehicle} />}
         {tab === 'Usage'        && <Usage       v={vehicle} />}
         {tab === 'Sensors'      && (isUffizioVehicle(vehicle)
-          ? <><style>{VI_CSS}</style><div className="vinfo-wrap"><div className="vinfo"><UffizioCard v={vehicle} /></div></div></>
+          ? <UffizioSensors key={vehicle.id} v={vehicle} />
           : <Sensors v={vehicle} />)}
         {tab === 'Alerts'       && <Alerts     v={vehicle} />}
         {tab === 'Documents'    && <VehicleDocumentsTab v={vehicle} />}
         {tab === 'Live Data'    && (isUffizioVehicle(vehicle) ? <UffizioRaw key={vehicle.id} v={vehicle} /> : <Parameters key={vehicle.id} v={vehicle} />)}
         {tab === 'Parameters'   && (isUffizioVehicle(vehicle)
-          ? <Pending note="Device settings are not available for this vehicle." />
+          ? <UffizioParameters key={vehicle.id} v={vehicle} onOpenTab={setTab} />
           : <DeviceSettingsTab key={vehicle.id} v={vehicle} />)}
       </div>
     </div>
