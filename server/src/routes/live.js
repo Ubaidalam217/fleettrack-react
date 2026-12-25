@@ -21,6 +21,7 @@ import { asyncHandler } from '../lib/http.js'
 import { buildAcl } from '../lib/flespiGrant.js'
 import { isServing, onTelemetry, telemetryItems } from '../lib/telemetry.js'
 import { liveUffizio, uffizioMessages } from '../lib/uffizioLive.js'
+import { cachedResponse } from '../lib/responseCache.js'
 
 const router = Router()
 
@@ -80,9 +81,14 @@ router.get(
  * their latest Uffizio row and fuel (lib/uffizioLive.js). The Live Map polls
  * it about once a minute; the data itself moves every ~2 minutes.
  */
+// Server memory keeps the answer 30 s per account (lib/responseCache.js): the
+// list takes seconds to build and the data itself only moves every ~2 minutes,
+// so every page that opens it inside that time (and a second tab) shares one.
+const LIVE_UFFIZIO_TTL_MS = 30_000
 router.get('/uffizio', asyncHandler(async (req, res) => {
+  const { value, cachedAt } = await cachedResponse('live-uffizio', req.scope, '', { ttlMs: LIVE_UFFIZIO_TTL_MS }, () => liveUffizio(req.scope))
   res.set('Cache-Control', 'no-store')
-  res.json({ data: await liveUffizio(req.scope) })
+  res.json({ data: value, cachedAt: new Date(cachedAt).toISOString() })
 }))
 
 /**

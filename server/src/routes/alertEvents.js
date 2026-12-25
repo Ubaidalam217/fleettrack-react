@@ -22,6 +22,7 @@ import { validate } from '../middleware/validate.js'
 import { vehicleLabel } from '../lib/vehicleLabel.js'
 import { journeysLevel } from '../lib/permissions.js'
 import { collapseTwins, seesSeveralBgs, twinExcess, withTwinIds } from '../lib/alertTwins.js'
+import { cachedResponse } from '../lib/responseCache.js'
 
 const router = Router()
 
@@ -112,6 +113,69 @@ router.get(
     // vehicle column and badge, so a rename shows at once.
     const trackerOf = r => (r.deviceId == null && wantedDevices.includes(r.vehicle?.flespiDeviceId) ? { deviceId: r.vehicle.flespiDeviceId } : {})
     res.json({ data: rows.map(r => ({ ...r, ...trackerOf(r), vehicleLabel: r.vehicle ? vehicleLabel(r.vehicle) : null })), unreadCount })
+  })
+)
+
+/**
+ * GET /api/alert-events/counts?types=overspeed,idle&from=<ISO>&split=<ISO>
+ *   → { data: { from, split, groups: [{ deviceId, type, before, after }] }, cachedAt }
+ *
+ * What the Dashboard's safety score and violation counts read, in ONE call: how
+ * many events of each of `types` each tracker raised since `from`, split at
+ * `split` (`before` = from <= occurredAt < split, `after` = occurredAt >= split;
+ * no split puts everything in `after`). It used to ask the list above once per
+ * type with a 2000-row cap each; this counts in the database, so nothing is cut.
+ *
+ * The same visibility as the list (BG scope, sub-user vehicles, journey and
+ * ticket notices: visibleEvents) and, for an account that sees several BGs, the
+ * same twin collapse, so the numbers are the list's numbers. Events with no
+ * tracker id come back under deviceId null. Kept 60 s per account.
+ */
+const countsQuery = z.object({
+  types: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]*(,[A-Za-z][A-Za-z0-9_]*)*$/).max(400),
+  from: z.string().datetime(),
+  split: z.string().datetime().optional(),
+})
+const COUNTS_TTL_MS = 60_000
+
+async function countEvents(req, types, from, split) {
+  const where = { AND: [visibleEvents(req), { type: { in: types } }, { occurredAt: { gte: from } }] }
+  const groups = new Map()
+  const add = (deviceId, type, period, n) => {
+    const key = `${deviceId ?? ''}|${type}`
+    if (!groups.has(key)) groups.set(key, { deviceId: deviceId ?? null, type, before: 0, after: 0 })
+    groups.get(key)[period] += n
+  }
+  if (seesSeveralBgs(req.scope)) {
+    const rows = await prisma.alertEvent.findMany({
+      where,
+      select: { id: true, bgId: true, vehicleId: true, type: true, deviceId: true, occurredAt: true, readAt: true, vehicle: { select: { bgId: true } } },
+    })
+    for (const e of collapseTwins(rows)) add(e.deviceId, e.type, split && e.occurredAt < split ? 'before' : 'after', 1)
+  } else {
+    const count = extra => prisma.alertEvent.groupBy({ by: ['deviceId', 'type'], where: { AND: [where, extra] }, _count: { _all: true } })
+    const [before, after] = await Promise.all([
+      split ? count({ occurredAt: { lt: split } }) : [],
+      count(split ? { occurredAt: { gte: split } } : {}),
+    ])
+    for (const g of before) add(g.deviceId, g.type, 'before', g._count._all)
+    for (const g of after) add(g.deviceId, g.type, 'after', g._count._all)
+  }
+  return [...groups.values()].sort((a, b) => (a.deviceId ?? 0) - (b.deviceId ?? 0) || a.type.localeCompare(b.type))
+}
+
+router.get(
+  '/counts',
+  validate(countsQuery, 'query'),
+  asyncHandler(async (req, res) => {
+    const { types, from, split } = req.validatedQuery
+    const typeList = [...new Set(types.split(','))].sort().slice(0, 30)
+    const { value, cachedAt } = await cachedResponse(
+      'alert-counts', req.scope, `${typeList.join(',')}|${from}|${split ?? ''}`, { ttlMs: COUNTS_TTL_MS },
+      () => countEvents(req, typeList, new Date(from), split ? new Date(split) : null),
+    )
+    res.set('Cache-Control', 'no-store')
+    res.json({ data: { from, split: split ?? null, groups: value }, cachedAt: new Date(cachedAt).toISOString() })
   })
 )
 
