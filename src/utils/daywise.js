@@ -63,6 +63,7 @@ import { get as apiGet } from '../data/http'
 import { isSettled, readDay, writeDay } from './dayCache'
 import { fetchUffizioMessages } from './replay'
 import { isUffizioId } from './uffizioLive'
+import { completeServerMonth } from './daywiseMerge.js'
 import { deriveUffizioMonth, compareIds } from './uffizioReports'
 import {
   UAE_OFFSET_SEC, MAX_MESSAGES, DAYWISE_FIELDS as FIELDS,
@@ -341,19 +342,38 @@ function lastFetchDay(year, month) {
  * makes Generate instant in a fresh browser too. The server scopes it to the
  * signed-in account itself.
  *
- * null when the server cannot answer the whole month yet (days not computed —
- * an old month, or a server that has just started; it queues them) or the call
+ * Today / yesterday not computed yet are read from Flespi on their own and merged
+ * (daywiseMerge.js). null when the server cannot answer the month (many days not
+ * computed — an old month, or a server that has just started; it queues them) or the call
  * fails: the browser then computes the month itself, as in mock mode, so the
  * report is never wrong, only occasionally slower.
  */
-async function fromServer(year, month) {
+async function fromServer(year, month, ids) {
   try {
     const data = await apiGet('/api/reports/daywise', { year, month })
-    if (!data || data.missingDays?.length) return null
-    return { derived: new Map(data.devices.map(d => [d.deviceId, d])), capped: !!data.capped }
+    if (!data || !Array.isArray(data.devices)) return null
+    // Today and/or yesterday not computed yet (the running month's normal state):
+    // keep the server's days and read ONLY those days here (daywiseMerge.js),
+    // instead of the whole month. Many missing days -> null, the full fallback.
+    return await completeServerMonth(data, ids, year, month, dayStarts => fetchWindowDays(ids, dayStarts))
   } catch {
     return null
   }
+}
+
+/** The given days' messages for every device, in fetchDaywiseMonth's shape (one request per day, the 5-minute recent-day cache applies). */
+async function fetchWindowDays(ids, dayStarts) {
+  const parts = await Promise.all(dayStarts.map(ds => fetchDay(ids, ds)))
+  const byDevice = new Map()
+  let capped = false
+  for (const part of parts) {
+    for (const [id, msgs] of part) {
+      if (msgs.length >= MAX_MESSAGES) capped = true
+      if (!byDevice.has(id)) byDevice.set(id, [])
+      byDevice.get(id).push(...msgs)
+    }
+  }
+  return { byDevice, capped }
 }
 
 /** How long a month the server answered is reused before asking it again. */
@@ -395,21 +415,26 @@ export function loadDaywiseMonth(deviceIds, year, month, opts = {}) {
   const hit = months.get(key)
   const monthEndMs = uaeDayStart(year, month, daysInMonth(year, month)) * 1000 + 86400 * 1000
   // The server's answer costs one small request, so it is asked again sooner.
-  const ttl = hit?.fromServer ? SERVER_TTL_MS : RECENT_TTL_MS
+  // A month with browser-read days is kept as long as those days' own cache (the
+  // reads cost Flespi requests); a server-only month is asked again sooner, and
+  // so is one whose missing days could not be read.
+  const ttl = hit?.fromServer && !(hit.merged && !hit.partial) ? SERVER_TTL_MS : RECENT_TTL_MS
   const fresh = hit && (!hit.done || isSettled(monthEndMs) || Date.now() - hit.at < ttl)
   if (fresh) return untilAborted(hit.promise, opts.signal)
 
-  const entry = { at: Date.now(), done: false, fromServer: false, promise: null }
+  const entry = { at: Date.now(), done: false, fromServer: false, merged: false, partial: false, promise: null }
   const inBrowser = () => fetchDaywiseMonth(ids, year, month, { onProgress: opts.onProgress })
     .then(({ byDevice, capped }) => {
       const derived = new Map()
       for (const id of ids) derived.set(id, deriveDeviceMonth(byDevice.get(id) ?? [], year, month))
       return { derived, capped }
     })
-  entry.promise = (IS_REAL ? fromServer(year, month) : Promise.resolve(null))
+  entry.promise = (IS_REAL ? fromServer(year, month, ids) : Promise.resolve(null))
     .then(server => {
       entry.fromServer = !!server
-      return server ?? inBrowser()
+      entry.merged = !!server?.merged
+      entry.partial = !!server?.partial
+      return server ? { derived: server.derived, capped: server.capped } : inBrowser()
     })
     .then(result => {
       entry.at = Date.now()
