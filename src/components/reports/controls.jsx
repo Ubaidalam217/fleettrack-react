@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
+import { filterOptionGroups, matchesOption } from '../../utils/optionSearch'
 
 /**
  * The form controls every Reports page shares.
@@ -85,6 +86,110 @@ export function MultiSelect({ label, summary, children, disabled, hint }) {
           maxHeight: 'min(460px, 65vh)', overflowY: 'auto',
         }}>
           {children}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Pick-one dropdown with a search box (client, 2026-12-25: the reports' Company field had none, with
+ * hundreds of companies). `top` are loose options above the groups ("All companies");
+ * `groups` are [{ title, options: [{ value, label }] }]. A click or Enter on the first match picks it;
+ * Escape or a click outside closes. `current` is the picked value, shown highlighted.
+ */
+export function SearchSelect({ label, id, summary, top = [], groups = [], current, onPick, disabled, searchLabel = 'Search' }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const ref = useRef(null)
+  const shownTop = top.filter(o => matchesOption(o.label, q))
+  const shownGroups = filterOptionGroups(groups, q)
+  const first = shownTop.find(o => !o.disabled) ?? shownGroups[0]?.options[0] ?? null
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = e => { if (!ref.current?.contains(e.target)) { setOpen(false); setQ('') } }
+    const onKey = e => { if (e.key === 'Escape') { setOpen(false); setQ('') } }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const pick = o => { if (o.disabled) return; onPick(o.value); setOpen(false); setQ('') }
+  const row = o => (
+    <button
+      key={o.value}
+      type="button"
+      role="option"
+      aria-selected={o.value === current}
+      disabled={o.disabled}
+      onClick={() => pick(o)}
+      style={{
+        display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', borderRadius: 7, border: 'none',
+        background: o.value === current ? 'color-mix(in srgb, var(--ft-accent) 12%, transparent)' : 'transparent',
+        color: o.disabled ? 'var(--c-text3)' : 'var(--c-text1)', fontSize: 12.5, cursor: o.disabled ? 'default' : 'pointer',
+        fontWeight: o.value === current ? 700 : 500,
+      }}
+    >
+      {o.label}
+    </button>
+  )
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <label style={LABEL} htmlFor={id}>{label}</label>
+      <button
+        id={id}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen(o => !o)}
+        style={{
+          ...FIELD, textAlign: 'left', cursor: disabled ? 'not-allowed' : 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: disabled ? 0.6 : 1,
+        }}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</span>
+        <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--c-text3)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+      </button>
+      {open && (
+        <div className="no-scrollbar ft-pop" role="listbox" aria-label={label} style={{
+          position: 'absolute', zIndex: 30, top: 'calc(100% + 4px)', left: 0, right: 0, minWidth: 240,
+          background: 'var(--c-card)', border: '1px solid var(--c-border2)', borderRadius: 10,
+          boxShadow: '0 12px 32px rgba(0,0,0,0.18)', padding: 6, maxHeight: 'min(460px, 65vh)', overflowY: 'auto',
+        }}>
+          <div style={{ position: 'sticky', top: -6, zIndex: 1, background: 'var(--c-card)', padding: '2px 2px 6px', margin: '-6px -6px 2px', paddingTop: 6 }}>
+            <div style={{ position: 'relative', margin: '0 6px' }}>
+              <Search size={13} aria-hidden style={{ position: 'absolute', left: 8, top: 8, color: 'var(--c-text3)' }} />
+              <input
+                type="search"
+                autoFocus
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+                value={q}
+                onChange={e => setQ(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (first) pick(first) } }}
+                style={{
+                  width: '100%', boxSizing: 'border-box', padding: '6px 8px 6px 27px', fontSize: 12.5,
+                  border: '1px solid var(--c-border2)', borderRadius: 7, background: 'var(--c-input)', color: 'var(--c-text1)',
+                }}
+              />
+            </div>
+          </div>
+          {shownTop.map(row)}
+          {shownGroups.map(g => (
+            <div key={g.title}>
+              <div style={{ padding: '8px 10px 3px', fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: 'var(--c-text2)' }}>{g.title}</div>
+              {g.options.map(row)}
+            </div>
+          ))}
+          {shownTop.length === 0 && shownGroups.length === 0 && (
+            <div style={{ padding: '8px', fontSize: 12, color: 'var(--c-text3)' }}>Nothing matches.</div>
+          )}
         </div>
       )}
     </div>

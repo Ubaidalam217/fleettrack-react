@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Search } from 'lucide-react'
-import { MultiSelect, CheckRow } from './controls'
-import { LABEL, FIELD } from './reportStyles'
+import { MultiSelect, CheckRow, SearchSelect } from './controls'
 import { useVehicleScope } from '../../hooks/useVehicleScope'
 import { findScope, hasScopes, isEmptySelection, matchesSearch, NO_VEHICLE_HINT, resolveScopeView, scopeOptionGroups, selectionForScope } from '../../utils/reportScope'
 
@@ -64,27 +63,30 @@ export default function VehicleScopeSelect({
     return partial ? `${s.label} (${view.selectedCount} of ${s.ids.length})` : `${s.label} (${s.ids.length})`
   }
 
+  const customText = view.selectedCount === 0 ? 'Choose a company…' : `Custom selection (${view.selectedCount})`
+  const pickedScope = view.scope ? scopeOptionGroups(index).flatMap(g => g.scopes).find(x => x.key === view.key) : null
+  const companySummary = view.key === 'all' ? 'All companies' : view.key === 'custom' ? customText : (pickedScope ? optionText(pickedScope) : view.scope?.label ?? 'All companies')
+
   return (
     <>
       {showScopes && (
-        <div>
-          <label style={LABEL} htmlFor="report-company-select">COMPANY</label>
-          <select
-            id="report-company-select"
-            value={view.key}
-            disabled={disabled}
-            onChange={e => pickScope(e.target.value)}
-            style={{ ...FIELD, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1 }}
-          >
-            <option value="all">All companies</option>
-            {view.key === 'custom' && <option value="custom" disabled>{view.selectedCount === 0 ? 'Choose a company…' : `Custom selection (${view.selectedCount})`}</option>}
-            {scopeOptionGroups(index).map(g => (
-              <optgroup key={g.kind} label={g.title}>
-                {g.scopes.map(s => <option key={s.key} value={s.key}>{optionText(s)}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        </div>
+        <SearchSelect
+          label="COMPANY"
+          id="report-company-select"
+          searchLabel="Search companies"
+          disabled={disabled}
+          current={view.key}
+          summary={companySummary}
+          onPick={pickScope}
+          top={[
+            { value: 'all', label: 'All companies' },
+            ...(view.key === 'custom' ? [{ value: 'custom', label: customText, disabled: true }] : []),
+          ]}
+          groups={scopeOptionGroups(index).map(g => ({
+            title: g.title,
+            options: g.scopes.map(sc => ({ value: sc.key, label: optionText(sc) })),
+          }))}
+        />
       )}
       <MultiSelect
         label={label} summary={summary} disabled={disabled ?? vehicles.length === 0}
