@@ -136,7 +136,7 @@ const DESKTOP_MIN = 1024
 /**
  * Opens the ERP in this tab, already signed in as this account. A button, not
  * a link: there is no address to follow until the server has made a one-time
- * ticket (data/erpLaunch.js). Same tab, so no popup blocker can swallow it.
+ * ticket (data/erpLaunch.js), in the browser tab named "erp": a second click comes back to it.
  */
 function ErpNavItem() {
   const [busy, setBusy] = useState(false)
@@ -156,7 +156,9 @@ function ErpNavItem() {
     setError('')
     try {
       await launchErp()
-      // The browser is leaving for the ERP: stay busy until it does.
+      // The ERP opens in its own tab, so this one stays: the entry is ready again at once
+      // (when the browser refused a new tab the ERP opens here and the pageshow handler resets it).
+      setBusy(false)
     } catch (err) {
       setError(err?.message || 'ERP is not available right now')
       setBusy(false)

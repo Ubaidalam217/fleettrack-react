@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from './http'
 import {
   ERP_NO_ACCESS, ERP_TOO_MANY, ERP_UNAVAILABLE,
-  erpLaunchErrorMessage, launchErp, safeErpAction, showErpEntry, submitErpTicket,
+  erpLaunchErrorMessage, launchErp, safeErpAction, showErpEntry, submitErpTicket, openErpWindow, ERP_WINDOW,
 } from './erpLaunch'
 
 const OK_ACTION = 'https://erp.example.test/api/auth/fleetmax-sso'
@@ -67,6 +67,32 @@ describe('launchErp', () => {
     expect(sent).toEqual(['/api/erp-launch', [OK.action, OK.ticket]])
   })
 
+  // Client, 2026-12-24: the ERP opens in its own named tab.
+  it('opens the "erp" tab on the click, before the ticket call, and posts into it', async () => {
+    const order = []
+    const tab = { location: { href: 'about:blank' }, close: () => order.push('close') }
+    await launchErp({
+      open: () => { order.push('open'); return tab },
+      post: async () => { order.push('post'); return OK },
+      submit: (a, t, d, into) => order.push(['submit', into]),
+    })
+    expect(order).toEqual(['open', 'post', ['submit', true]])
+  })
+
+  it('falls back to this tab when the browser refuses the new one', async () => {
+    const calls = []
+    await launchErp({ open: () => null, post: async () => OK, submit: (a, t, d, into) => calls.push(into) })
+    expect(calls).toEqual([false])
+  })
+
+  it('closes the empty tab it opened when the launch fails, but leaves an existing ERP tab alone', async () => {
+    const blank = { location: { href: 'about:blank' }, closed: false, close() { this.closed = true } }
+    await expect(launchErp({ open: () => blank, post: async () => { throw new ApiError(503, 'x') }, submit: () => {} })).rejects.toThrow(ERP_UNAVAILABLE)
+    expect(blank.closed).toBe(true)
+    const existing = { get location() { throw new Error('cross-origin') }, close: () => { throw new Error('must not close') } }
+    await expect(launchErp({ open: () => existing, post: async () => { throw new ApiError(503, 'x') }, submit: () => {} })).rejects.toThrow(ERP_UNAVAILABLE)
+  })
+
   it('throws a message fit to show, and submits nothing, when the launch fails', async () => {
     const submitted = []
     const submit = (...a) => submitted.push(a)
@@ -95,5 +121,26 @@ describe('submitErpTicket', () => {
     expect(form.action).not.toContain('secret-ticket')
     expect(form.children[0]).toMatchObject({ tag: 'input', type: 'hidden', name: 'ticket', value: 'secret-ticket' })
     expect(form.submitted).toBe(true)
+  })
+
+  it('posts into the named ERP tab, or this tab', () => {
+    const mk = () => {
+      const doc = { createElement: tag => ({ tag, style: {}, children: [], appendChild(c) { this.children.push(c) }, submit() {}, remove() {} }), body: { children: [], appendChild(c) { this.children.push(c) } } }
+      return doc
+    }
+    const a = mk(); submitErpTicket(OK_ACTION, 't', a, true)
+    expect(a.body.children[0].target).toBe(ERP_WINDOW)
+    const b = mk(); submitErpTicket(OK_ACTION, 't', b)
+    expect(b.body.children[0].target).toBe('_self')
+  })
+
+  it('openErpWindow asks for the empty address of the named tab and brings it forward', () => {
+    const seen = []
+    const w = { focus: () => seen.push('focus') }
+    expect(openErpWindow({ open: (url, name) => { seen.push([url, name]); return w } })).toBe(w)
+    expect(seen).toEqual([['', 'erp'], 'focus'])
+    expect(openErpWindow({ open: () => null })).toBeNull()
+    expect(openErpWindow({ open: () => { throw new Error('blocked') } })).toBeNull()
+    expect(openErpWindow(null)).toBeNull()
   })
 })
