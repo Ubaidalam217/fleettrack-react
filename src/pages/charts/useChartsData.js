@@ -11,11 +11,12 @@
  */
 
 import { useEffect, useState } from 'react'
-import { fetchDaywiseMonth } from '../../utils/daywise'
+import { fetchDaywiseMonth, loadDaywiseMonth } from '../../utils/daywise'
+import { isUffizioId } from '../../utils/uffizioLive'
 import { IS_REAL } from '../../data/mode'
 import { fetchAlertEventsInRange } from '../../data/alertEvents'
 import { getAll as getLocalNotifications } from '../../services/notificationStore'
-import { accumulate, emptyStats, monthsCovering } from './chartsData'
+import { accumulate, emptyStats, mergeDaywiseMonth, monthsCovering, parseId } from './chartsData'
 
 /** A computed period is reused this long — the same as the reports' recent-day cache. */
 const TTL_MS = 5 * 60 * 1000
@@ -41,13 +42,23 @@ function loadStats(ids, windows) {
   const promise = (async () => {
     const stats = new Map(ids.map(id => [id, emptyStats(windows.days)]))
     let capped = false
+    const flespiIds = ids.filter(id => !isUffizioId(id))
+    const uffizioIds = ids.filter(isUffizioId)
     for (const { year, month } of monthsCovering(windows.prev.from, windows.cur.to)) {
-      const res = await fetchDaywiseMonth(ids, year, month)
-      if (res.capped) capped = true
-      for (const [id, msgs] of res.byDevice) {
+      // The vehicles that report to the platform only: ONE call for the month
+      // (as the Dashboard does), not one per vehicle. It does not touch the
+      // tracker service, so it runs alongside it.
+      const [res, own] = await Promise.all([
+        flespiIds.length ? fetchDaywiseMonth(flespiIds, year, month) : null,
+        uffizioIds.length ? loadDaywiseMonth(uffizioIds, year, month, { all: true }) : null,
+      ])
+      if (res?.capped) capped = true
+      if (own?.capped) capped = true
+      for (const [id, msgs] of res?.byDevice ?? []) {
         const s = stats.get(id)
         if (s) accumulate(s, msgs, windows)
       }
+      if (own) mergeDaywiseMonth(stats, own.derived, year, month, windows)
     }
     return { stats, capped }
   })()
@@ -68,7 +79,7 @@ export function useChartStats(ids, windows) {
     if (!idsKey || !windows) return undefined
     let live = true
     const key = `${idsKey}|${wKey}`
-    loadStats(idsKey.split(',').map(Number), windows).then(
+    loadStats(idsKey.split(',').map(parseId), windows).then(
       ({ stats, capped }) => { if (live) setState({ key, stats, capped, error: null }) },
       () => {
         if (live) {
@@ -106,7 +117,7 @@ async function loadAlerts(ids, windows) {
       fromTs: windows.prev.from, toTs: windows.cur.to, deviceIds: ids,
     })
     return {
-      items: events.map(e => ({ ts: Date.parse(e.occurredAt) / 1000, type: e.type, deviceId: Number(e.deviceId) })),
+      items: events.map(e => ({ ts: Date.parse(e.occurredAt) / 1000, type: e.type, deviceId: isUffizioId(e.deviceId) ? e.deviceId : Number(e.deviceId) })),
       truncated,
     }
   }
@@ -125,7 +136,7 @@ export function useChartAlerts(ids, windows) {
     if (!idsKey || !windows) return undefined
     let live = true
     const key = `${idsKey}|${wKey}`
-    loadAlerts(idsKey.split(',').map(Number), windows).then(
+    loadAlerts(idsKey.split(',').map(parseId), windows).then(
       ({ items, truncated }) => { if (live) setState({ key, items, truncated, error: false }) },
       () => { if (live) setState({ key, items: null, truncated: false, error: true }) },
     )

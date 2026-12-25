@@ -23,7 +23,7 @@
  */
 
 import { createDistanceStepper } from '../../utils/distance.js'
-import { UAE_OFFSET_SEC, MAX_GAP_SEC } from '../../utils/daywiseCore.js'
+import { UAE_OFFSET_SEC, MAX_GAP_SEC, uaeDayStart, daysInMonth } from '../../utils/daywiseCore.js'
 
 export const DAY_SEC = 86400
 const HOUR_SEC = 3600
@@ -135,8 +135,19 @@ export function monthsCovering(from, to) {
 
 /** One vehicle's running totals for a pair of windows `days` long. */
 export function emptyStats(days) {
-  const win = () => ({ kmByHour: new Array(days * 24).fill(0), driveSec: 0, idleSec: 0 })
+  const win = () => ({
+    kmByHour: new Array(days * 24).fill(0),
+    driveSec: 0,
+    idleSec: 0,
+    // Only for a "daily" vehicle (see mergeDaywiseMonth): its km per day and engine-on seconds.
+    kmByDay: new Array(days).fill(0),
+    engineSec: 0,
+  })
   return {
+    /** True once real messages were stepped into this entry (hourly detail exists). */
+    fromMessages: false,
+    /** True when the entry holds daily totals only (no hours, no driving / idle split). */
+    daily: false,
     cur: win(),
     prev: win(),
     /** Driving seconds per Monday-first weekday x hour, current window only. */
@@ -153,6 +164,7 @@ export function emptyStats(days) {
  */
 export function accumulate(stats, messages, windows) {
   if (!messages?.length) return stats
+  stats.fromMessages = true
   const wins = [['cur', windows.cur], ['prev', windows.prev]]
   const lo = windows.prev.from
   const hi = windows.cur.to
@@ -213,6 +225,45 @@ export function accumulate(stats, messages, windows) {
   return stats
 }
 
+/**
+ * Add one month of a vehicle's per-day totals (daywiseCore's deriveDeviceMonth
+ * shape: 1-indexed `distanceKm` and `ignitionSec`) to its stats. For vehicles
+ * that report positions every couple of minutes to the platform: the server
+ * hands over daily totals, not messages, so there is no hour of the day and
+ * no driving / idle split. Such an entry is `daily`; summarize leaves it out
+ * of the charts that need those and counts it in the rest.
+ *
+ * A vehicle already filled from messages is left alone, so one that is in both
+ * sources is never counted twice. A day counts in a window when the day starts
+ * inside it (the day the window is cut in the middle of counts whole: the
+ * totals have no finer detail).
+ *
+ * @param {Map<string|number, ReturnType<typeof emptyStats>>} statsById
+ * @param {Map<string|number, { distanceKm: number[], ignitionSec: number[] }>} derived
+ */
+export function mergeDaywiseMonth(statsById, derived, year, month, windows) {
+  const dayCount = daysInMonth(year, month)
+  for (const [id, d] of derived ?? []) {
+    const s = statsById.get(id)
+    if (!s || s.fromMessages || !d) continue
+    s.daily = true
+    for (let day = 1; day <= dayCount; day++) {
+      const start = uaeDayStart(year, month, day)
+      for (const [name, w] of [['cur', windows.cur], ['prev', windows.prev]]) {
+        if (start < w.from || start >= w.to) continue
+        const slot = Math.round((start - w.from) / DAY_SEC)
+        if (slot < 0 || slot >= windows.days) continue
+        s[name].kmByDay[slot] += num(d.distanceKm?.[day]) ?? 0
+        s[name].engineSec += num(d.ignitionSec?.[day]) ?? 0
+      }
+    }
+  }
+  return statsById
+}
+
+/** `id` as it is stored in a comma-joined key: a number, or a string id kept as it is. */
+export const parseId = s => (/^\d+$/.test(s) ? Number(s) : s)
+
 // ── Summary for the selected vehicles ───────────────────────────────────────
 
 const sum = arr => arr.reduce((a, b) => a + b, 0)
@@ -255,13 +306,17 @@ export function summarize(statsById, vehicles, windows) {
   const perVehicle = []
   const bgs = new Map()
   const spanSec = Math.max(0, cur.to - cur.from)
+  let dailyCount = 0
 
   for (const v of vehicles) {
     const s = of(v.id)
-    const curDays = dayKms(s.cur.kmByHour, days)
-    const prevDays = dayKms(s.prev.kmByHour, days)
-    const curSlots = hourly ? s.cur.kmByHour : curDays
-    const prevSlots = hourly ? s.prev.kmByHour : prevDays
+    const curDays = s.daily ? s.cur.kmByDay : dayKms(s.cur.kmByHour, days)
+    const prevDays = s.daily ? s.prev.kmByDay : dayKms(s.prev.kmByHour, days)
+    // A daily vehicle has no hours: it is left out of the hourly line (it is in every total).
+    const none = s.daily ? new Array(24).fill(0) : null
+    const curSlots = hourly ? (none ?? s.cur.kmByHour) : curDays
+    const prevSlots = hourly ? (none ?? s.prev.kmByHour) : prevDays
+    if (s.daily) dailyCount += 1
     const moving = hourly ? MOVING_HOUR_KM : USED_DAY_KM
     series.forEach((p, i) => {
       p.cur += curSlots[i]
@@ -282,6 +337,8 @@ export function summarize(statsById, vehicles, windows) {
     s.speedSec.forEach((x, i) => { speedSec[i] += x })
     perVehicle.push({ id: v.id, label: v.label, km })
 
+    // No driving / idle split for a daily vehicle: its time would read as all "off".
+    if (s.daily) continue
     const bg = bgs.get(v.bg) ?? { bg: v.bg, vehicles: 0, driveSec: 0, idleSec: 0, totalSec: 0 }
     bg.vehicles += 1
     bg.driveSec += s.cur.driveSec
@@ -298,6 +355,8 @@ export function summarize(statsById, vehicles, windows) {
     hourly,
     series,
     totals,
+    /** Vehicles in the selection that have daily totals only, and those with full detail. */
+    coverage: { daily: dailyCount, detailed: vehicles.length - dailyCount },
     heat,
     speedSec,
     topVehicles: perVehicle.filter(v => v.km >= 0.05).sort((a, b) => b.km - a.km),

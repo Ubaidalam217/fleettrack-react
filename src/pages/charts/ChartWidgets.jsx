@@ -13,7 +13,7 @@ import { fmtInt, dayLabel, weekdayLabel, hourLabel, durationText } from './chart
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
-export function Card({ title, aside, children, className = '', labelledBy }) {
+export function Card({ title, aside, children, className = '', labelledBy, note }) {
   const id = useId()
   return (
     <section className={`ch-card ${className}`} aria-labelledby={labelledBy ?? id}>
@@ -22,6 +22,7 @@ export function Card({ title, aside, children, className = '', labelledBy }) {
         {aside}
       </div>
       {children}
+      {note && <p className="ch-note" style={{ margin: '10px 0 0' }}>{note}</p>}
     </section>
   )
 }
@@ -106,7 +107,7 @@ function axisTicks(series, hourly) {
   return ticks
 }
 
-export function DistanceCard({ summary, loading, title }) {
+export function DistanceCard({ summary, loading, title, note }) {
   const gradientId = `ch-area-${useId().replace(/:/g, '')}`
   const aside = (
     <ul className="ch-legend" aria-label="Legend">
@@ -127,7 +128,7 @@ export function DistanceCard({ summary, loading, title }) {
   const hourly = !!summary?.hourly
   const total = series.reduce((a, p) => a + p.cur, 0)
   return (
-    <Card title={title} aside={aside}>
+    <Card title={title} aside={aside} note={loading ? null : note}>
       {loading ? <Loading height={244} /> : !series.length ? <Empty>No days in this period yet.</Empty> : (
         <div
           className="ch-area"
@@ -277,7 +278,7 @@ const heatColor = level => (level === 0
   : `color-mix(in srgb, var(--ch-accent) ${HEAT_STEPS[level]}%, var(--ch-cell0))`)
 const pad2 = n => String(n).padStart(2, '0')
 
-export function HeatmapCard({ heat, loading }) {
+export function HeatmapCard({ heat, loading, note }) {
   const max = heat ? Math.max(...heat) : 0
   let busiest = -1
   if (heat && max > 0) busiest = heat.indexOf(max)
@@ -285,7 +286,7 @@ export function HeatmapCard({ heat, loading }) {
     ? `Busiest hour: ${WEEKDAYS[Math.floor(busiest / 24)]} ${pad2(busiest % 24)}:00, ${fmtInt(max / 60)} driving minutes.`
     : 'No driving in this period.'
   return (
-    <Card title="Utilisation heatmap" aside={<span className="ch-card-aside">Driving minutes by weekday × hour</span>}>
+    <Card title="Utilisation heatmap" aside={<span className="ch-card-aside">Driving minutes by weekday × hour</span>} note={loading ? null : note}>
       {loading ? <Loading height={230} /> : !heat ? <Empty>No data for this period.</Empty> : (
         <>
           <div className="ch-heat-scroll">
@@ -400,7 +401,7 @@ const SPLIT = [
 ]
 const MAX_BGS = 5
 
-export function TimeSplitCard({ byBg, loading }) {
+export function TimeSplitCard({ byBg, loading, note }) {
   const aside = (
     <ul className="ch-legend" aria-label="Legend">
       {SPLIT.map(s => (
@@ -411,7 +412,7 @@ export function TimeSplitCard({ byBg, loading }) {
   const rows = (byBg ?? []).slice(0, MAX_BGS)
   const more = (byBg?.length ?? 0) - rows.length
   return (
-    <Card title="Time split by BG" aside={aside}>
+    <Card title="Time split by BG" aside={aside} note={loading ? null : note}>
       {loading ? <Loading height={240} /> : !rows.length ? <Empty>No vehicles selected.</Empty> : (
         <>
           <ul className="ch-split">
@@ -449,12 +450,12 @@ export function TimeSplitCard({ byBg, loading }) {
 
 const SPEED_PLOT_PX = 150
 
-export function SpeedCard({ speedSec, loading }) {
+export function SpeedCard({ speedSec, loading, note }) {
   const total = speedSec ? speedSec.reduce((a, b) => a + b, 0) : 0
   const shares = (speedSec ?? []).map(s => (total ? (s / total) * 100 : 0))
   const max = Math.max(0, ...shares)
   return (
-    <Card title="Speed distribution" aside={<span className="ch-card-aside">share of driving time</span>}>
+    <Card title="Speed distribution" aside={<span className="ch-card-aside">share of driving time</span>} note={loading ? null : note}>
       {loading ? <Loading height={220} /> : !total ? <Empty>No driving in this period.</Empty> : (
         <>
           <ul className="ch-speed" aria-label="Share of driving time per speed band">

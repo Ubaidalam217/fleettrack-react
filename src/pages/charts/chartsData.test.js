@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DAY_SEC, accumulate, emptyStats, buildWindows, presetWindows, customWindows, monthsCovering,
-  summarize, countAlerts, heatIndex, uaeMidnight, isoToUaeStart, bucketOf, pctChange, MAX_CUSTOM_DAYS,
+  summarize, countAlerts, mergeDaywiseMonth, parseId, heatIndex, uaeMidnight, isoToUaeStart, bucketOf, pctChange, MAX_CUSTOM_DAYS,
 } from './chartsData'
 import { deriveDeviceMonth, uaeDayStart, daysInMonth } from '../../utils/daywiseCore.js'
 
@@ -188,5 +188,87 @@ describe('countAlerts and pctChange', () => {
   it('has no change to report without a previous value', () => {
     expect(pctChange(5, 0)).toBeNull()
     expect(pctChange(110, 100)).toBeCloseTo(10)
+  })
+})
+
+describe('daily vehicles (mergeDaywiseMonth)', () => {
+  // Two UAE days: Oct 14 and 15, 2026; "now" is the end of the 15th.
+  const first = uaeDayStart(2026, 10, 14)
+  const w = buildWindows(first, 2, uaeDayStart(2026, 10, 16))
+  const month = (km14, km15, sec14 = 0) => {
+    const n = daysInMonth(2026, 10)
+    const distanceKm = new Array(n + 1).fill(0)
+    const ignitionSec = new Array(n + 1).fill(0)
+    distanceKm[14] = km14
+    distanceKm[15] = km15
+    ignitionSec[14] = sec14
+    // Oct 13 is the second day of the previous window (Oct 12-13)
+    distanceKm[13] = 7
+    // Oct 11 is before both windows
+    distanceKm[11] = 99
+    return { distanceKm, ignitionSec }
+  }
+  const vehicles = [
+    { id: 1, label: 'AD 1', bg: 'Alpha' },
+    { id: 'uffizio:9', label: 'UF 9', bg: 'Alpha' },
+  ]
+  const build = () => {
+    const stats = new Map([[1, emptyStats(2)], ['uffizio:9', emptyStats(2)]])
+    accumulate(stats.get(1), [
+      msg(0, { 'vehicle.mileage': 10, 'position.speed': 30 }),
+      msg(600, { 'vehicle.mileage': 15, 'position.speed': 30, 'position.latitude': 25.245 }),
+    ], w)
+    return stats
+  }
+
+  it("puts a day's total in its day slot of the right window", () => {
+    const stats = build()
+    mergeDaywiseMonth(stats, new Map([['uffizio:9', month(40, 25, 3600)]]), 2026, 10, w)
+    const u = stats.get('uffizio:9')
+    expect(u.daily).toBe(true)
+    expect(u.cur.kmByDay).toEqual([40, 25])
+    expect(u.prev.kmByDay).toEqual([0, 7])
+    expect(u.cur.engineSec).toBe(3600)
+  })
+
+  it('counts both kinds in the totals, and only the detailed one in time and hours', () => {
+    const stats = build()
+    mergeDaywiseMonth(stats, new Map([['uffizio:9', month(40, 25)]]), 2026, 10, w)
+    const r = summarize(stats, vehicles, w)
+    expect(r.totals.cur.km).toBeCloseTo(5 + 65)
+    expect(r.series.map(p => Math.round(p.cur))).toEqual([45, 25])
+    expect(r.totals.cur.usedDays).toBe(1 + 2)
+    expect(r.totals.vehicleDays).toBe(4)
+    expect(r.totals.cur.driveSec).toBe(600)
+    expect(r.coverage).toEqual({ daily: 1, detailed: 1 })
+    expect(r.byBg[0].vehicles).toBe(1)
+    expect(r.topVehicles.map(v => v.label)).toEqual(['UF 9', 'AD 1'])
+  })
+
+  it('leaves a daily vehicle out of the hourly line but not out of the total', () => {
+    const today = buildWindows(first, 1, first + 5 * 3600)
+    const stats = new Map([['uffizio:9', emptyStats(1)]])
+    mergeDaywiseMonth(stats, new Map([['uffizio:9', month(40, 0)]]), 2026, 10, today)
+    const r = summarize(stats, [vehicles[1]], today)
+    expect(r.hourly).toBe(true)
+    expect(r.series.every(p => p.cur === 0)).toBe(true)
+    expect(r.totals.cur.km).toBe(40)
+  })
+
+  it('does not count a vehicle twice when it already has messages', () => {
+    const stats = build()
+    mergeDaywiseMonth(stats, new Map([[1, month(999, 999, 999)]]), 2026, 10, w)
+    expect(stats.get(1).daily).toBe(false)
+    expect(summarize(stats, [vehicles[0]], w).totals.cur.km).toBeCloseTo(5)
+  })
+
+  it('ignores ids it has no stats for', () => {
+    const stats = build()
+    mergeDaywiseMonth(stats, new Map([['uffizio:other', month(50, 50)]]), 2026, 10, w)
+    expect(stats.has('uffizio:other')).toBe(false)
+  })
+
+  it('reads ids back from a joined key', () => {
+    expect(['5', '12', 'uffizio:ab12'].map(parseId)).toEqual([5, 12, 'uffizio:ab12'])
   })
 })

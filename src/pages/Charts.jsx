@@ -12,6 +12,7 @@ import {
 } from './charts/chartsData'
 import { fmtInt, rangeLabel, durationParts, compareLabel } from './charts/chartsFormat'
 import { useChartStats, useChartAlerts } from './charts/useChartsData'
+import { compareIds } from '../utils/uffizioReports'
 import {
   KpiCard, DistanceCard, FleetStatusCard, HeatmapCard, AlertsCard, TopVehiclesCard, TimeSplitCard, SpeedCard,
 } from './charts/ChartWidgets'
@@ -76,7 +77,8 @@ function change(pct, { upIsGood, text, suffix = '' }) {
 }
 
 export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
-  const { data, isConnected, noVehicles } = useFlespiData()
+  // withUffizio: also the vehicles that report to the platform only, as the Dashboard shows them.
+  const { data, isConnected, noVehicles } = useFlespiData({ withUffizio: true })
   // Subscribed so a renamed BG or group, or a newly registered vehicle, shows
   // without a reload — settingsProfileForImei reads these stores.
   const settingsVehicles = useVehicles()
@@ -153,7 +155,7 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
   }
 
   // ── data ──
-  const allIds = useMemo(() => fleet.map(v => v.id).sort((a, b) => a - b), [fleet])
+  const allIds = useMemo(() => fleet.map(v => v.id).sort(compareIds), [fleet])
   const statsState = useChartStats(allIds, windows)
   const alertsState = useChartAlerts(allIds, windows)
 
@@ -233,6 +235,17 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
       loading: fleetLoading || alertsState.loading,
     },
   ]
+
+  // Which vehicles each chart covers. A vehicle that reports only daily totals is in the
+  // distance, utilisation and engine-on figures but has no hours of the day or driving / idle split.
+  const dailyN = summary?.coverage.daily ?? 0
+  const detailedN = summary?.coverage.detailed ?? 0
+  const partialNote = dailyN
+    ? `Includes the ${detailedN} vehicle${detailedN === 1 ? '' : 's'} that send detailed tracking data. The other ${dailyN} ${dailyN === 1 ? 'is' : 'are'} counted in the totals but not in this chart.`
+    : null
+  const hourlyNote = dailyN && summary?.hourly
+    ? `The hourly line covers the ${detailedN} vehicle${detailedN === 1 ? '' : 's'} that send detailed tracking data. The other ${dailyN} ${dailyN === 1 ? 'is' : 'are'} counted in the totals but not in this line.`
+    : null
 
   const periodAside = windows.days === 1 ? 'Today' : `${windows.days} days`
   const subtitle = [
@@ -354,11 +367,20 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
                   ))}
                 </div>
 
+                {dailyN > 0 && !loading && (
+                  <p className="ch-note" style={{ margin: '0 0 12px' }}>
+                    Driving time and idle time cover the {detailedN} vehicle{detailedN === 1 ? '' : 's'} that send detailed tracking
+                    data. Distance, utilisation, top vehicles and fleet status cover all {selected.length}. For the {dailyN} other
+                    vehicle{dailyN === 1 ? '' : 's'}, the earlier period counts whole days, so a change for a period ending today can read lower than it is.
+                  </p>
+                )}
+
                 <div className="ch-grid ch-row">
                   <DistanceCard
                     summary={summary}
                     loading={loading}
                     title={windows.days === 1 ? 'Hourly distance' : 'Daily distance'}
+                    note={hourlyNote}
                   />
                   <FleetStatusCard
                     counts={statusCounts}
@@ -369,7 +391,7 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
                 </div>
 
                 <div className="ch-grid ch-row">
-                  <HeatmapCard heat={summary?.heat ?? null} loading={loading} />
+                  <HeatmapCard heat={summary?.heat ?? null} loading={loading} note={partialNote} />
                   <AlertsCard
                     types={alerts?.types}
                     labelOf={alertLabel}
@@ -382,8 +404,8 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
 
                 <div className="ch-grid ch-row ch-row--3">
                   <TopVehiclesCard list={summary?.topVehicles} loading={loading} />
-                  <TimeSplitCard byBg={summary?.byBg} loading={loading} />
-                  <SpeedCard speedSec={summary?.speedSec ?? null} loading={loading} />
+                  <TimeSplitCard byBg={summary?.byBg} loading={loading} note={partialNote} />
+                  <SpeedCard speedSec={summary?.speedSec ?? null} loading={loading} note={partialNote} />
                 </div>
 
                 <p className="ch-note" style={{ margin: '16px 0 0' }}>
