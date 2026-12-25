@@ -137,6 +137,21 @@
   text-overflow: ellipsis;
 }
 .ch-select select:hover { border-color: var(--ft-border-hover); }
+.ch-select-btn {
+  min-width: 128px;
+  max-width: 200px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-card);
+  color: var(--c-text1);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ch-select-btn:hover { border-color: var(--ft-border-hover); }
+.ch-select--search [role='listbox'] { min-width: 260px; }
 .ch-select svg {
   position: absolute;
   right: 10px;
@@ -544,6 +559,7 @@
   .ch-seg button { flex: 1; padding: 7px 4px; }
   .ch-select { flex: 1 1 140px; }
   .ch-select select { width: 100%; max-width: none; }
+  .ch-select-btn { width: 100%; max-width: none; }
   .ch-btn { flex: 1 1 100%; }
   .ch-kpi-value { font-size: 24px; }
   .ch-card { padding: 16px; }

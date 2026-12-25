@@ -1,3 +1,4 @@
+import { SearchSelect } from '../../components/reports/controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { History, PenLine, Route, Navigation, Plus, X, ChevronDown, ChevronUp, Send, Check, AlertTriangle, MapPin, Undo2, BookMarked, Upload, Copy, LayoutTemplate, Repeat, Thermometer, Truck } from 'lucide-react'
@@ -575,27 +576,41 @@ export default function JourneyForm(props) {
             </label>
 
             <div className="j-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', marginTop: 16, gap: 14 }}>
-              <label className="j-field">
+              <div className="j-field">
                 <span>Vehicle</span>
-                <select className="j-select" value={vehicleId} onChange={e => { setVehicleId(e.target.value); if (!driverId) { const v = opts.vehicles.find(x => x.id === e.target.value); if (v?.driver) setDriverId(v.driver.id) } }}>
-                  <option value="">Pick a vehicle…</option>
-                  {pickable.map(v => <option key={v.id} value={v.id}>{v.label}{v.vehicleType ? ` · ${v.vehicleType}` : ''}</option>)}
-                </select>
+                <SearchSelect
+                  label="Vehicle"
+                  id="jf-vehicle"
+                  buttonClassName="j-select"
+                  searchLabel="Search vehicles"
+                  summary={(() => { const v = pickable.find(x => x.id === vehicleId); return v ? `${v.label}${v.vehicleType ? ` · ${v.vehicleType}` : ''}` : 'Pick a vehicle…' })()}
+                  current={vehicleId}
+                  onPick={val => { setVehicleId(val); if (!driverId) { const v = opts.vehicles.find(x => x.id === val); if (v?.driver) setDriverId(v.driver.id) } }}
+                  top={[{ value: '', label: 'Pick a vehicle…' }]}
+                  groups={[{ title: 'Vehicles', options: pickable.map(v => ({ value: v.id, label: `${v.label}${v.vehicleType ? ` · ${v.vehicleType}` : ''}` })) }]}
+                />
                 {avail && (avail.free
                   ? <span className="j-ok-text"><Check size={12} style={{ verticalAlign: -2 }} /> Free at this time</span>
                   : <span className="j-err"><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {avail.message}</span>)}
                 {fieldErrors.vehicleId && <span className="j-err">{fieldErrors.vehicleId}</span>}
-              </label>
-              <label className="j-field">
+              </div>
+              <div className="j-field">
                 <span>Driver</span>
-                <select className="j-select" value={driverId} onChange={e => setDriverId(e.target.value)}>
-                  <option value="">No driver yet</option>
-                  {opts.drivers.filter(d => d.status !== 'Inactive').map(d => <option key={d.id} value={d.id}>{d.name}{d.status === 'Suspended' ? ' (suspended)' : ''}</option>)}
-                </select>
+                <SearchSelect
+                  label="Driver"
+                  id="jf-driver"
+                  buttonClassName="j-select"
+                  searchLabel="Search drivers"
+                  summary={(() => { const d = opts.drivers.find(x => x.id === driverId); return d ? `${d.name}${d.status === 'Suspended' ? ' (suspended)' : ''}` : 'No driver yet' })()}
+                  current={driverId}
+                  onPick={setDriverId}
+                  top={[{ value: '', label: 'No driver yet' }]}
+                  groups={[{ title: 'Drivers', options: opts.drivers.filter(d => d.status !== 'Inactive').map(d => ({ value: d.id, label: `${d.name}${d.status === 'Suspended' ? ' (suspended)' : ''}` })) }]}
+                />
                 {driver?.problems?.length > 0 && <span className="j-err">{driver.problems[0]}</span>}
                 {driver && !driver.problems?.length && <span className="j-ok-text"><Check size={12} style={{ verticalAlign: -2 }} /> Licence valid</span>}
                 {avail?.driverWarning && <span className="j-warn-text">{avail.driverWarning}</span>}
-              </label>
+              </div>
             </div>
 
             <div style={{ marginTop: 18 }}>

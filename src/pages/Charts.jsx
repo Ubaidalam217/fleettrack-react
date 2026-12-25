@@ -1,3 +1,4 @@
+import { SearchSelect } from '../components/reports/controls'
 import { useMemo, useState } from 'react'
 import { vehicleLabel } from '../utils/vehicleLabel'
 import Sidebar from '../components/Sidebar'
@@ -47,24 +48,25 @@ const alertLabel = type => LOCAL_RULE_LABELS[type] ?? (alertTypeLabel(type) !== 
 /** Now, floored to five minutes, so a period is the same key for that long (see useChartsData). */
 const nowRounded = () => Math.floor(Date.now() / 1000 / 300) * 300
 
-function Chevron() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  )
-}
-
+// A pick-one list with a search box (client, 2026-12-25: 637 vehicles and hundreds of companies cannot be
+// scrolled through). The same control as the reports' Company field.
 function FilterSelect({ label, value, onChange, allLabel, options }) {
+  const picked = value === 'all' ? null : options.find(o => o.value === value)
   return (
-    <label className="ch-select">
-      <span className="sr-only">{label}</span>
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="all">{allLabel}</option>
-        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-      <Chevron />
-    </label>
+    <div className="ch-select ch-select--search">
+      <SearchSelect
+        label={label}
+        id={`ch-filter-${label.replace(/\W+/g, '-').toLowerCase()}`}
+        hideLabel
+        buttonClassName="ch-select-btn"
+        searchLabel={`Search ${label.toLowerCase()}`}
+        summary={picked ? picked.label : allLabel}
+        current={value}
+        onPick={onChange}
+        top={[{ value: 'all', label: allLabel }]}
+        groups={[{ title: label, options }]}
+      />
+    </div>
   )
 }
 

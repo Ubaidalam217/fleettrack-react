@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { LABEL, FIELD } from './reportStyles'
+import { SearchSelect } from './controls'
 import { scopeOptionGroups } from '../../utils/reportScope'
 
 /**
@@ -16,17 +16,21 @@ export default function OrgScopeField({ index, value, onChange, countOf, allLabe
   const options = groups.reduce((n, g) => n + g.scopes.length, 0)
   if (options <= 1 && value === 'all') return null
   const count = countOf ?? (s => `${s.ids.length} vehicle${s.ids.length === 1 ? '' : 's'}`)
+  const labelOf = s => `${s.label} (${count(s)})`
+  const all = groups.flatMap(g => g.scopes)
+  const picked = value === 'all' ? null : all.find(s => s.key === value)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minWidth }}>
-      <label style={LABEL} htmlFor={id}>COMPANY</label>
-      <select id={id} value={value} onChange={e => onChange(e.target.value)} style={{ ...FIELD, cursor: 'pointer' }}>
-        <option value="all">{allLabel}</option>
-        {groups.map(g => (
-          <optgroup key={g.kind} label={g.title}>
-            {g.scopes.map(s => <option key={s.key} value={s.key}>{s.label} ({count(s)})</option>)}
-          </optgroup>
-        ))}
-      </select>
+      <SearchSelect
+        label="COMPANY"
+        id={id}
+        searchLabel="Search companies"
+        summary={picked ? labelOf(picked) : allLabel}
+        current={value}
+        onPick={onChange}
+        top={[{ value: 'all', label: allLabel }]}
+        groups={groups.map(g => ({ title: g.title, options: g.scopes.map(sc => ({ value: sc.key, label: labelOf(sc) })) }))}
+      />
     </div>
   )
 }

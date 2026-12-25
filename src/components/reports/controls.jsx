@@ -98,7 +98,7 @@ export function MultiSelect({ label, summary, children, disabled, hint }) {
  * `groups` are [{ title, options: [{ value, label }] }]. A click or Enter on the first match picks it;
  * Escape or a click outside closes. `current` is the picked value, shown highlighted.
  */
-export function SearchSelect({ label, id, summary, top = [], groups = [], current, onPick, disabled, searchLabel = 'Search' }) {
+export function SearchSelect({ label, id, summary, top = [], groups = [], current, onPick, disabled, searchLabel = 'Search', buttonClassName, hideLabel = false }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef(null)
@@ -140,17 +140,19 @@ export function SearchSelect({ label, id, summary, top = [], groups = [], curren
 
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <label style={LABEL} htmlFor={id}>{label}</label>
+      <label style={hideLabel ? undefined : LABEL} className={hideLabel ? 'sr-only' : undefined} htmlFor={id}>{label}</label>
       <button
         id={id}
         type="button"
+        className={buttonClassName}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen(o => !o)}
         style={{
-          ...FIELD, textAlign: 'left', cursor: disabled ? 'not-allowed' : 'pointer',
+          ...(buttonClassName ? null : FIELD), textAlign: 'left', cursor: disabled ? 'not-allowed' : 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: disabled ? 0.6 : 1,
+          ...(buttonClassName ? { width: '100%' } : null),
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</span>
