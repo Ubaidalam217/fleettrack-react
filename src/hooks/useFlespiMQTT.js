@@ -8,6 +8,8 @@ import { withRegisterLabels } from '../utils/vehicleLabel'
 import { liveFuelLevel, liveTemperature, probeTemperature, flatTelemetry } from '../utils/sensorReadings'
 import { useUffizioLive, refreshUffizioLive } from '../data/uffizioLive'
 import { mergeLive } from '../utils/uffizioLive'
+import { cacheUserId } from '../data/cacheUser'
+import { SNAP_FLESPI, loadLiveVehicles, saveLiveVehicles } from '../data/liveSnapshot'
 
 // Live fleet state, kept fresh by polling the Flespi proxy.
 //
@@ -138,8 +140,74 @@ let snapshot = {
   tokenError: null,
   /** No poll has answered yet (success or failure): "Connecting", not "Reconnecting". */
   connecting: true,
+  /**
+   * The vehicles shown are the last-known ones kept on this device (data/liveSnapshot.js)
+   * and no real read has answered since. The header says "Updating…", not LIVE.
+   */
+  cached: false,
 }
 const listeners = new Set()
+
+// ── Last-known snapshot ─────────────────────────────────────────────────────
+// The store starts empty on every page load, which left the Dashboard blank and
+// the header on "Connecting/Reconnecting" until the first read answered (seconds
+// away on a slow link). So the last good list is kept per signed-in user and the
+// store starts from it. `storeUser` is whose data the store holds: when the
+// signed-in user differs (sign-out, another account) everything is dropped
+// before anything of the new user is read, and `epoch` makes a read that was
+// already on its way for the old user land nowhere.
+const PERSIST_EVERY_MS = 30_000
+let storeUser = null
+let epoch = 0
+let lastPersistAt = 0
+/** The vehicles came from the kept snapshot: the first device list read prunes those no longer on the account. */
+let hydratedPending = false
+
+function persistNow() {
+  if (!storeUser || !vehiclesById.size || hydratedPending) return
+  lastPersistAt = Date.now()
+  saveLiveVehicles(storeUser, SNAP_FLESPI, Array.from(vehiclesById.values()), (snapshot.lastUpdated ?? new Date()).getTime())
+}
+
+function maybePersist() {
+  if (Date.now() - lastPersistAt >= PERSIST_EVERY_MS) persistNow()
+}
+
+function resetStore() {
+  epoch += 1
+  vehiclesById.clear()
+  metaById = new Map()
+  lastMetaAt = 0
+  lastPersistAt = 0
+  hydratedPending = false
+  stopStream()
+  publish({
+    vehicles: [], isConnected: false, lastUpdated: null, error: null, mqttFatalError: null, mqttRetryNotice: null,
+    noVehicles: false, devicesLoaded: false, tokenError: null, connecting: true, cached: false,
+  })
+}
+
+function hydrate(userId) {
+  const hit = loadLiveVehicles(userId, SNAP_FLESPI)
+  if (!hit) return
+  for (const v of hit.vehicles) {
+    const next = { ...v, hydrated: true }
+    next.status = vehicleStatus(next) // "Inactive" is a matter of how old the last report is NOW
+    vehiclesById.set(next.id, next)
+  }
+  hydratedPending = true
+  publish({ vehicles: rebuildVehicles(), lastUpdated: new Date(hit.lastUpdated), cached: true, connecting: false })
+}
+
+/** Follow the signed-in user: drop one account's data before another's is read or shown. */
+function syncUser() {
+  const uid = cacheUserId()
+  if (uid === storeUser) return
+  const hadData = storeUser !== null
+  storeUser = uid
+  if (hadData || vehiclesById.size) resetStore()
+  if (uid !== null) hydrate(uid)
+}
 
 function publish(patch) {
   // A patch that changes nothing is dropped. useSyncExternalStore compares the
@@ -159,6 +227,12 @@ function rebuildVehicles() {
 // telemetry yet, so the list populates as soon as names land.
 function applyDeviceMeta(meta) {
   metaById = meta
+  // The vehicles shown so far were the kept snapshot: now the real device list
+  // is known, a vehicle that left the account goes.
+  if (hydratedPending) {
+    for (const id of [...vehiclesById.keys()]) if (!meta.has(id)) vehiclesById.delete(id)
+    hydratedPending = false
+  }
   meta.forEach((m, id) => {
     const prev = vehiclesById.get(id) || {}
     const next = {
@@ -194,10 +268,13 @@ function applyTelemetrySnapshot(telemetry) {
 
     // Live data already present and at least as recent — leave it untouched.
     // A REST record with no timestamp also loses to any live record that has one.
-    if (prev.lastTs != null && (tel.lastTs == null || tel.lastTs <= prev.lastTs)) return
+    // A vehicle from the kept snapshot takes the first real reading whatever its time,
+    // so a stale level or probe reading in the snapshot is replaced, not kept.
+    if (!prev.hydrated && prev.lastTs != null && (tel.lastTs == null || tel.lastTs <= prev.lastTs)) return
 
     const next = {
       ...prev,
+      hydrated: false,
       id,
       name:     meta.name  || prev.name  || `Device ${id}`,
       ident:    meta.ident || prev.ident || '',
@@ -237,6 +314,8 @@ async function pollOnce() {
   // Hidden tab: nobody is looking, so spend no requests. The visibility listener
   // below polls again the moment the tab comes back.
   if (typeof document !== 'undefined' && document.hidden) return schedule(POLL_MS)
+  // Whose data the store holds follows who is signed in (a sign-out empties it).
+  syncUser()
   // Not signed in yet (the app subscribes on the login page too). Nothing was
   // attempted, so this is not a lost connection; look again in a second, so
   // the first read follows the sign-in at once instead of up to 10 s later
@@ -246,29 +325,37 @@ async function pollOnce() {
     return schedule(TOKEN_WAIT_MS)
   }
 
+  const mine = epoch
   try {
-    if (Date.now() - lastMetaAt > META_REFRESH_MS) {
-      const meta = await fetchDeviceMeta()
+    // The device list and the telemetry are independent reads: asked together,
+    // so the first answer costs one round trip instead of two.
+    const needMeta = Date.now() - lastMetaAt > META_REFRESH_MS
+    const [meta, telemetry] = await Promise.all([needMeta ? fetchDeviceMeta() : null, fetchTelemetrySnapshot()])
+    if (mine !== epoch) return schedule(0) // the account changed meanwhile: these belong to the old one
+    if (meta) {
       applyDeviceMeta(meta)
       lastMetaAt = Date.now()
       publish({ noVehicles: meta.size === 0, devicesLoaded: true })
     }
-    applyTelemetrySnapshot(await fetchTelemetrySnapshot())
+    applyTelemetrySnapshot(telemetry)
     publish({
-      isConnected: true, lastUpdated: new Date(), connecting: false,
+      isConnected: true, lastUpdated: new Date(), connecting: false, cached: false,
       error: null, mqttFatalError: null, mqttRetryNotice: null,
     })
+    maybePersist()
     schedule(streamLive ? STREAM_POLL_MS : POLL_MS)
   } catch (e) {
+    if (mine !== epoch) return schedule(0)
     if (e.status === 429) {
       warn('rate limited — slowing down')
-      publish({ mqttRetryNotice: RATE_NOTICE, connecting: false })
+      publish({ mqttRetryNotice: RATE_NOTICE, connecting: false, cached: false })
       schedule(RATE_LIMIT_MS)
     } else {
       warn('poll failed —', e.message)
       // The technical reason ("Devices API 503: Service Unavailable") stays in
-      // the console; the Live Map's banner shows FAIL_NOTICE.
-      publish({ isConnected: false, error: FAIL_NOTICE, connecting: false })
+      // the console; the Live Map's banner shows FAIL_NOTICE. A real failure
+      // ends the "Updating…" state: the header then tells the truth.
+      publish({ isConnected: false, error: FAIL_NOTICE, connecting: false, cached: false })
       schedule(POLL_MS * 3)
     }
   }
@@ -305,7 +392,8 @@ let streamRetry = null
 function handleStreamEvent(event, data) {
   if (event === 'snapshot' || event === 'update') {
     applyTelemetrySnapshot(parseTelemetry(JSON.parse(data).result))
-    publish({ isConnected: true, lastUpdated: new Date(), connecting: false, error: null, mqttFatalError: null, mqttRetryNotice: null })
+    publish({ isConnected: true, lastUpdated: new Date(), connecting: false, cached: false, error: null, mqttFatalError: null, mqttRetryNotice: null })
+    maybePersist()
   }
 }
 
@@ -361,15 +449,22 @@ function stopStream() {
 }
 
 function onVisible() {
-  if (running && !document.hidden) schedule(0)
+  if (!running) return
+  if (document.hidden) persistNow() // the tab may be closed from here: keep the latest list
+  else schedule(0)
 }
 
 function start() {
   if (running) return
   running = true
   lastMetaAt = 0
-  publish({ connecting: true })
+  // Start from the last-known list when there is one (and the signed-in user is known).
+  syncUser()
+  // Vehicles already on hand (kept snapshot, or a list from before a pause) are shown as
+  // such until a real read answers; with none, this is a first connection.
+  publish(vehiclesById.size ? { connecting: false, cached: !snapshot.isConnected } : { connecting: true })
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', persistNow)
   schedule(0)
   if (IS_REAL) streamRetry = setTimeout(runStream, 1500) // after the first poll has the device list
 }
@@ -379,6 +474,7 @@ function stop() {
   stopStream()
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
   if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+  if (typeof window !== 'undefined') window.removeEventListener('pagehide', persistNow)
   publish({ isConnected: false })
 }
 
@@ -399,7 +495,18 @@ function subscribe(callback) {
 }
 
 function getSnapshot() {
+  // The first render of a page reads the kept list at once (no listener to disturb yet).
+  if (!listeners.size && cacheUserId() !== storeUser) syncUser()
   return snapshot
+}
+
+/** For tests only: the store's internals, so the kept-snapshot rules can be driven without React. */
+export const __liveStore = {
+  syncUser,
+  start,
+  stop,
+  snapshot: () => snapshot,
+  vehicleCount: () => vehiclesById.size,
 }
 
 // Listens without starting the poll loop (the app keeps it running while
@@ -417,7 +524,7 @@ function subscribePassive(callback) {
  */
 export function useLiveConnection() {
   const s = useSyncExternalStore(subscribePassive, getSnapshot)
-  return { isConnected: s.isConnected, connecting: s.connecting }
+  return { isConnected: s.isConnected, connecting: s.connecting, cached: s.cached }
 }
 
 /**

@@ -4,6 +4,7 @@ import NotificationDropdown from './topbar/NotificationDropdown'
 import UserDropdown         from './topbar/UserDropdown'
 import AssistantPanel       from './AssistantPanel'
 import { useLiveConnection } from '../hooks/useFlespiMQTT'
+import { liveBadgeState } from '../utils/liveBadge'
 
 // ── Connection badge ───────────────────────────────────────────────────────
 /**
@@ -14,26 +15,28 @@ import { useLiveConnection } from '../hooks/useFlespiMQTT'
  * amber blinking badge read as a fault that would clear on its own — it never did.
  * That case gets its own flat, non-blinking "Offline" instead.
  */
-function LiveBadge({ isConnected, noVehicles = false, refreshTag = null, connecting = false }) {
-  const tone = isConnected
+function LiveBadge({ isConnected, noVehicles = false, refreshTag = null, connecting = false, cached = false }) {
+  // utils/liveBadge.js: the one rule for the words. "Updating…" is the calm state
+  // while the last-known vehicles show and the first real read is on its way.
+  const { label, tone: kind, blink } = liveBadgeState({ isConnected, noVehicles, connecting, cached })
+  const tone = kind === 'live'
     ? { bg: 'rgba(16,185,129,0.1)', border: 'rgba(16,185,129,0.2)', dot: 'bg-emerald-400', text: 'text-emerald-400' }
-    : noVehicles
+    : kind === 'neutral'
       ? { bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)', dot: 'bg-slate-400', text: 'text-slate-400' }
       : { bg: 'rgba(234,179,8,0.1)', border: 'rgba(234,179,8,0.2)', dot: 'bg-yellow-400', text: 'text-yellow-400' }
-
-  // Before the first answer it is a first connection, not a lost one.
-  const label = isConnected ? 'LIVE' : noVehicles ? 'Offline · No vehicles' : connecting ? 'Connecting...' : 'Reconnecting...'
 
   return (
     <div
       className="hidden sm:flex items-center gap-1.5 rounded-full px-2 md:px-2.5 py-1"
       style={{ background: tone.bg, border: `1px solid ${tone.border}` }}
-      title={noVehicles && !isConnected
-        ? 'No vehicles are assigned to your account, so there is no live data to connect to.'
-        : refreshTag ? `The map redraws every ${refreshTag} (Account Settings › Live refresh)` : undefined}
+      title={cached && !isConnected
+        ? 'Showing the last known positions while the latest ones load.'
+        : noVehicles && !isConnected
+          ? 'No vehicles are assigned to your account, so there is no live data to connect to.'
+          : refreshTag ? `The map redraws every ${refreshTag} (Account Settings › Live refresh)` : undefined}
     >
-      {/* No blink in the no-vehicles state: a pulsing dot promises activity. */}
-      <span className={`h-1.5 w-1.5 rounded-full ${noVehicles && !isConnected ? '' : 'live-blink'} ${tone.dot}`}></span>
+      {/* No blink in the calm states: a pulsing dot promises activity. */}
+      <span className={`h-1.5 w-1.5 rounded-full ${blink ? 'live-blink' : ''} ${tone.dot}`}></span>
       <span className={`text-[10px] md:text-[11px] font-bold tracking-wide ${tone.text}`}>
         {label}
       </span>
@@ -127,7 +130,7 @@ export default function Header({ isDark, toggleTheme, themeMode, setTheme, onMen
         </button>
 
         {/* MQTT connection status badge */}
-        <LiveBadge isConnected={isConnected ?? live.isConnected} noVehicles={noVehicles} refreshTag={refreshTag} connecting={connecting ?? live.connecting} />
+        <LiveBadge isConnected={isConnected ?? live.isConnected} noVehicles={noVehicles} refreshTag={refreshTag} connecting={connecting ?? live.connecting} cached={live.cached} />
 
         {/* Date/Time */}
         <DateTime time={time} date={date} />
