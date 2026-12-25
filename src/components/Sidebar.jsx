@@ -15,7 +15,7 @@ import { useSession } from '../data/session'
 import { IS_REAL } from '../data/mode'
 import { launchErp, showErpEntry } from '../data/erpLaunch'
 
-export const SIDEBAR_WIDTH = 260
+export const SIDEBAR_WIDTH = 284
 
 // Grouped to match the Crystal reference's section model. Every item from the
 // old flat list is still here; Notifications and Announcements are additions,
@@ -85,9 +85,9 @@ const SIDEBAR_CSS = `
 
   .ft-sb-item {
     display: flex; align-items: center; gap: 11px;
-    padding: 9px 11px; margin: 1px 0;
+    padding: 11px 12px; margin: 2px 0;
     border-radius: 9px;
-    font-size: 13px; font-weight: 550;
+    font-size: 15px; font-weight: 550;
     color: var(--c-sb-inactive);
     text-decoration: none;
     transition: background .15s ease, color .15s ease;
@@ -109,7 +109,7 @@ const SIDEBAR_CSS = `
     display: flex; align-items: center; gap: 6px;
     width: 100%; padding: 9px 11px 5px;
     background: none; border: none; cursor: pointer;
-    font-size: 9.5px; font-weight: 800; letter-spacing: .09em;
+    font-size: 11px; font-weight: 800; letter-spacing: .09em;
     text-transform: uppercase;
     color: var(--c-sb-section);
     transition: color .15s ease;
@@ -121,7 +121,7 @@ const SIDEBAR_CSS = `
   /* The sidebar is dark in both themes, so one light red reads in both. */
   .ft-sb-error {
     margin: 2px 4px 6px 38px;
-    font-size: 11.5px; line-height: 1.35; font-weight: 600;
+    font-size: 12.5px; line-height: 1.35; font-weight: 600;
     color: #fecaca;
   }
 
@@ -175,8 +175,8 @@ function ErpNavItem() {
         style={{ width: '100%', border: 'none', cursor: 'pointer', background: 'transparent', textAlign: 'left', fontFamily: 'inherit' }}
       >
         {busy
-          ? <Loader2 size={16} strokeWidth={2} className="ft-sb-spin" style={{ flexShrink: 0 }} aria-hidden="true" />
-          : <Building2 size={16} strokeWidth={1.9} style={{ flexShrink: 0 }} aria-hidden="true" />}
+          ? <Loader2 size={19} strokeWidth={2} className="ft-sb-spin" style={{ flexShrink: 0 }} aria-hidden="true" />
+          : <Building2 size={19} strokeWidth={1.9} style={{ flexShrink: 0 }} aria-hidden="true" />}
         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           ERP
         </span>
@@ -338,7 +338,7 @@ export default function Sidebar({ sidebarOpen }) {
                         data-active={active ? 'true' : 'false'}
                         aria-current={active ? 'page' : undefined}
                       >
-                        <item.icon size={16} strokeWidth={active ? 2.3 : 1.9} style={{ flexShrink: 0 }} />
+                        <item.icon size={19} strokeWidth={active ? 2.3 : 1.9} style={{ flexShrink: 0 }} />
                         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {item.label}
                         </span>
@@ -362,10 +362,10 @@ export default function Sidebar({ sidebarOpen }) {
                 {initials(user)}
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {firstName(user)}
                 </div>
-                <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,.45)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {user.role}
                 </div>
               </div>

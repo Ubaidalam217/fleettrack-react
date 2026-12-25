@@ -24,10 +24,10 @@ const MENU_CSS = `
   .ft-sb-tree-row {
     display: flex; align-items: center; gap: 9px;
     width: 100%; box-sizing: border-box;
-    padding: 8px 10px 8px 11px; margin: 1px 0;
+    padding: 10px 12px 10px 12px; margin: 2px 0;
     border: none; background: none; cursor: pointer;
     border-radius: 9px;
-    font: inherit; font-size: 12.5px; font-weight: 550;
+    font: inherit; font-size: 14px; font-weight: 550;
     color: var(--c-sb-inactive);
     text-align: left; text-decoration: none;
     transition: background .15s ease, color .15s ease;
@@ -92,7 +92,7 @@ function MenuNode({ node, expanded, onToggle, pathname, trail }) {
   const onTrail   = isBranch && trail.includes(node.id)
 
   const glyph = Icon
-    ? <Icon size={15} strokeWidth={isActive ? 2.3 : 1.9} style={{ flexShrink: 0 }} />
+    ? <Icon size={17} strokeWidth={isActive ? 2.3 : 1.9} style={{ flexShrink: 0 }} />
     : <span className="ft-sb-tree-dot" />
 
   if (!isBranch) {
@@ -184,12 +184,12 @@ export default function TreeMenu({
       <button
         type="button"
         className="ft-sb-tree-row"
-        style={{ fontSize: 13, gap: 11 }}
+        style={{ fontSize: 15, gap: 11 }}
         aria-expanded={rootOpen}
         data-trail={inSection ? 'true' : 'false'}
         onClick={() => toggle(rootId)}
       >
-        <RootIcon size={16} strokeWidth={1.9} style={{ flexShrink: 0 }} />
+        <RootIcon size={19} strokeWidth={1.9} style={{ flexShrink: 0 }} />
         <span className="ft-sb-tree-label">{rootLabel}</span>
         <ChevronDown size={11} strokeWidth={3} className="ft-sb-tree-chev" />
       </button>
