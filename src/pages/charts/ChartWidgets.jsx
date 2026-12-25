@@ -155,7 +155,7 @@ export function DistanceCard({ summary, loading, title, note }) {
                 padding={{ left: 6, right: 6 }}
               />
               <YAxis
-                width={44}
+                width={58}
                 axisLine={false}
                 tickLine={false}
                 tickMargin={6}

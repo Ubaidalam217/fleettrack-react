@@ -391,8 +391,12 @@ export function countAlerts(items, ids, windows) {
 
 // ── Comparison ──────────────────────────────────────────────────────────────
 
-/** Percent change, or null when there is nothing to compare against. */
-export function pctChange(cur, prev) {
-  if (!(prev > 0)) return null
+/**
+ * Percent change, or null when there is nothing to compare against. `minRatio` (client, 2026-12-25: "+8710 %
+ * vs previous 30 days" when the earlier period has almost no recorded data): an earlier figure smaller than
+ * this share of the current one is not a fair base, so no change is shown.
+ */
+export function pctChange(cur, prev, minRatio = 0) {
+  if (!(prev > 0) || prev < cur * minRatio) return null
   return ((cur - prev) / prev) * 100
 }

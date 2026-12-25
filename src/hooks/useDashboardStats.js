@@ -265,7 +265,7 @@ export function useDashboardStats(allVehicles, selectedVehicles) {
       monthError: month.error,
       lastMonth: last,
       lastMonthSamePeriod: lastSamePeriod,
-      distanceChange: cur && lastSamePeriod ? pctChange(cur.totalKm, lastSamePeriod.totalKm) : null,
+      distanceChange: cur && lastSamePeriod ? pctChange(cur.totalKm, lastSamePeriod.totalKm, 0.1) : null,
       today: todayStats,
       todayError: today.error,
       safety,

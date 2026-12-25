@@ -272,3 +272,12 @@ describe('daily vehicles (mergeDaywiseMonth)', () => {
     expect(['5', '12', 'uffizio:ab12'].map(parseId)).toEqual([5, 12, 'uffizio:ab12'])
   })
 })
+
+describe('pctChange with a minimum base (Charts)', () => {
+  it('shows no change against an earlier period with almost no data', () => {
+    expect(pctChange(503389, 5700, 0.1)).toBeNull()
+    expect(pctChange(1000, 900, 0.1)).toBeCloseTo(11.11, 1)
+    expect(pctChange(1000, 0, 0.1)).toBeNull()
+    expect(pctChange(100, 50)).toBe(100)
+  })
+})

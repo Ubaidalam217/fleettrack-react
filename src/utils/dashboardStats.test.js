@@ -168,6 +168,9 @@ describe('pctChange', () => {
     expect(pctChange(150, 100)).toBe(50)
     expect(pctChange(50, 0)).toBeNull()
     expect(pctChange(null, 10)).toBeNull()
+    // a base that is under 10 % of the current figure is not a fair comparison
+    expect(pctChange(1000, 5, 0.1)).toBeNull()
+    expect(pctChange(1000, 150, 0.1)).toBe(566.7)
   })
 })
 

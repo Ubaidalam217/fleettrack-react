@@ -196,7 +196,7 @@ export default function Charts({ isDark, toggleTheme, themeMode, setTheme }) {
       label: 'Total distance',
       value: fmtInt(t?.cur.km),
       unit: 'km',
-      delta: t && change(pctChange(t.cur.km, t.prev.km), { upIsGood: true, text: p => `${p.toFixed(1)}% vs ${vs}` }),
+      delta: t && change(pctChange(t.cur.km, t.prev.km, 0.1), { upIsGood: true, text: p => `${p.toFixed(1)}% vs ${vs}` }),
     },
     {
       label: 'Driving time',

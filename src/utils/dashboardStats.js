@@ -264,9 +264,13 @@ export function expenseFigures(expenses, now, months = 6, imeis = null) {
   }
 }
 
-/** Percentage change, rounded to one decimal; null when there is no base. */
-export function pctChange(now, before) {
-  if (!Number.isFinite(now) || !Number.isFinite(before) || before <= 0) return null
+/**
+ * Percentage change, rounded to one decimal; null when there is no base. `minRatio`: a base smaller than this
+ * share of the current figure is not a fair comparison (client, 2026-12-25: "+104673 %" against a month
+ * with almost no recorded data), so nothing is shown.
+ */
+export function pctChange(now, before, minRatio = 0) {
+  if (!Number.isFinite(now) || !Number.isFinite(before) || before <= 0 || before < now * minRatio) return null
   return Math.round(((now - before) / before) * 1000) / 10
 }
 
