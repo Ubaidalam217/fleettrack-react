@@ -2343,7 +2343,8 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
                       onToggleMin={toggleSheetMin}
                       onToggleMax={isDesktop ? toggleSheetMax : undefined}
                       onRestore={restoreSheet}
-                      // The Console edits the Flespi device: none for an Uffizio vehicle (edit it in Settings).
+                      // The Console edits the Flespi device: none for an Uffizio vehicle, whose panel gets its own
+                      // Edit button instead (opens Settings > Vehicle on that vehicle, same permissions).
                       onOpenConsole={sheetVehicle && !isUffizioVehicle(sheetVehicle) ? () => setConsoleVehicleId(sheetVehicle.id) : undefined}
                       onOpenInfo={sheetVehicle ? () => setInfoVehicleId(sheetVehicle.id) : undefined}
                     />
