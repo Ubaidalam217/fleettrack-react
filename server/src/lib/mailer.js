@@ -6,23 +6,39 @@
  * password lives only in server/.env on the VPS.
  */
 
+import dns from 'node:dns'
 import nodemailer from 'nodemailer'
 import env from '../env.js'
 
-let transport = null
 let warned = false
 
 export const isMailConfigured = () => !!(env.SMTP_HOST && env.MAIL_FROM)
 
+/**
+ * Always connect over IPv4. nodemailer picks one of the host's IPv4 AND IPv6 addresses at random and the VPS has
+ * no IPv6 route ("connect ENETUNREACH 2603:..."), so about half of the sends failed. The host name is resolved
+ * to IPv4 here; TLS still checks the certificate against the real host name (servername). If the lookup fails
+ * the plain host name is used.
+ */
 function getTransport() {
-  if (transport) return transport
-  transport = nodemailer.createTransport({
+  const options = {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
     secure: env.SMTP_PORT === 465,
     auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
-  })
-  return transport
+  }
+  return {
+    async sendMail(mail) {
+      let opts = options
+      try {
+        const found = await dns.promises.resolve4(options.host)
+        if (found.length > 0) {
+          opts = { ...options, host: found[Math.floor(Math.random() * found.length)], tls: { servername: options.host } }
+        }
+      } catch { /* keep the host name */ }
+      return nodemailer.createTransport(opts).sendMail(mail)
+    },
+  }
 }
 
 const SEVERITY_COLOR = { Low: '#64748b', Medium: '#d97706', High: '#dc2626', Critical: '#7f1d1d' }
