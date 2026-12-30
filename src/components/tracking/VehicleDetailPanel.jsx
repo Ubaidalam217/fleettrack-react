@@ -512,54 +512,56 @@ function UffizioSensors({ v }) {
 }
 
 /**
- * The Parameters tab of a vehicle with no device Console: its registration
- * (editable through the toolbar's Edit button), what the platform knows about
- * the device, and a plain note that device commands and settings are not
- * available for this type of vehicle.
+ * The registration card at the top of the Parameters tab, the same for every
+ * vehicle (client, 2026-12-30: Parameters and Edit must be the same thing): what
+ * is registered for it in Settings, with the one Edit button.
  */
-function UffizioParameters({ v, onOpenTab }) {
+function RegistrationCard({ v }) {
   const profile = useSettingsProfile(v.ident)
   const row = profile.linked ? profile.vehicle : null
-  const u = v.uffizio ?? {}
-  const navigate = useNavigate()
-  const access = usePageAccess('vehicle')
-  const state = editAccess({ canWrite: access.canWrite, shared: !!(profile.linked && profile.shared), loading: access.loading })
-  const registerId = uffizioVehicleId(v.id)
+  const edit = useVehicleEdit(v)
   const groupName = profile.linked && profile.groupName !== 'Business Group is its own group' && profile.groupName !== '—' ? profile.groupName : ''
   const branchName = profile.linked && profile.branchName !== '—' ? profile.branchName : ''
+  return (
+    <InfoCard
+      icon={Truck}
+      title="Registration"
+      wide
+      aside={profile.shared ? <SharedChip title={`${sharedFromText(row)} — read-only`} /> : (edit.linked ? <CardEditButton edit={edit} /> : null)}
+    >
+      <div className="vinfo-fields four">
+        <InfoField label="Plate No" value={profile.plateNo || v.master?.plateNo} />
+        <InfoField label="Fleet No" value={profile.fleetNo || v.master?.fleetNo} />
+        <InfoField label="Vehicle Type" value={capitalise(v.master?.vehicleType || row?.vehicleType)} />
+        <InfoField label="Make & Model" value={profile.makeModel} />
+        <InfoField label="Asset Group" value={profile.subGroup} />
+        <InfoField label="Group" value={groupName} />
+        <InfoField label="Business Group" value={profile.bgName} />
+        <InfoField label="Branch" value={branchName} />
+        <InfoField label="Site" value={siteOf(row)} />
+        <InfoField label="Validity" value={row?.validUntil ? fmtDay(row.validUntil) : ''} />
+        <InfoField label="SIM / Mobile No" value={simNumberOf(profile.mobileNo, v)} />
+        <InfoField label="Device Type" value={profile.deviceType} />
+      </div>
+      {!profile.linked && <div className="vinfo-note" style={{ marginTop: 10 }}>This tracker is not registered yet. Use Register at the top of the panel.</div>}
+      {profile.linked && !edit.enabled && !profile.shared && <div className="vinfo-note" style={{ marginTop: 10 }}>{edit.hint}</div>}
+    </InfoCard>
+  )
+}
+
+/**
+ * The Parameters tab of a vehicle with no device settings (its data arrives as
+ * a periodic feed): the registration, what the platform knows about the
+ * device, and a plain note that device commands are not available for it.
+ */
+function UffizioParameters({ v, onOpenTab }) {
+  const u = v.uffizio ?? {}
   return (
     <>
       <style>{VI_CSS}</style>
       <div className="vinfo-wrap">
         <div className="vinfo">
-          <InfoCard
-            icon={Truck}
-            title="Registration"
-            wide
-            aside={profile.shared ? <SharedChip title={`${sharedFromText(row)} — read-only`} /> : (
-              <button type="button" className="vinfo-btn" disabled={!state.enabled || !registerId} title={state.hint}
-                style={!state.enabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
-                onClick={() => navigate(vehicleEditPath(registerId))}>
-                <Pencil size={12} />Edit
-              </button>
-            )}
-          >
-            <div className="vinfo-fields four">
-              <InfoField label="Plate No" value={profile.plateNo || v.master?.plateNo} />
-              <InfoField label="Fleet No" value={profile.fleetNo || v.master?.fleetNo} />
-              <InfoField label="Vehicle Type" value={capitalise(v.master?.vehicleType || row?.vehicleType)} />
-              <InfoField label="Make & Model" value={profile.makeModel} />
-              <InfoField label="Asset Group" value={profile.subGroup} />
-              <InfoField label="Group" value={groupName} />
-              <InfoField label="Business Group" value={profile.bgName} />
-              <InfoField label="Branch" value={branchName} />
-              <InfoField label="Site" value={siteOf(row)} />
-              <InfoField label="Validity" value={row?.validUntil ? fmtDay(row.validUntil) : ''} />
-              <InfoField label="SIM / Mobile No" value={simNumberOf(profile.mobileNo, v)} />
-              <InfoField label="Device Type" value={profile.deviceType} />
-            </div>
-            {!state.enabled && !profile.shared && <div className="vinfo-note" style={{ marginTop: 10 }}>{state.hint}</div>}
-          </InfoCard>
+          <RegistrationCard v={v} />
 
           <InfoCard
             icon={Cpu}
@@ -579,6 +581,19 @@ function UffizioParameters({ v, onOpenTab }) {
           </InfoCard>
         </div>
       </div>
+    </>
+  )
+}
+
+/** The Parameters tab of a tracker vehicle: the same registration card, then the tracker's own settings. */
+function DeviceParameters({ v }) {
+  return (
+    <>
+      <style>{VI_CSS}</style>
+      <div className="vinfo-wrap" style={{ marginBottom: 16 }}>
+        <div className="vinfo"><RegistrationCard v={v} /></div>
+      </div>
+      <DeviceSettingsTab v={v} />
     </>
   )
 }
@@ -1624,7 +1639,7 @@ export default function VehicleDetailPanel({
         {tab === 'Live Data'    && (isUffizioVehicle(vehicle) ? <UffizioRaw key={vehicle.id} v={vehicle} /> : <Parameters key={vehicle.id} v={vehicle} />)}
         {tab === 'Parameters'   && (isUffizioVehicle(vehicle)
           ? <UffizioParameters key={vehicle.id} v={vehicle} onOpenTab={setTab} />
-          : <DeviceSettingsTab key={vehicle.id} v={vehicle} />)}
+          : <DeviceParameters key={vehicle.id} v={vehicle} />)}
       </div>
     </div>
   )

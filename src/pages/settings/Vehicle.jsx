@@ -428,6 +428,7 @@ export default function Vehicle(props) {
       validUntil:    draft.validUntil ?? '',
     }
     setSaving(true)
+    let movedTo = ''
     try {
       if (draft.id) {
         // Only "Also show in" changed: no vehicle save, so the Flespi device
@@ -437,6 +438,7 @@ export default function Vehicle(props) {
         if (bgChanged) {
           const zones = await transferVehicle(draft.id, { companyId: draft.companyId, branchId: draft.branchId, copyGeofences: mayCopyZones && copyZones })
           movedNote = ` and moved to ${companyNameFor(draft.companyId)}.${geofenceCopyNote(zones)}`
+          movedTo = companyNameFor(draft.companyId)
         }
         const fieldsDirty = !saved || RECORD_KEYS.some(k => String(saved[k] ?? '').trim() !== String(clean[k] ?? '').trim())
         if (fieldsDirty) await updateVehicle(draft.id, clean)
@@ -456,6 +458,8 @@ export default function Vehicle(props) {
       // A duplicate IMEI comes back 409 against `imei`, which is the same field the
       // local check above uses — so a clash with a vehicle in another tenant (which
       // this account cannot see, and so cannot check locally) reads identically.
+      // The move is its own request: if the rest of the save then failed, say that the vehicle did move.
+      if (movedTo) push(`${vehicleLabel(clean)} was moved to ${movedTo}, but the other changes were not saved. Check them and save again.`, { tone: 'error' })
       handleApiError(err, { push, setErrors })
     } finally {
       setSaving(false)
