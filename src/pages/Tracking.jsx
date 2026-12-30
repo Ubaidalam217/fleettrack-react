@@ -1439,6 +1439,9 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
   // places — and `shared` marks a row that is there through a share.
   const renderVehicleRow = (v, idx, depth, rowKey = `list|${v.id}`, shared = isSharedIn(v)) => {
     const sel = focusId === v.id
+    // The owner's own row: one line only, with where else the vehicle is shared (utils/fleetTree.js).
+    const shares = shared ? null : vehicleByImei(v.ident)?.shares
+    const alsoIn = shares?.length ? shares.map(s => s.label).filter(Boolean).join(' · ') : ''
 
     return (
       <div
@@ -1471,7 +1474,9 @@ export default function Tracking({ isDark, toggleTheme, themeMode, setTheme }) {
             <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--c-text1)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {vehicleName(v)}
             </span>
-            {shared && <SharedChip title={sharedFromText(vehicleByImei(v.ident))} />}
+            {shared
+              ? <SharedChip title={sharedFromText(vehicleByImei(v.ident))} />
+              : alsoIn && <SharedChip title={`Also shown in: ${alsoIn}`} />}
             <span style={{ fontSize: 10, color: statusColor(v.status), fontWeight: 700, flexShrink: 0 }}>
               {statusLabel(v.status)}
             </span>

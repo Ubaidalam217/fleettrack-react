@@ -9,8 +9,8 @@ import ConfirmDialog from '../../components/tracking/ConfirmDialog'
 import ToastStack from '../../components/tracking/Toasts'
 import { useToasts } from '../../hooks/useToasts'
 import {
-  useVehicles, useCompanies, useBranches, useGroups,
-  addVehicle, updateVehicle, removeVehicle, listVehicleOdometers, setVehicleOdometer,
+  useVehicles, useCompanies, useBranches, useGroups, useResellers,
+  addVehicle, updateVehicle, removeVehicle, listVehicleOdometers, setVehicleOdometer, transferVehicle, geofenceCopyNote,
   companyNameFor, branchTreeForCompany, branchOptionLabel,
   groupsForCompany, groupIdForCompany,
   groupNameFor, vehicleLabel, emptyVehicle, isImeiTaken,
@@ -25,6 +25,9 @@ import PageNotice from './PageNotice'
 import VehicleMoveDialog from './VehicleMoveDialog'
 import { ObjectTabs } from './OrgTabs'
 import { IS_REAL } from '../../data/mode'
+import { useSession } from '../../data/session'
+import { canWrite } from '../../data/permissions'
+import { sessionLevel, atLeast } from '../../data/screens'
 import { get } from '../../data/http'
 import { useFlespiMQTT } from '../../hooks/useFlespiMQTT'
 import { flespiStatusFor } from '../../utils/vehicleLabel'
@@ -227,6 +230,13 @@ export default function Vehicle(props) {
   // own pages; the per-BG slices come from the *ForCompany reads.
   const branchList = useBranches()
   const groupList  = useGroups()
+  const resellers  = useResellers()
+  // Client, 2026-12-30: the Edit form changes the Group Global Admin, Business Group, Branch and Group too.
+  // `ggbId` only narrows the Business Group list; the vehicle's own place is the BG it sits in.
+  const [ggbPick, setGgbPick] = useState('')
+  const [copyZones, setCopyZones] = useState(false)
+  const { user: sessionUser } = useSession()
+  const mayCopyZones = canWrite(IS_REAL ? sessionUser?.role : null, 'geofence') && atLeast(sessionLevel(sessionUser, '/settings/geofence'), 'addDelete')
   // The places this account can see, for the "Also show in" field.
   const visible = useMemo(() => ({
     companies: new Map(companies.map(c => [c.id, c])),
@@ -287,6 +297,7 @@ export default function Vehicle(props) {
   const openEdit  = row => {
     setErrors({})
     const { value, fixed } = shareTargetsOf(row, visible)
+    setGgbPick(''); setCopyZones(false)
     setDraft({ ...row, shareTargets: value, sharesBefore: value, sharesFixed: fixed })
   }
   const closeForm = ()  => { setErrors({}); setDraft(null) }
@@ -357,6 +368,16 @@ export default function Vehicle(props) {
   // sub-branch at any level and the dropdown still reads as a hierarchy.
   const branches = editing ? branchTreeForCompany(draft.companyId) : []
   const groups   = editing ? groupsForCompany(draft.companyId) : []
+  // The Group Global Admin of the chosen Business Group (or the one picked to narrow the list).
+  const ggbChoices = useMemo(() => {
+    const used = new Set(companies.map(c => c.resellerId))
+    return resellers.filter(r => used.has(r.id))
+  }, [resellers, companies])
+  const ggbId = editing ? (ggbPick || companies.find(c => c.id === draft.companyId)?.resellerId || (ggbChoices.length === 1 ? ggbChoices[0].id : '')) : ''
+  const bgChoices = ggbId ? companies.filter(c => c.resellerId === ggbId) : companies
+  // An existing vehicle put in another Business Group is moved (its own endpoint, with what that implies).
+  const savedBgId = editing && draft.id ? vehicles.find(v => v.id === draft.id)?.companyId : null
+  const bgChanged = IS_REAL && !!savedBgId && !!draft.companyId && draft.companyId !== savedBgId
   // When the company carries a group, the vehicle inherits it and the field is
   // shown read-only — it is derived, not a choice.
   const groupLocked = editing && !!groupIdForCompany(draft.companyId)
@@ -412,6 +433,11 @@ export default function Vehicle(props) {
         // Only "Also show in" changed: no vehicle save, so the Flespi device
         // (renamed by every vehicle save) is not touched for a share.
         const saved = vehicles.find(v => v.id === draft.id)
+        let movedNote = ''
+        if (bgChanged) {
+          const zones = await transferVehicle(draft.id, { companyId: draft.companyId, branchId: draft.branchId, copyGeofences: mayCopyZones && copyZones })
+          movedNote = ` and moved to ${companyNameFor(draft.companyId)}.${geofenceCopyNote(zones)}`
+        }
         const fieldsDirty = !saved || RECORD_KEYS.some(k => String(saved[k] ?? '').trim() !== String(clean[k] ?? '').trim())
         if (fieldsDirty) await updateVehicle(draft.id, clean)
         // A new odometer reading corrects the vehicle's odometer (utils/odometer.js);
@@ -419,7 +445,7 @@ export default function Vehicle(props) {
         if (odo.changed(draft.odoReading)) await setVehicleOdometer(draft.id, Number(draft.odoReading))
         // Its other places: their own endpoint, which leaves the tracker alone.
         if (sharesDirty) await setVehicleShares(draft.id, shareTargets)
-        push(`${vehicleLabel(clean)} updated`, { tone: 'success' })
+        push(`${vehicleLabel(clean)} updated${movedNote}`, { tone: 'success' })
       } else {
         const created = await addVehicle(clean)
         if (sharesDirty && created?.id) await setVehicleShares(created.id, shareTargets)
@@ -459,31 +485,35 @@ export default function Vehicle(props) {
             subtitle="Fields marked with * are required. The IMEI and Device Type add the tracker to live tracking on save."
           >
             <div style={GRID}>
-              {/* Locked on an existing vehicle in real mode: the API accepts a
-                  vehicle's BG only at creation time. Moving one between BGs would
-                  also have to strip its sub-user assignments and alert memberships
-                  in the old BG, which is a transfer operation rather than an edit. */}
-              <Field
-                label="Business Group"
-                required
-                error={errors.companyId}
-                hint={IS_REAL && draft.id ? 'To put it in another Business Group, use Move in the vehicle list.' : undefined}
-              >
+              {/* Client, 2026-12-30: everything about where the vehicle sits is chosen here. An existing
+                  vehicle put in another Business Group is MOVED on save (POST /vehicles/:id/transfer),
+                  which also strips what the old BG gave it: see the note below the fields. */}
+              <Field label="Group Global Admin" hint={ggbChoices.length > 1 ? 'Narrows the Business Group list.' : undefined}>
+                <select
+                  name="ggbId"
+                  value={ggbId}
+                  onChange={e => { setGgbPick(e.target.value); set('companyId', '') }}
+                  disabled={ggbChoices.length <= 1}
+                  style={ggbChoices.length <= 1 ? { ...inputStyle(false), opacity: 0.6, cursor: 'not-allowed' } : inputStyle(false)}
+                >
+                  {ggbChoices.length > 1 && <option value="">— Select —</option>}
+                  {ggbChoices.map(r => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label="Business Group" required error={errors.companyId}>
                 <select
                   ref={firstRef}
                   name="companyId"
                   value={draft.companyId}
                   onChange={e => set('companyId', e.target.value)}
-                  disabled={IS_REAL && !!draft.id}
                   aria-invalid={!!errors.companyId || undefined}
-                  style={
-                    IS_REAL && draft.id
-                      ? { ...inputStyle(!!errors.companyId), opacity: 0.6, cursor: 'not-allowed' }
-                      : inputStyle(!!errors.companyId)
-                  }
+                  style={inputStyle(!!errors.companyId)}
                 >
                   <option value="">— Select —</option>
-                  {companies.map(c => (
+                  {bgChoices.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
@@ -555,6 +585,19 @@ export default function Vehicle(props) {
                   </select>
                 )}
               </Field>
+
+              {bgChanged && (
+                <div style={{ gridColumn: '1 / -1', padding: '10px 12px', borderRadius: 9, fontSize: 12, lineHeight: 1.6, color: 'var(--c-text2)', border: '1px solid var(--c-border2)', background: 'color-mix(in srgb, var(--ft-accent) 8%, transparent)' }}>
+                  <strong style={{ color: 'var(--c-text1)' }}>This vehicle will be moved to {companyNameFor(draft.companyId)} when you save.</strong>{' '}
+                  It leaves what the old Business Group gave it (its sub-user assignments, alert rules and reminder rules, and its driver is unassigned). Its trips, alerts and history stay with the old Business Group, and the move is written to Reallocation History.
+                  {mayCopyZones && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, color: 'var(--c-text1)', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={copyZones} onChange={e => setCopyZones(e.target.checked)} />
+                      Copy the old Business Group's geozones to the new one
+                    </label>
+                  )}
+                </div>
+              )}
 
               {/* Plain text until the client defines a Sub-Group entity; see
                   emptyVehicle() in mockData.js for the upgrade path. */}

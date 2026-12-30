@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { vehicleLabel } from '../../utils/vehicleLabel'
-import { Truck, Cpu, Building2, MapPin, ListChecks, Pencil, Plus, Copy, Check } from 'lucide-react'
+import { Truck, Cpu, Building2, MapPin, ListChecks, Pencil, Copy, Check } from 'lucide-react'
 import { validityState } from '../../utils/liveMapFilters'
 import { valueParts } from '../../utils/customFields'
 import { useNavigate } from 'react-router-dom'
@@ -32,6 +32,7 @@ import { BASE_URL, HEADERS } from '../../hooks/flespiConfig'
 import SharedChip from '../SharedChip'
 import { sharedFromText } from '../../utils/vehiclePlacement'
 import { isUffizioVehicle, uffizioVehicleId, fuelText } from '../../utils/uffizioLive'
+import { simNumberOf } from '../../utils/simNumber'
 import { CloudDownload, Fuel, Thermometer, BatteryCharging, Gauge, ToggleRight } from 'lucide-react'
 import { IS_REAL } from '../../data/mode'
 import { uaeMidnightSec } from '../../utils/uaeCalendar'
@@ -235,6 +236,10 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
   const { loading: usageLoading, usage } = useVehicleUsage(v.id)
   const address = useAddress(v.lat, v.lng)
 
+  // One Edit for every vehicle (client, 2026-12-30): the same form whichever data source it uses.
+  const edit = useVehicleEdit(v)
+  const editBtn = edit.linked && !profile.shared ? <CardEditButton edit={edit} /> : null
+
   const validity = row?.validUntil ? validityState(row.validUntil) : null
   const [vColor, vNote] = VALIDITY_TONE[validity] ?? []
   const groupName = profile.linked && profile.groupName !== 'Business Group is its own group' && profile.groupName !== '—' ? profile.groupName : ''
@@ -248,7 +253,7 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
       <style>{VI_CSS}</style>
       <div className="vinfo-wrap">
       <div className="vinfo">
-        <InfoCard icon={Truck} title="Vehicle">
+        <InfoCard icon={Truck} title="Vehicle" aside={editBtn}>
           <div className="vinfo-fields">
             <InfoField label="Plate No" value={profile.plateNo || m.plateNo} />
             <InfoField label="Fleet No" value={profile.fleetNo || m.fleetNo} />
@@ -259,11 +264,11 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
           </div>
         </InfoCard>
 
-        <InfoCard icon={Cpu} title="Tracker">
+        <InfoCard icon={Cpu} title="Tracker" aside={editBtn}>
           <div className="vinfo-fields">
             <InfoField label="Unique ID (IMEI)" value={v.ident} mono after={v.ident && <CopyMini text={v.ident} label="IMEI" />} />
             <InfoField label="Device Type" value={profile.deviceType} />
-            <InfoField label="SIM / Mobile No" value={profile.mobileNo} />
+            <InfoField label="SIM / Mobile No" value={simNumberOf(profile.mobileNo, v)} />
             {/* The vehicle's odometer: the tracker's plus the correction set in
                 Settings › Bulk Action (utils/odometer.js), the tracker's beside it. */}
             <InfoField label="ODO Reading" value={usageLoading ? '…' : odometerLabel(usage?.odometerKm, row?.odometerOffsetKm)} />
@@ -276,7 +281,7 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
           wide
           aside={!profile.linked && onOpenConsole ? (
             <button type="button" className="vinfo-btn" onClick={onOpenConsole}><Pencil size={12} />Register</button>
-          ) : profile.shared ? <SharedChip title={`${sharedFromText(row)} — read-only`} /> : null}
+          ) : profile.shared ? <SharedChip title={`${sharedFromText(row)} — read-only`} /> : editBtn}
         >
           {profile.linked ? (
             <>
@@ -327,7 +332,7 @@ function VehicleInfo({ v, onOpenInfo, onOpenConsole }) {
           aside={row && onOpenInfo && (
             // A vehicle shared into this account: its owner keeps the fields — open to read only.
             <button type="button" className="vinfo-btn" onClick={onOpenInfo}>
-              {profile.shared ? 'View' : fields.length ? <><Pencil size={12} />Manage</> : <><Plus size={13} />Add</>}
+              {profile.shared ? 'View' : <><Pencil size={12} />Edit</>}
             </button>
           )}
         >
@@ -550,7 +555,7 @@ function UffizioParameters({ v, onOpenTab }) {
               <InfoField label="Branch" value={branchName} />
               <InfoField label="Site" value={siteOf(row)} />
               <InfoField label="Validity" value={row?.validUntil ? fmtDay(row.validUntil) : ''} />
-              <InfoField label="SIM / Mobile No" value={profile.mobileNo} />
+              <InfoField label="SIM / Mobile No" value={simNumberOf(profile.mobileNo, v)} />
               <InfoField label="Device Type" value={profile.deviceType} />
             </div>
             {!state.enabled && !profile.shared && <div className="vinfo-note" style={{ marginTop: 10 }}>{state.hint}</div>}
@@ -1449,20 +1454,53 @@ function ConsoleButton({ onClick, label = 'Parameters', title = 'Open the vehicl
  * Edit form, the one place the registration is edited, with its own rules.
  * Without the right to edit it stays visible but disabled, saying why.
  */
-function EditVehicleButton({ v }) {
-  const navigate = useNavigate()
-  const access = usePageAccess('vehicle')
-  const profile = useSettingsProfile(v.ident)
-  const state = editAccess({ canWrite: access.canWrite, shared: !!(profile.linked && profile.shared), loading: access.loading })
-  const registerId = uffizioVehicleId(v.id)
+function EditVehicleButton({ v, onRegister }) {
+  const edit = useVehicleEdit(v)
+  // A tracker with no Settings record yet is registered through the Console's create form.
+  if (!edit.linked && onRegister) {
+    return <ConsoleButton label="Register" ariaLabel="Register this vehicle" title="Register this tracker as a vehicle" onClick={onRegister} />
+  }
   return (
     <ConsoleButton
       label="Edit"
       ariaLabel="Edit this vehicle"
-      title={state.hint}
-      disabled={!state.enabled || !registerId}
-      onClick={() => navigate(vehicleEditPath(registerId))}
+      title={edit.hint}
+      disabled={!edit.enabled}
+      onClick={edit.go}
     />
+  )
+}
+
+/**
+ * What "Edit" does for one vehicle, whichever source it comes from (client,
+ * 2026-12-30: some vehicles said Parameters and others Edit, and he wants one
+ * thing): it opens that vehicle in Settings › Vehicle, the one form that edits
+ * the registration, its Group Global Admin / Business Group / Branch / Group,
+ * and (for a tracker) keeps the device in step.
+ */
+function useVehicleEdit(v) {
+  const navigate = useNavigate()
+  const access = usePageAccess('vehicle')
+  const profile = useSettingsProfile(v.ident)
+  const registerId = isUffizioVehicle(v) ? uffizioVehicleId(v.id) : (profile.linked ? profile.vehicle?.id : null)
+  const state = editAccess({ canWrite: access.canWrite, shared: !!(profile.linked && profile.shared), loading: access.loading })
+  const enabled = state.enabled && !!registerId
+  return {
+    linked: !!registerId,
+    enabled,
+    hint: !registerId && state.enabled ? 'This vehicle has no Settings record yet.' : state.hint,
+    go: () => navigate(vehicleEditPath(registerId)),
+  }
+}
+
+/** The small Edit button on an info card (Vehicle, Tracker, Organisation). */
+function CardEditButton({ edit }) {
+  return (
+    <button type="button" className="vinfo-btn" disabled={!edit.enabled} title={edit.hint}
+      style={!edit.enabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+      onClick={edit.go}>
+      <Pencil size={12} />Edit
+    </button>
   )
 }
 
@@ -1545,10 +1583,8 @@ export default function VehicleDetailPanel({
           ))}
         </div>
 
-        {(onOpenConsole || isUffizioVehicle(vehicle) || onToggleMin || onToggleMax) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '0 10px 0 8px' }}>
-            {onOpenConsole && <ConsoleButton onClick={onOpenConsole} />}
-            {!onOpenConsole && isUffizioVehicle(vehicle) && <EditVehicleButton v={vehicle} />}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '0 10px 0 8px' }}>
+            <EditVehicleButton v={vehicle} onRegister={onOpenConsole} />
             {onToggleMin && (
               <SizeButton
                 icon={minimized ? 'expandUp' : 'minimize'}
@@ -1564,7 +1600,6 @@ export default function VehicleDetailPanel({
               />
             )}
           </div>
-        )}
       </div>
 
       {/* Content */}

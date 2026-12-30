@@ -89,28 +89,26 @@ describe('buildFleetTree with shared vehicles', () => {
   const vs = ['1', '2', '5', '6'].map((ident, i) => ({ id: 200 + i, ident }))
   const places = v => placesOf(v, sctx)
 
-  it('lists a shared vehicle under each of its places, marks the shares, and counts it once', () => {
+  it('lists a shared vehicle ONCE, under its home, and counts it once', () => {
     const root = buildFleetTree(vs, places, levelsForRole('SUPER_ADMIN'))
     const metro = root.children.find(c => c.label === 'Dubai Metro')
-    // v200 under Habtoor (home + Al Ain Yard) and Desert Rose; v202 in Desert
-    // Rose; v203 in the Group's shared row. Four vehicles, however many rows.
-    expect(metro.count).toBe(4)
+    // v200 is Habtoor's own (also shared to Al Ain Yard and Desert Rose); v202 is
+    // shared in to Desert Rose; v203 only sits in the Group's shared row. Every
+    // vehicle has exactly one row.
+    const rows = []
+    const walk = n => { n.vehicles.forEach(v => rows.push(v.id)); n.children.forEach(walk) }
+    walk(root)
+    expect(rows.sort()).toEqual([...new Set(rows)].sort())
+    expect(rows).toHaveLength(4)
     expect(root.count).toBe(4)
     const habtoor = metro.children.find(c => c.label === 'Al Habtoor Logistics')
-    expect(habtoor.count).toBe(2)
     const depot = habtoor.children.find(c => c.label === 'Mussafah Depot')
-    const yard = habtoor.children.find(c => c.label === 'Al Ain Yard')
     expect(depot.vehicles.map(v => v.id)).toEqual([200])
     expect(depot.sharedIds.has(200)).toBe(false)
-    expect(yard.sharedIds.has(200)).toBe(true)
-    const rose = metro.children.find(c => c.label === 'Desert Rose Transport')
-    expect(rose.children[0].vehicles.map(v => v.id)).toEqual([200, 202])
-    expect([...rose.children[0].sharedIds]).toEqual([200, 202])
-    const groupRow = metro.children.find(c => c.label === GROUP_SHARE_LABEL)
-    expect(groupRow.vehicles.map(v => v.id)).toEqual([203])
-    // Its home BG (no group) still lists it too.
-    expect(root.children.find(c => c.label === 'Northern Gulf Haulage').count).toBe(1)
-    expect(vehicleIdsOf(metro)).toHaveLength(4)
+    expect(habtoor.children.find(c => c.label === 'Al Ain Yard')).toBeUndefined()
+    // v203 is shared to the Group too, but the Super Admin sees its home, so no second row.
+    expect(metro.children.find(c => c.label === GROUP_SHARE_LABEL)).toBeUndefined()
+    expect(vehicleIdsOf(root.children.find(c => c.label === 'Northern Gulf Haulage'))).toEqual([203])
   })
 
   it('a vehicle shared in shows only where it was shared to, never under its owner', () => {

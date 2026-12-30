@@ -14,9 +14,10 @@
  * Settings" group, last.
  *
  * One vehicle can be in several places (client, 2026-11-13; see
- * utils/vehiclePlacement.js): it is listed under each, marked shared where it
- * is not its home, and counted once wherever its places meet — a BG's [n] is
- * how many vehicles, not how many rows.
+ * utils/vehiclePlacement.js), but the LIST shows it ONCE (client, 2026-12-30:
+ * "no vehicle replicate"): under its home when the viewer sees the home, else
+ * under the place it was shared to. The row says "Shared" and names the other
+ * places on hover. A BG's [n] is how many vehicles, not how many rows.
  */
 
 import { placementsOf } from './vehiclePlacement.js'
@@ -74,8 +75,8 @@ function finish(node) {
 /**
  * The tree for the vehicles on the list, in their list order inside each group.
  * `placeOf(v)` gives one place or an array of them (a vehicle shared to other
- * places). A leaf lists a vehicle once; `sharedIds` holds the ones that are
- * there through a share, for the row's "Shared" chip.
+ * places); only one of them is drawn. `sharedIds` holds the vehicles that are
+ * there through a share (shared INTO the viewer), for the row's "Shared" chip.
  * @returns {{ key, level, label, children, vehicles, sharedIds, count }} the root
  */
 export function buildFleetTree(vehicles, placeOf, levels) {
@@ -88,28 +89,22 @@ export function buildFleetTree(vehicles, placeOf, levels) {
   for (const v of vehicles) {
     const places = [].concat(placeOf(v) ?? [])
     if (!places.length) { unregistered.push(v); continue }
-    for (const place of places) {
-      let node = root
-      for (const level of levels) {
-        const part = place[level]
-        if (!part) continue // e.g. a BG with no Group
-        const key = `${node.key}/${level}:${part.id}`
-        let child = node.children.find(c => c.key === key)
-        if (!child) {
-          child = { key, level, label: part.name, children: [], vehicles: [], sharedIds: new Set() }
-          node.children.push(child)
-        }
-        node = child
+    // One row per vehicle: its home if the viewer sees it, else the first share.
+    const place = places.find(p => !p.shared) ?? places[0]
+    let node = root
+    for (const level of levels) {
+      const part = place[level]
+      if (!part) continue // e.g. a BG with no Group
+      const key = `${node.key}/${level}:${part.id}`
+      let child = node.children.find(c => c.key === key)
+      if (!child) {
+        child = { key, level, label: part.name, children: [], vehicles: [], sharedIds: new Set() }
+        node.children.push(child)
       }
-      if (node.vehicles.some(x => x.id === v.id)) {
-        // Two of its places meet here: once is enough, and it is not "shared"
-        // if one of them is its home.
-        if (!place.shared) node.sharedIds.delete(v.id)
-        continue
-      }
-      node.vehicles.push(v)
-      if (place.shared) node.sharedIds.add(v.id)
+      node = child
     }
+    node.vehicles.push(v)
+    if (place.shared) node.sharedIds.add(v.id)
   }
   if (unregistered.length) {
     root.children.push({ key: 'root/unregistered', level: 'none', label: 'Not registered in Settings', children: [], vehicles: unregistered, sharedIds: new Set() })
