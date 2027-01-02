@@ -7,6 +7,7 @@ import { IS_REAL } from '../data/mode'
 import { login as realLogin, useSession, PHASE } from '../data/session'
 import { errorMessage } from '../data/http'
 import { afterLoginPath } from '../utils/afterLoginPath'
+import ForgotPasswordBox from '../components/ForgotPasswordBox'
 
 const PHASE_ANON = PHASE.ANON
 const PHASE_LOADING = PHASE.LOADING
@@ -243,11 +244,7 @@ export default function Login() {
                   Forgot Password?
                 </button>
               </div>
-              {forgotOpen && (
-                <div id="login-forgot" role="status" style={{ fontSize: 12.5, color: 'var(--c-text2)', lineHeight: 1.5, marginBottom: 10, padding: '9px 12px', borderRadius: 10, background: 'color-mix(in srgb, var(--ft-accent) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--ft-accent) 22%, transparent)' }}>
-                  Ask your company administrator to reset your password. You will be asked to choose a new one when you next sign in.
-                </div>
-              )}
+              {forgotOpen && <ForgotPasswordBox initialEmail={email} />}
               <div style={{ position: 'relative' }}>
                 <svg
                   style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: pwFocused ? 'var(--ft-accent)' : 'var(--c-text3)', transition: 'color .2s' }}

@@ -47,6 +47,7 @@ import LocationPage            from './pages/LocationPage'
 import SharedReplay            from './pages/SharedReplay'
 import SharedLocation          from './pages/SharedLocation'
 import Privacy                 from './pages/Privacy'
+import ResetPassword           from './pages/ResetPassword'
 import VehicleListReport       from './pages/reports/VehicleListReport'
 import DriverListReport        from './pages/reports/DriverListReport'
 import VehicleDriverListReport from './pages/reports/VehicleDriverListReport'
@@ -212,6 +213,8 @@ function AppInner({ isDark, toggleTheme, themeMode, setTheme }) {
         <Route path="/location"       element={<LocationPage />} />
         {/* Public: the privacy policy (Google Play lists the app with this address). */}
         <Route path="/privacy"        element={<Privacy />} />
+        {/* Public: the link in the "Reset your password" e-mail. */}
+        <Route path="/reset-password" element={<ResetPassword />} />
         {/* Public: a shared replay, no sign-in; refused by the server once expired. */}
         <Route path="/share/replay/:token" element={<SharedReplay />} />
         <Route path="/share/location/:token" element={<SharedLocation />} />

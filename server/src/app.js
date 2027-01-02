@@ -20,6 +20,7 @@ import { errorHandler, notFoundHandler } from './middleware/errors.js'
 
 import healthRoutes from './routes/health.js'
 import authRoutes from './routes/auth.js'
+import passwordResetRoutes from './routes/passwordReset.js'
 import meRoutes from './routes/me.js'
 import ggbRoutes from './routes/ggbs.js'
 import groupRoutes from './routes/groups.js'
@@ -227,6 +228,29 @@ export function createApp({ erpVerifyLimits, erpLaunchLimits } = {}) {
     keyGenerator: req => ipKeyGenerator(String(req.ip ?? '')),
     message: { error: { message: 'Too many attempts. Try again later.' } },
   }))
+
+  // "Forgot password" by e-mail (routes/passwordReset.js): public, like login. Asking for a link is limited per
+  // IP + e-mail address (it sends mail); using one is limited on failures only, per IP.
+  app.use('/api/auth/forgot-password', rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 5,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.isTest,
+    keyGenerator: loginRateKey,
+    message: { error: { message: 'Too many requests. Try again in an hour.' } },
+  }))
+  app.use('/api/auth/reset-password', rateLimit({
+    windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
+    max: env.LOGIN_RATE_LIMIT_MAX,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.isTest,
+    skipSuccessfulRequests: true,
+    keyGenerator: req => ipKeyGenerator(String(req.ip ?? '')),
+    message: { error: { message: 'Too many attempts. Try again later.' } },
+  }))
+  app.use('/api/auth', passwordResetRoutes)
 
   app.use('/api/auth', authRoutes)
 
