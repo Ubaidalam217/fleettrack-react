@@ -72,7 +72,7 @@ describe('POST /api/erp/verify', () => {
       await grantErp(email)
       const res = await verify(app, { email, password: TEST_PASSWORD })
       expect(res.status, email).toBe(401)
-      expect(res.body).toEqual({ ok: false })
+      expect(res.body).toEqual({ ok: false, reason: 'no_erp_access' })
     }
   })
 
@@ -90,7 +90,7 @@ describe('POST /api/erp/verify', () => {
     expect(res.body.modules).toEqual(['dashboard'])
   })
 
-  it('refuses a wrong password, an unknown email, no ERP access, an inactive account and a bad body identically', async () => {
+  it('refuses a wrong password, an unknown email and a bad body identically, whatever state the account is in', async () => {
     await grantErp('ggba@fleetmax.test')
     // Made GGB admins first, so the refusal is the status / password, not the role.
     for (const email of ['retired@alhabtoorlog.ae', 'fresh@alhabtoorlog.ae']) {
@@ -101,8 +101,8 @@ describe('POST /api/erp/verify', () => {
     const cases = [
       { email: 'ggba@fleetmax.test', password: 'wrong-password' },
       { email: 'nobody@nowhere.test', password: TEST_PASSWORD },
-      { email: 'y.kareem@emiratescold.ae', password: TEST_PASSWORD },
-      { email: 'retired@alhabtoorlog.ae', password: TEST_PASSWORD },
+      { email: 'y.kareem@emiratescold.ae', password: 'wrong-password' },
+      { email: 'retired@alhabtoorlog.ae', password: 'wrong-password' },
       { email: 'fresh@alhabtoorlog.ae', password: 'a-wrong-guess' },
       { email: 'ggba@fleetmax.test' },
       { email: 42, password: TEST_PASSWORD },
@@ -125,11 +125,26 @@ describe('POST /api/erp/verify', () => {
     expect(wrong.body).toEqual({ ok: false })
   })
 
+  it('says why, after a CORRECT password: inactive, no ERP access, Super Admin, handed-over', async () => {
+    await prisma.user.update({ where: { email: 'retired@alhabtoorlog.ae' }, data: { role: 'GGB_ADMIN', bgId: null, ggbId: fx.ggbA.id } })
+    await grantErp('retired@alhabtoorlog.ae')
+    expect((await verify(app, { email: 'retired@alhabtoorlog.ae', password: TEST_PASSWORD })).body).toEqual({ ok: false, reason: 'inactive' })
+    // A business-group user never opens the ERP by password.
+    expect((await verify(app, { email: 'y.kareem@emiratescold.ae', password: TEST_PASSWORD })).body).toEqual({ ok: false, reason: 'no_erp_access' })
+    // The Super Admin enters the ERP from FleetmaxX's sidebar, not with a password.
+    const sa = await verify(app, { email: fx.users.superAdmin.email, password: TEST_PASSWORD })
+    expect(sa.status).toBe(401)
+    expect(sa.body).toEqual({ ok: false, reason: 'super_admin_use_button' })
+    // A wrong password for the same accounts gives nothing away.
+    expect((await verify(app, { email: fx.users.superAdmin.email, password: 'nope-nope-nope' })).body).toEqual({ ok: false })
+    expect((await verify(app, { email: 'retired@alhabtoorlog.ae', password: 'nope-nope-nope' })).body).toEqual({ ok: false })
+  })
+
   it('refuses an account whose access was switched off', async () => {
     await grantErp('ggba@fleetmax.test', { access: false })
     const res = await verify(app, { email: 'ggba@fleetmax.test', password: TEST_PASSWORD })
     expect(res.status).toBe(401)
-    expect(res.body).toEqual({ ok: false })
+    expect(res.body).toEqual({ ok: false, reason: 'no_erp_access' })
   })
 
   it('refuses access on with no ERP role', async () => {

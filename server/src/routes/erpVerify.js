@@ -56,6 +56,18 @@ function sharedToken() {
   return t.length >= ERP_TOKEN_MIN_LENGTH ? t : null
 }
 
+/**
+ * The reason the ERP may show for a refusal that came AFTER a correct password, or null for the plain refusal.
+ * A Super Admin does not sign in to the ERP with a password (the sidebar's ERP entry signs it in), so that case
+ * gets its own hint instead of "no access".
+ */
+export function erpRefusalHint(reason, user) {
+  if (reason === 'must_change_password' || reason === 'inactive') return reason
+  if (reason === 'no_erp_access' && user?.role === 'SUPER_ADMIN') return 'super_admin_use_button'
+  if (reason === 'no_erp_access' || reason === 'not_ggb' || reason === 'no_erp_role') return 'no_erp_access'
+  return null
+}
+
 const digest = v => createHash('sha256').update(String(v), 'utf8').digest()
 
 export function tokenMatches(given, expected) {
@@ -217,10 +229,11 @@ export function createErpVerifyRouter({ limits } = {}) {
 
         if (reason) {
           audit(req, reason, email, !!user)
-          // A handed-over password that was typed CORRECTLY: say why the ERP stays shut, so the person can fix it
-          // (sign in here once and choose a new password). Said only after a right password, never for any other
-          // reason, so it reveals nothing to someone who does not already hold that password.
-          if (reason === 'must_change_password') return res.status(401).json({ ...FAIL, reason })
+          // A password typed CORRECTLY but refused anyway: say why, so the person can fix it instead of retyping.
+          // Said only after a right password (an unknown email or a wrong password stays the plain refusal), and
+          // the same person can already sign in to FleetmaxX with it, so this teaches nobody anything new.
+          const shown = erpRefusalHint(reason, user)
+          if (shown) return res.status(401).json({ ...FAIL, reason: shown })
           return res.status(401).json(FAIL)
         }
 
