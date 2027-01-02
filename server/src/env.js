@@ -175,6 +175,17 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().optional(),
+  /**
+   * Mail through Microsoft Graph instead of SMTP (lib/graphMail.js): set MAIL_TRANSPORT=graph plus the
+   * tenant and app ids of the Entra app. The refresh token is a file shared with the ERP (never in .env).
+   * GRAPH_ALLOWED_FROM: the only From addresses Graph may use (the mailbox and its aliases); any other
+   * From in a message is replaced by MAIL_FROM.
+   */
+  MAIL_TRANSPORT: z.enum(['smtp', 'graph']).default('smtp'),
+  GRAPH_TENANT_ID: z.string().optional(),
+  GRAPH_CLIENT_ID: z.string().optional(),
+  GRAPH_TOKEN_FILE: z.string().optional(),
+  GRAPH_ALLOWED_FROM: z.string().default('support@ltfms.com,info@ltfms.com'),
 
   /**
    * Support tickets (lib/tickets.js). SUPPORT_NOTIFY_EMAIL: an extra address (or

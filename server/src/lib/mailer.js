@@ -9,10 +9,13 @@
 import dns from 'node:dns'
 import nodemailer from 'nodemailer'
 import env from '../env.js'
+import { createGraphTransport, graphConfigFrom } from './graphMail.js'
 
 let warned = false
 
-export const isMailConfigured = () => !!(env.SMTP_HOST && env.MAIL_FROM)
+export const isMailConfigured = () => !!((env.MAIL_TRANSPORT === 'graph' || env.SMTP_HOST) && env.MAIL_FROM)
+
+let graphTransport = null
 
 /**
  * Always connect over IPv4. nodemailer picks one of the host's IPv4 AND IPv6 addresses at random and the VPS has
@@ -21,6 +24,8 @@ export const isMailConfigured = () => !!(env.SMTP_HOST && env.MAIL_FROM)
  * the plain host name is used.
  */
 function getTransport() {
+  const graph = graphConfigFrom(env)
+  if (graph) return (graphTransport ??= createGraphTransport(graph))
   const options = {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
@@ -82,7 +87,7 @@ export async function sendAlertEmail(recipients, event) {
     <div style="font-size:12px;color:#64748b;margin-top:8px">${escape(when)} (UAE time)</div>
     ${map}
   </div>
-  <p style="font-size:11px;color:#94a3b8">Sent by FleetmaX. Change who receives this in Settings &gt; Alerts.</p>
+  <p style="font-size:11px;color:#94a3b8">Sent by FleetmaXx. Change who receives this in Settings &gt; Alerts.</p>
 </div>`,
     })
     return true
