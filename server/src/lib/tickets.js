@@ -33,6 +33,7 @@ import env from '../env.js'
 import { ROLES } from './scope.js'
 import { isSupportStaff } from './permissions.js'
 import { sendNotice, uaeTime } from './mailer.js'
+import { renderEmail, section, facts, quote, logLine } from './emailTemplate.js'
 import { vehicleLabel } from './vehicleLabel.js'
 
 export const TICKET_TYPES = Object.freeze(['ISSUE', 'SERVICE_REQUEST', 'QUESTION'])
@@ -178,7 +179,6 @@ export const visibleTo = (rows, staff) => (staff ? rows : rows.filter(r => !r.in
 
 // ── Notifying ────────────────────────────────────────────────────────────────
 
-const escapeHtml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 /** The link to a ticket in the e-mail: APP_URL, else the first allowed origin; none when neither is set. */
 export function ticketLink(id) {
@@ -223,23 +223,23 @@ export function buildTicketMail({ ticket, comments, events, headline, isNew = fa
     ...(link ? ['', `Open the ticket: ${link}`] : []),
   ].join('\n')
 
-  const th = 'padding:4px 12px 4px 0;color:#64748b;font-weight:600;text-align:left;vertical-align:top;white-space:nowrap'
-  const h = t => `<div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#475569;margin:18px 0 6px">${t}</div>`
-  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;font-size:14px;color:#0f172a">
-  <p style="margin:0 0 4px;font-size:15px;font-weight:700">${escapeHtml(headline)}</p>
-  ${h('Ticket Information')}
-  <table style="border-collapse:collapse;font-size:13px">${info.map(([k, v]) => `<tr><th style="${th}">${escapeHtml(k)}</th><td style="padding:4px 0">${escapeHtml(v)}</td></tr>`).join('')}</table>
-  ${h('Ticket Comment Log (latest 3)')}
-  ${commentRows.length
-    ? commentRows.map(c => `<div style="border-left:3px solid #cbd5e1;padding:2px 10px;margin:0 0 8px"><div style="font-size:12px;color:#64748b">${escapeHtml(commentLine(c))}</div><div style="white-space:pre-wrap">${escapeHtml(shortBody(c.body))}</div></div>`).join('')
-    : '<div style="color:#64748b">No comments yet.</div>'}
-  ${h('Ticket Update Log (latest 5)')}
-  ${eventRows.length
-    ? eventRows.map(e => `<div style="font-size:13px;margin:0 0 4px"><span style="color:#64748b">${escapeHtml(uaeTime(new Date(e.createdAt)))}</span> &nbsp;${escapeHtml(e.text)}</div>`).join('')
-    : '<div style="color:#64748b">No changes yet.</div>'}
-  ${link ? `<p style="margin:18px 0 0"><a href="${escapeHtml(link)}" style="color:#2563eb;font-weight:600">Open the ticket</a></p>` : ''}
-  <p style="font-size:11px;color:#94a3b8;margin-top:18px">Sent by FleetmaX. Reply to this ticket in the app.</p>
-</div>`
+  const html = renderEmail({
+    tag: 'Ticket',
+    tagLabel: isNew ? 'New ticket' : 'Ticket update',
+    title: headline,
+    preheader: `${ticket.number} ${ticket.title}`,
+    bodyHtml:
+      section('Ticket Information', facts(info)) +
+      section('Ticket Comment Log (latest 3)', commentRows.length
+        ? commentRows.map(c => quote(commentLine(c), shortBody(c.body))).join('')
+        : `<div style="color:#64748b">No comments yet.</div>`) +
+      section('Ticket Update Log (latest 5)', eventRows.length
+        ? eventRows.map(e => logLine(uaeTime(new Date(e.createdAt)), e.text)).join('')
+        : `<div style="color:#64748b">No changes yet.</div>`),
+    button: link ? { label: 'Open the ticket', url: link } : null,
+    note: 'Reply to this ticket in the app.',
+    appUrl: clean(env.APP_URL || env.FRONTEND_ORIGINS?.[0]) || undefined,
+  })
   return { subject, text, html }
 }
 

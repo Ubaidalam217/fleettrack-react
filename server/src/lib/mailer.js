@@ -7,13 +7,16 @@
  */
 
 import dns from 'node:dns'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import nodemailer from 'nodemailer'
 import env from '../env.js'
 import { createGraphTransport, graphConfigFrom } from './graphMail.js'
+import { renderEmail, section, facts } from './emailTemplate.js'
 
 let warned = false
 
-export const isMailConfigured = () => !!((env.MAIL_TRANSPORT === 'graph' || env.SMTP_HOST) && env.MAIL_FROM)
+export const isMailConfigured = () => !!((env.MAIL_TRANSPORT === 'graph' || env.MAIL_TRANSPORT === 'file' || env.SMTP_HOST) && env.MAIL_FROM)
 
 let graphTransport = null
 
@@ -23,7 +26,27 @@ let graphTransport = null
  * to IPv4 here; TLS still checks the certificate against the real host name (servername). If the lookup fails
  * the plain host name is used.
  */
+/**
+ * MAIL_TRANSPORT=file (development and tests only): nothing is sent, every mail is written to MAIL_OUTBOX_DIR
+ * (default server/outbox) as <time>-<subject>.html plus a .json with from, to, subject and text. It lets a person
+ * click through "Forgot password" on a laptop and open the mail that would have gone out.
+ */
+function fileTransport() {
+  const dir = path.resolve(env.MAIL_OUTBOX_DIR || 'outbox')
+  return {
+    async sendMail(mail) {
+      await fs.mkdir(dir, { recursive: true })
+      const slug = String(mail.subject ?? 'mail').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)
+      const base = path.join(dir, `${Date.now()}-${slug}`)
+      await fs.writeFile(`${base}.html`, String(mail.html ?? `<pre>${escape(mail.text)}</pre>`))
+      await fs.writeFile(`${base}.json`, JSON.stringify({ from: mail.from, to: mail.to, subject: mail.subject, text: mail.text }, null, 2))
+      return { accepted: [].concat(mail.to ?? []), rejected: [], messageId: base }
+    },
+  }
+}
+
 function getTransport() {
+  if (env.MAIL_TRANSPORT === 'file') return fileTransport()
   const graph = graphConfigFrom(env)
   if (graph) return (graphTransport ??= createGraphTransport(graph))
   const options = {
@@ -46,7 +69,7 @@ function getTransport() {
   }
 }
 
-const SEVERITY_COLOR = { Low: '#64748b', Medium: '#d97706', High: '#dc2626', Critical: '#7f1d1d' }
+const clean = v => String(v ?? '').trim()
 
 const escape = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
@@ -68,27 +91,33 @@ export async function sendAlertEmail(recipients, event) {
     warned = true
     return false
   }
-  const color = SEVERITY_COLOR[event.severity] ?? SEVERITY_COLOR.Medium
   const when = uaeTime(event.occurredAt)
-  const map = event.lat != null && event.lng != null
-    ? `<p style="margin:12px 0 0"><a href="https://www.google.com/maps?q=${event.lat},${event.lng}" style="color:#2563eb">Open location on the map</a></p>`
-    : ''
+  const isReminder = event.type === 'reminder'
+  const base = clean(env.APP_URL || env.FRONTEND_ORIGINS?.[0]).replace(/\/+$/, '')
+  const mapUrl = event.lat != null && event.lng != null ? `https://www.google.com/maps?q=${event.lat},${event.lng}` : null
+  const button = isReminder && base
+    ? { label: 'Open Reminders', url: `${base}/reminders` }
+    : mapUrl ? { label: 'Open location on the map', url: mapUrl } : base ? { label: 'Open FleetmaXx', url: `${base}/notifications` } : null
   try {
     await getTransport().sendMail({
       from: env.MAIL_FROM,
       to: recipients.join(', '),
       subject: `[${event.severity}] ${event.title} — ${event.message.split(':')[0]}`,
-      text: `${event.title}\n${event.message}\n${when} (UAE)\nSeverity: ${event.severity}`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:520px">
-  <div style="border-left:4px solid ${color};padding:12px 16px;background:#f8fafc">
-    <div style="font-size:12px;color:${color};font-weight:700;text-transform:uppercase">${escape(event.severity)} alert</div>
-    <div style="font-size:16px;font-weight:700;margin:4px 0 8px">${escape(event.title)}</div>
-    <div style="font-size:14px;color:#0f172a">${escape(event.message)}</div>
-    <div style="font-size:12px;color:#64748b;margin-top:8px">${escape(when)} (UAE time)</div>
-    ${map}
-  </div>
-  <p style="font-size:11px;color:#94a3b8">Sent by FleetmaXx. Change who receives this in Settings &gt; Alerts.</p>
-</div>`,
+      text: `${event.title}
+${event.message}
+${when} (UAE)
+Severity: ${event.severity}`,
+      html: renderEmail({
+        tag: isReminder ? 'Reminder' : event.severity,
+        tagLabel: isReminder ? 'Reminder' : `${event.severity} alert`,
+        title: event.title,
+        intro: event.message,
+        preheader: event.message,
+        bodyHtml: section('Details', facts([['Severity', event.severity], ['Time', `${when} (UAE)`]])),
+        button,
+        note: isReminder ? 'Change who receives this in Settings › Reminders.' : 'Change who receives this in Settings › Alerts.',
+        appUrl: base || undefined,
+      }),
     })
     return true
   } catch (err) {

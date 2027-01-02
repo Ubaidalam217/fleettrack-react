@@ -181,7 +181,9 @@ const schema = z.object({
    * GRAPH_ALLOWED_FROM: the only From addresses Graph may use (the mailbox and its aliases); any other
    * From in a message is replaced by MAIL_FROM.
    */
-  MAIL_TRANSPORT: z.enum(['smtp', 'graph']).default('smtp'),
+  MAIL_TRANSPORT: z.enum(['smtp', 'graph', 'file']).default('smtp'),
+  /** MAIL_TRANSPORT=file (development and tests): where the mails are written instead of being sent. */
+  MAIL_OUTBOX_DIR: z.string().optional(),
   GRAPH_TENANT_ID: z.string().optional(),
   GRAPH_CLIENT_ID: z.string().optional(),
   GRAPH_TOKEN_FILE: z.string().optional(),
