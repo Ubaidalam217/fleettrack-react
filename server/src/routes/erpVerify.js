@@ -217,6 +217,10 @@ export function createErpVerifyRouter({ limits } = {}) {
 
         if (reason) {
           audit(req, reason, email, !!user)
+          // A handed-over password that was typed CORRECTLY: say why the ERP stays shut, so the person can fix it
+          // (sign in here once and choose a new password). Said only after a right password, never for any other
+          // reason, so it reveals nothing to someone who does not already hold that password.
+          if (reason === 'must_change_password') return res.status(401).json({ ...FAIL, reason })
           return res.status(401).json(FAIL)
         }
 

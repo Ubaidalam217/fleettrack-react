@@ -90,7 +90,7 @@ describe('POST /api/erp/verify', () => {
     expect(res.body.modules).toEqual(['dashboard'])
   })
 
-  it('refuses a wrong password, an unknown email, no ERP access, an inactive or handed-over account and a bad body identically', async () => {
+  it('refuses a wrong password, an unknown email, no ERP access, an inactive account and a bad body identically', async () => {
     await grantErp('ggba@fleetmax.test')
     // Made GGB admins first, so the refusal is the status / password, not the role.
     for (const email of ['retired@alhabtoorlog.ae', 'fresh@alhabtoorlog.ae']) {
@@ -103,7 +103,7 @@ describe('POST /api/erp/verify', () => {
       { email: 'nobody@nowhere.test', password: TEST_PASSWORD },
       { email: 'y.kareem@emiratescold.ae', password: TEST_PASSWORD },
       { email: 'retired@alhabtoorlog.ae', password: TEST_PASSWORD },
-      { email: 'fresh@alhabtoorlog.ae', password: 'Aa@123456' },
+      { email: 'fresh@alhabtoorlog.ae', password: 'a-wrong-guess' },
       { email: 'ggba@fleetmax.test' },
       { email: 42, password: TEST_PASSWORD },
       {},
@@ -113,6 +113,16 @@ describe('POST /api/erp/verify', () => {
       expect(res.status, JSON.stringify(body)).toBe(401)
       expect(res.body, JSON.stringify(body)).toEqual({ ok: false })
     }
+  })
+
+  it('says WHY a handed-over password is refused, but only when it was typed correctly', async () => {
+    await prisma.user.update({ where: { email: 'fresh@alhabtoorlog.ae' }, data: { role: 'GGB_ADMIN', bgId: null, ggbId: fx.ggbA.id } })
+    await grantErp('fresh@alhabtoorlog.ae')
+    const right = await verify(app, { email: 'fresh@alhabtoorlog.ae', password: 'Aa@123456' })
+    expect(right.status).toBe(401)
+    expect(right.body).toEqual({ ok: false, reason: 'must_change_password' })
+    const wrong = await verify(app, { email: 'fresh@alhabtoorlog.ae', password: 'not-the-password' })
+    expect(wrong.body).toEqual({ ok: false })
   })
 
   it('refuses an account whose access was switched off', async () => {
